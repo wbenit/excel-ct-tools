@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -451,23 +452,93 @@ namespace ExcelAddInDemo.Services
 
         #region 电气天下 (dq123.com) 查询引擎
 
-        // 电气天下请求节流随机种子与同步锁 (避免并发突发请求触发阿里云 WAF)
+        // 电气天下/电小二全局异步串行门闩，保证同一时刻全进程仅允许 1 个请求发往 dq123.com
+        private static readonly SemaphoreSlim _dq123GlobalGate = new SemaphoreSlim(1, 1);
+
+        // 全局节流随机数种子与同步锁 (配合最小间隔生成随机抖动延时)
         private static readonly Random _dq123JitterRandom = new Random();
         private static readonly object _dq123JitterLock = new object();
 
+        // 上一次 dq123.com 请求完成时的单调高精度时间戳 (Stopwatch ticks)
+        private static long _lastDq123RequestFinishTicks = 0;
+
         /// <summary>
-        /// 电气天下请求随机降速延时，降低高频并发触发 WAF 风控的概率
+        /// 获取电气天下全局节流配置参数 (最小请求间隔与随机抖动上限)
         /// </summary>
-        private static async Task ThrottleDq123Async(CancellationToken ct)
+        private static (string apiUrl, int minIntervalMs, int jitterMs) GetDq123ThrottleSettings()
         {
-            // 生成 350~750ms 随机抖动间隔 --硬编码: 请求防封延时--
-            int delayMs;
-            lock (_dq123JitterLock)
+            // 读取运行时配置节点
+            var settings = ConfigManager.Instance.Current?.OnlinePriceSearch;
+            // 解析目标接口 URL (若未配置则使用默认地址) --硬编码: 电气天下默认接口--
+            string apiUrl = !string.IsNullOrWhiteSpace(settings?.Dq123ApiUrl)
+                ? settings!.Dq123ApiUrl
+                : "https://www.dq123.com/view/price/search/element";
+            // 读取全局最小请求间隔，兜底 1500ms --硬编码: 全局节流最小间隔--
+            int minIntervalMs = settings != null && settings.Dq123MinIntervalMs >= 0 ? settings.Dq123MinIntervalMs : 1500;
+            // 读取随机抖动上限，兜底 800ms --硬编码: 全局节流抖动上限--
+            int jitterMs = settings != null && settings.Dq123JitterMs >= 0 ? settings.Dq123JitterMs : 800;
+            // 返回整理后的配置三元组
+            return (apiUrl, minIntervalMs, jitterMs);
+        }
+
+        /// <summary>
+        /// 在全局严格串行门闩与单调节流控制下向电气天下发送 POST JSON 请求
+        /// </summary>
+        private static async Task<(HttpStatusCode statusCode, bool isSuccess, string responseBody)> PostDq123ThrottledAsync(string jsonBody, CancellationToken ct)
+        {
+            // 获取全局串行门闩，确保全进程所有 dq123.com 请求严格排队执行
+            await _dq123GlobalGate.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                delayMs = _dq123JitterRandom.Next(350, 751);
+                // 读取当前接口地址与全局节流参数
+                var (apiUrl, minIntervalMs, jitterMs) = GetDq123ThrottleSettings();
+                // 生成本次请求的随机附加抖动延时
+                int jitterDelay = 0;
+                if (jitterMs > 0)
+                {
+                    lock (_dq123JitterLock)
+                    {
+                        jitterDelay = _dq123JitterRandom.Next(0, jitterMs + 1);
+                    }
+                }
+
+                // 计算本次目标最小冷却间隔 (毫秒)
+                int targetIntervalMs = minIntervalMs + jitterDelay;
+                // 读取上一次请求完成时间戳
+                long lastTicks = Interlocked.Read(ref _lastDq123RequestFinishTicks);
+                if (lastTicks > 0 && targetIntervalMs > 0)
+                {
+                    // 计算距离上次请求结束已经流逝的时间
+                    double elapsedMs = (Stopwatch.GetTimestamp() - lastTicks) * 1000.0 / Stopwatch.Frequency;
+                    // 若未满目标冷却间隔则补足剩余等待时间
+                    int remainMs = (int)Math.Ceiling(targetIntervalMs - elapsedMs);
+                    if (remainMs > 0)
+                    {
+                        await Task.Delay(remainMs, ct).ConfigureAwait(false);
+                    }
+                }
+
+                // 构造 UTF-8 JSON 格式的 HTTP 请求体
+                using var content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+                try
+                {
+                    // 在全局串行保护期内发起 HTTP POST 请求
+                    using var response = await _httpClient.PostAsync(apiUrl, content, ct).ConfigureAwait(false);
+                    // 同步读取响应正文，确保完整接收后再记录完成时间戳
+                    string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    return (response.StatusCode, response.IsSuccessStatusCode, body);
+                }
+                finally
+                {
+                    // 只要实际发起了网络请求，立即刷新上次请求完成时间戳供下次节流对齐
+                    Interlocked.Exchange(ref _lastDq123RequestFinishTicks, Stopwatch.GetTimestamp());
+                }
             }
-            // 异步等待并响应取消令牌
-            await Task.Delay(delayMs, ct).ConfigureAwait(false);
+            finally
+            {
+                // 释放全局串行门闩
+                _dq123GlobalGate.Release();
+            }
         }
 
         /// <summary>
@@ -510,9 +581,6 @@ namespace ExcelAddInDemo.Services
         {
             try
             {
-                // 发起请求前执行防封降速延时
-                await ThrottleDq123Async(ct).ConfigureAwait(false);
-
                 // 解析厂商 ID (自适应从动态合并映射表中查找)
                 int? factoryId = null;
                 // 若指定了具体品牌且命中映射，则指定对应厂商 ID
@@ -532,33 +600,22 @@ namespace ExcelAddInDemo.Services
 
                 // 序列化为 JSON 字符串
                 string jsonBody = JsonSerializer.Serialize(requestPayload);
-                // 构造 UTF-8 JSON 格式的 HTTP 内容
-                var content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-
-                // 发起 POST 请求至电气天下查询终结点 (动态优先读取配置)
-                string configuredDq123Url = ConfigManager.Instance.Current?.OnlinePriceSearch?.Dq123ApiUrl;
-                // 校验配置是否有效非空，否则回退默认
-                string apiUrl = !string.IsNullOrWhiteSpace(configuredDq123Url)
-                    ? configuredDq123Url
-                    : "https://www.dq123.com/view/price/search/element";
-                var response = await _httpClient.PostAsync(apiUrl, content, ct).ConfigureAwait(false);
+                // 通过全局串行门闩与单调节流管道发送请求
+                var (statusCode, isSuccess, responseJson) = await PostDq123ThrottledAsync(jsonBody, ct).ConfigureAwait(false);
 
                 // 校验 HTTP 响应状态码与风控拦截
-                if (!response.IsSuccessStatusCode)
+                if (!isSuccess)
                 {
                     // 识别是否被 WAF 阻断
-                    if (TryBuildDq123BlockMessage(response.StatusCode, null, out string blockMsg))
+                    if (TryBuildDq123BlockMessage(statusCode, responseJson, out string blockMsg))
                     {
                         return (false, string.Empty, 0.0, string.Empty, string.Empty, blockMsg);
                     }
-                    return (false, string.Empty, 0.0, string.Empty, string.Empty, $"HTTP 响应异常: {response.StatusCode}");
+                    return (false, string.Empty, 0.0, string.Empty, string.Empty, $"HTTP 响应异常: {statusCode}");
                 }
 
-                // 读取响应文本流
-                string responseJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-
                 // 检查是否返回 HTML 风控拦截页
-                if (TryBuildDq123BlockMessage(response.StatusCode, responseJson, out string htmlBlockMsg))
+                if (TryBuildDq123BlockMessage(statusCode, responseJson, out string htmlBlockMsg))
                 {
                     return (false, string.Empty, 0.0, string.Empty, string.Empty, htmlBlockMsg);
                 }
@@ -641,6 +698,11 @@ namespace ExcelAddInDemo.Services
                 // 成功返回查价数据与订货号
                 return (true, matchedM, priceVal, vendorName, orderNo, "查询成功");
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 取消信号由外层调度器统一处理，不包装为网络异常
+                throw;
+            }
             catch (Exception ex)
             {
                 // 捕获异常并返回错误原因
@@ -664,9 +726,6 @@ namespace ExcelAddInDemo.Services
             // 空关键词直接返回空列表
             if (string.IsNullOrWhiteSpace(keyword)) return (new List<JsonElement>(), false, string.Empty);
 
-            // 发起请求前执行防封降速延时
-            await ThrottleDq123Async(ct).ConfigureAwait(false);
-
             // 构造请求载荷对象
             var payload = new
             {
@@ -682,30 +741,22 @@ namespace ExcelAddInDemo.Services
 
             // 序列化请求参数为 JSON 文本
             string jsonBody = JsonSerializer.Serialize(payload);
-            // 封装 UTF-8 编码的请求报文
-            var content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-
-            // 远端接口终结点地址
-            const string apiUrl = "https://www.dq123.com/view/price/search/element";
-            // 发起异步 POST 请求
-            var response = await _httpClient.PostAsync(apiUrl, content, ct).ConfigureAwait(false);
+            // 通过全局串行门闩与单调节流管道发起异步 POST 请求
+            var (statusCode, isSuccess, responseJson) = await PostDq123ThrottledAsync(jsonBody, ct).ConfigureAwait(false);
 
             // 若响应不成功则识别是否为风控拦截并透传原因
-            if (!response.IsSuccessStatusCode)
+            if (!isSuccess)
             {
                 // 判定是否属于 WAF 阻断状态码
-                if (TryBuildDq123BlockMessage(response.StatusCode, null, out string blockMsg))
+                if (TryBuildDq123BlockMessage(statusCode, responseJson, out string blockMsg))
                 {
                     return (new List<JsonElement>(), true, blockMsg);
                 }
-                return (new List<JsonElement>(), false, $"HTTP 响应异常: {response.StatusCode}");
+                return (new List<JsonElement>(), false, $"HTTP 响应异常: {statusCode}");
             }
 
-            // 异步读取响应内容
-            string responseJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-
             // 检查是否返回了 HTML 风控拦截页
-            if (TryBuildDq123BlockMessage(response.StatusCode, responseJson, out string htmlBlockMsg))
+            if (TryBuildDq123BlockMessage(statusCode, responseJson, out string htmlBlockMsg))
             {
                 return (new List<JsonElement>(), true, htmlBlockMsg);
             }
@@ -1114,8 +1165,22 @@ namespace ExcelAddInDemo.Services
                     }
                 }
 
-                // 阶段 4: 若智能流程均未果，回退至基础查询
-                return await SearchDq123Async(model, brand, ct).ConfigureAwait(false);
+                // 阶段 4: 仅当基础检索与阶段 1 的(关键词, 厂商ID)不完全相同时才回退，避免重复请求同一接口
+                int? dq123FallbackFactoryId = (!string.IsNullOrWhiteSpace(brand) && TryGetDq123FactoryId(brand, out int fbFid)) ? fbFid : (int?)null;
+                // 判断阶段 1 是否已经以相同参数查询过原始型号
+                bool alreadyQueriedRaw = searchCandidates.Any(c => string.Equals(c, model.Trim(), StringComparison.OrdinalIgnoreCase)) && factoryId == dq123FallbackFactoryId;
+                if (!alreadyQueriedRaw)
+                {
+                    // 参数不同时才执行基础回退检索
+                    return await SearchDq123Async(model, brand, ct).ConfigureAwait(false);
+                }
+                // 参数完全重复时直接返回未查得，减少风控风险
+                return (false, string.Empty, 0.0, string.Empty, string.Empty, "未查得该型号价格");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 取消信号由外层调度器统一处理，不包装为网络异常
+                throw;
             }
             catch (Exception ex)
             {
@@ -1357,29 +1422,109 @@ namespace ExcelAddInDemo.Services
         #region 多任务并发调度引擎
 
         /// <summary>
-        /// 批量执行多任务查价调度，带并发控制与进度上报
+        /// 处理单个批次内元器件的查询调用、结果回填与进度推送 (严格串行与并发模式共享)
         /// </summary>
-        /// <param name="items">待查项列表</param>
-        /// <param name="config">查价配置</param>
-        /// <param name="progress">进度上报通知</param>
-        /// <param name="ct">取消令牌</param>
-        public static async Task ExecuteBatchSearchAsync(
+        private static async Task<(bool wafBlocked, string wafMsg)> ProcessBatchItemCoreAsync(
+            OnlinePriceItemDto item,
+            OnlinePriceConfig config,
+            int overallTotal,
+            int completedOffset,
+            Func<int> incrementCompleted,
+            IProgress<OnlinePriceProgressDto>? progress,
+            CancellationToken linkedToken)
+        {
+            // 若已触发取消或熔断则直接跳过
+            if (linkedToken.IsCancellationRequested) return (false, string.Empty);
+
+            // 根据平台分流调用接口
+            (bool success, string matchedModel, double price, string vendor, string orderNo, string msg) result;
+            try
+            {
+                if (config.Platform == OnlinePricePlatform.TitanMatrix)
+                {
+                    // 调用天工矩阵查询
+                    result = await SearchTitanMatrixAsync(item.SearchModel, config.Brand).ConfigureAwait(false);
+                }
+                else if (config.Platform == OnlinePricePlatform.Dx2)
+                {
+                    // 调用电小二智能查价引擎
+                    result = await SearchDx2Async(item.SearchModel, config.Brand, linkedToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    // 默认调用电气天下基础查询
+                    result = await SearchDq123Async(item.SearchModel, config.Brand, linkedToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
+            {
+                // 任务被取消或熔断时直接退出，不覆盖 Pending 状态
+                return (false, string.Empty);
+            }
+
+            // 检测是否命中风控阻断标记
+            bool hitWaf = !result.success && !string.IsNullOrWhiteSpace(result.msg) && result.msg.IndexOf("风控", StringComparison.Ordinal) >= 0;
+
+            // 回写至数据项传输实体
+            if (result.success)
+            {
+                item.Status = "Success";
+                item.MatchedModel = result.matchedModel;
+                item.Price = result.price;
+                item.Vendor = result.vendor;
+                item.OrderNo = result.orderNo;
+                item.Message = $"查得单价: {result.price:F2}";
+            }
+            else
+            {
+                item.Status = "NotFound";
+                item.Message = result.msg;
+            }
+
+            // 原子递增当前批次已完成数并换算全量进度
+            int batchDone = incrementCompleted();
+            int overallDone = completedOffset + batchDone;
+            int totalForPercent = Math.Max(1, overallTotal);
+            int percent = Math.Min(100, (int)Math.Round((double)overallDone / totalForPercent * 100));
+
+            // 组装订货号附注文字与失败原因透传
+            string orderInfo = !string.IsNullOrWhiteSpace(item.OrderNo) ? $" [{item.OrderNo}]" : "";
+            string failReason = !string.IsNullOrWhiteSpace(result.msg) ? result.msg : "未查得";
+            // 汇报实时进度
+            progress?.Report(new OnlinePriceProgressDto
+            {
+                Current = overallDone,
+                Total = overallTotal,
+                Percent = percent,
+                LogText = $"[{overallDone}/{overallTotal}] 行 {item.Row}: {item.SearchModel} -> {(result.success ? $"{item.Price:F2}元{orderInfo}" : failReason)}",
+                Item = item
+            });
+
+            // 返回本条目的风控命中状态
+            return (hitWaf, hitWaf ? result.msg : string.Empty);
+        }
+
+        /// <summary>
+        /// 执行单批次查价调度 (支持电气天下/电小二严格串行及天工矩阵并发)，返回是否命中风控阻断
+        /// </summary>
+        public static async Task<(bool isWafBlocked, string wafBlockMsg)> ExecuteBatchChunkAsync(
             List<OnlinePriceItemDto> items,
             OnlinePriceConfig config,
             IProgress<OnlinePriceProgressDto>? progress,
+            int overallTotal,
+            int completedOffset,
             CancellationToken ct)
         {
-            // 选区为空时直接返回
-            if (items == null || items.Count == 0) return;
+            // 选区为空时直接返回未阻断
+            if (items == null || items.Count == 0) return (false, string.Empty);
 
-            // 限制并发数量 (最小 1，最大 12；电气天下/电小二强制上限为 2 以防触发 WAF 封禁)
+            // 限制并发数量 (天工矩阵最小 1 最大 12；电气天下与电小二强制为 1 实现严格串行防风控)
             int concurrency = Math.Max(1, Math.Min(12, config.MaxConcurrency));
             if (config.Platform == OnlinePricePlatform.Dx2 || config.Platform == OnlinePricePlatform.Dq123)
             {
-                concurrency = Math.Min(concurrency, 2);
+                // 强制严格单路串行，杜绝并发请求峰值
+                concurrency = 1;
             }
-            // 实例化信号量以控制并发池
-            using var semaphore = new SemaphoreSlim(concurrency);
 
             // 联动取消令牌，用于在检测到 WAF 风控阻断时立即熔断后续请求
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1388,111 +1533,90 @@ namespace ExcelAddInDemo.Services
             bool isWafBlocked = false;
             string wafBlockMsg = string.Empty;
 
-            // 总待处理计数
-            int totalCount = items.Count;
-            // 已完成计数
+            // 全量显示基数兜底校正
+            int effectiveTotal = overallTotal > 0 ? overallTotal : items.Count;
+            // 本批次已完成计数
             int completedCount = 0;
 
-            // 任务集合
-            var tasks = new List<Task>();
-
-            // 遍历每个条目分发并发任务
-            foreach (var item in items)
+            if (concurrency == 1)
             {
-                // 检查用户取消或风控熔断请求
-                if (linkedToken.IsCancellationRequested) break;
+                // 严格串行路径: 按顺序逐条执行，无线程池竞争与并发突发
+                foreach (var item in items)
+                {
+                    // 检查用户取消或风控熔断请求
+                    if (linkedToken.IsCancellationRequested) break;
 
-                try
-                {
-                    // 异步等待获取信号量配额
-                    await semaphore.WaitAsync(linkedToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // 触发取消或风控熔断时退出分发循环
-                    break;
-                }
+                    // 顺序等待单条查价完成
+                    var (hitWaf, msg) = await ProcessBatchItemCoreAsync(
+                        item, config, effectiveTotal, completedOffset,
+                        () => Interlocked.Increment(ref completedCount),
+                        progress, linkedToken).ConfigureAwait(false);
 
-                // 投递并发任务至线程池
-                tasks.Add(Task.Run(async () =>
+                    // 若命中风控阻断，立即触发熔断并退出循环
+                    if (hitWaf)
+                    {
+                        isWafBlocked = true;
+                        wafBlockMsg = msg;
+                        linkedCts.Cancel();
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                // 并发池路径 (适用于天工矩阵等官方签权 API)
+                using var semaphore = new SemaphoreSlim(concurrency);
+                var tasks = new List<Task>();
+
+                // 遍历每个条目分发并发任务
+                foreach (var item in items)
                 {
+                    // 检查用户取消或风控熔断请求
+                    if (linkedToken.IsCancellationRequested) break;
+
                     try
                     {
-                        // 再次检查取消或风控熔断状态
-                        if (linkedToken.IsCancellationRequested) return;
-
-                        // 根据平台分流调用接口
-                        (bool success, string matchedModel, double price, string vendor, string orderNo, string msg) result;
-                        if (config.Platform == OnlinePricePlatform.TitanMatrix)
-                        {
-                            // 调用天工矩阵查询
-                            result = await SearchTitanMatrixAsync(item.SearchModel, config.Brand).ConfigureAwait(false);
-                        }
-                        else if (config.Platform == OnlinePricePlatform.Dx2)
-                        {
-                            // 调用电小二智能查价引擎
-                            result = await SearchDx2Async(item.SearchModel, config.Brand, linkedToken).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            // 默认调用电气天下基础查询
-                            result = await SearchDq123Async(item.SearchModel, config.Brand, linkedToken).ConfigureAwait(false);
-                        }
-
-                        // 若命中风控阻断，立即触发熔断停止后续请求
-                        if (!result.success && !string.IsNullOrWhiteSpace(result.msg) && result.msg.IndexOf("风控", StringComparison.Ordinal) >= 0)
-                        {
-                            isWafBlocked = true;
-                            wafBlockMsg = result.msg;
-                            linkedCts.Cancel();
-                        }
-
-                        // 回写至数据项传输实体
-                        if (result.success)
-                        {
-                            item.Status = "Success";
-                            item.MatchedModel = result.matchedModel;
-                            item.Price = result.price;
-                            item.Vendor = result.vendor;
-                            item.OrderNo = result.orderNo;
-                            item.Message = $"查得单价: {result.price:F2}";
-                        }
-                        else
-                        {
-                            item.Status = "NotFound";
-                            item.Message = result.msg;
-                        }
-
-                        // 原子递增已完成数
-                        int currentDone = Interlocked.Increment(ref completedCount);
-                        // 计算百分比
-                        int percent = (int)Math.Round((double)currentDone / totalCount * 100);
-
-                        // 组装订货号附注文字与失败原因透传
-                        string orderInfo = !string.IsNullOrWhiteSpace(item.OrderNo) ? $" [{item.OrderNo}]" : "";
-                        string failReason = !string.IsNullOrWhiteSpace(result.msg) ? result.msg : "未查得";
-                        // 汇报实时进度
-                        progress?.Report(new OnlinePriceProgressDto
-                        {
-                            Current = currentDone,
-                            Total = totalCount,
-                            Percent = percent,
-                            LogText = $"[{currentDone}/{totalCount}] 行 {item.Row}: {item.SearchModel} -> {(result.success ? $"{item.Price:F2}元{orderInfo}" : failReason)}",
-                            Item = item
-                        });
+                        // 异步等待获取信号量配额
+                        await semaphore.WaitAsync(linkedToken).ConfigureAwait(false);
                     }
-                    finally
+                    catch (OperationCanceledException)
                     {
-                        // 无论成功失败，释放信号量席位
-                        semaphore.Release();
+                        // 触发取消或风控熔断时退出分发循环
+                        break;
                     }
-                }, CancellationToken.None));
+
+                    // 投递并发任务至线程池
+                    tasks.Add(Task.Run(async () =>
+                    {
+                        try
+                        {
+                            // 处理单条查询逻辑
+                            var (hitWaf, msg) = await ProcessBatchItemCoreAsync(
+                                item, config, effectiveTotal, completedOffset,
+                                () => Interlocked.Increment(ref completedCount),
+                                progress, linkedToken).ConfigureAwait(false);
+
+                            // 若命中风控阻断，立即触发熔断停止后续请求
+                            if (hitWaf)
+                            {
+                                isWafBlocked = true;
+                                wafBlockMsg = msg;
+                                linkedCts.Cancel();
+                            }
+                        }
+                        finally
+                        {
+                            // 无论成功失败，释放信号量席位
+                            semaphore.Release();
+                        }
+                    }, CancellationToken.None));
+                }
+
+                // 等待全部已投递并发任务执行收尾
+                await Task.WhenAll(tasks).ConfigureAwait(false);
             }
 
-            // 等待全部已投递并发任务执行收尾
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-
-            // 若因风控熔断提前中止且非用户主动取消，标记剩余条目并输出醒目告警日志
+            // 若因风控熔断提前中止且非用户主动取消，标记本批剩余条目并输出醒目告警日志
             if (isWafBlocked && !ct.IsCancellationRequested)
             {
                 // 将未执行的 Pending 条目标记为阻断失败
@@ -1505,14 +1629,35 @@ namespace ExcelAddInDemo.Services
                     }
                 }
                 // 向前端实时日志推送风控熔断提示
+                int overallDone = completedOffset + completedCount;
                 progress?.Report(new OnlinePriceProgressDto
                 {
-                    Current = completedCount,
-                    Total = totalCount,
-                    Percent = (int)Math.Round((double)completedCount / totalCount * 100),
+                    Current = overallDone,
+                    Total = effectiveTotal,
+                    Percent = (int)Math.Round((double)overallDone / Math.Max(1, effectiveTotal) * 100),
                     LogText = $"⚠️ {wafBlockMsg}（已自动熔断停止后续请求，已查得的数据仍会正常回写）"
                 });
             }
+
+            // 返回本批次风控熔断状态
+            return (isWafBlocked, wafBlockMsg);
+        }
+
+        /// <summary>
+        /// 批量执行多任务查价调度，带并发控制与进度上报 (兼容保留全量单批入口)
+        /// </summary>
+        /// <param name="items">待查项列表</param>
+        /// <param name="config">查价配置</param>
+        /// <param name="progress">进度上报通知</param>
+        /// <param name="ct">取消令牌</param>
+        public static Task ExecuteBatchSearchAsync(
+            List<OnlinePriceItemDto> items,
+            OnlinePriceConfig config,
+            IProgress<OnlinePriceProgressDto>? progress,
+            CancellationToken ct)
+        {
+            // 委托给分批调度核心执行单批次处理
+            return ExecuteBatchChunkAsync(items, config, progress, items?.Count ?? 0, 0, ct);
         }
 
         #endregion

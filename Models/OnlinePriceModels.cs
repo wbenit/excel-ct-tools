@@ -48,9 +48,21 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("orderNoTargetCol")]
         public string OrderNoTargetCol { get; set; } = "NONE";
 
-        // 最大异步网络并发数 (默认 2，防止高频触发远端 WAF 风控限流) --硬编码: 并发阈值--
+        // 最大异步网络并发数 (默认 1，电气天下/电小二强制严格串行以防触发 WAF 风控) --硬编码: 并发阈值--
         [JsonPropertyName("maxConcurrency")]
-        public int MaxConcurrency { get; set; } = 2;
+        public int MaxConcurrency { get; set; } = 1;
+
+        // 分批触发每批处理条数 (默认 10 条，0 表示单次全量不分批) --硬编码: 默认分批数量--
+        [JsonPropertyName("batchSize")]
+        public int BatchSize { get; set; } = 10;
+
+        // 分批触发批间冷却等待秒数 (默认 8 秒，仅自动分批模式有效) --硬编码: 默认批间冷却秒数--
+        [JsonPropertyName("batchCooldownSeconds")]
+        public int BatchCooldownSeconds { get; set; } = 8;
+
+        // 分批触发模式 ("auto": 批间自动冷却倒计时继续, "manual": 每批回写后暂停等待手动点击继续)
+        [JsonPropertyName("batchTriggerMode")]
+        public string BatchTriggerMode { get; set; } = "auto";
 
         // 是否仅更新价格而不覆盖原有型号文本
         [JsonPropertyName("onlyUpdatePrice")]

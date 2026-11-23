@@ -249,6 +249,18 @@ namespace ExcelAddInDemo
         // 电气天下查价接口终结点完整 URL (默认: https://www.dq123.com/view/price/search/element)
         public string Dq123ApiUrl { get; set; } = "https://www.dq123.com/view/price/search/element";
 
+        // 电气天下/电小二全局节流最小请求间隔(毫秒，默认 1500ms) --硬编码: 全局节流默认间隔--
+        public int Dq123MinIntervalMs { get; set; } = 1500;
+
+        // 电气天下/电小二全局节流随机抖动上限(毫秒，默认 800ms) --硬编码: 全局节流默认抖动--
+        public int Dq123JitterMs { get; set; } = 800;
+
+        // 分批触发默认每批查询条数(默认 10 条，0 表示不分批) --硬编码: 默认分批大小--
+        public int Dq123DefaultBatchSize { get; set; } = 10;
+
+        // 分批触发默认批间冷却时间(秒，默认 8 秒) --硬编码: 默认批间冷却--
+        public int Dq123DefaultBatchCooldownSeconds { get; set; } = 8;
+
         // 电气天下品牌与厂商 ID 动态映射字典 (支持用户在配置文件中无缝追加或覆盖新品牌)
         public System.Collections.Generic.Dictionary<string, int> Dq123BrandMap { get; set; } = new System.Collections.Generic.Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
         {

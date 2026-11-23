@@ -63,6 +63,13 @@ namespace ExcelAddInDemo.Controllers
                     var cfg = JsonSerializer.Deserialize<OnlinePriceConfig>(json, JsonOptions);
                     if (cfg != null)
                     {
+                        // 规范化分批触发模式配置，缺省时回退自动冷却模式
+                        if (string.IsNullOrWhiteSpace(cfg.BatchTriggerMode)) cfg.BatchTriggerMode = "auto";
+                        // 若未配置冷却秒数则读取全局配置默认值
+                        if (cfg.BatchCooldownSeconds <= 0)
+                        {
+                            cfg.BatchCooldownSeconds = ConfigManager.Instance.Current?.OnlinePriceSearch?.Dq123DefaultBatchCooldownSeconds ?? 8;
+                        }
                         _currentConfig = cfg;
                         return cfg;
                     }
@@ -198,8 +205,27 @@ namespace ExcelAddInDemo.Controllers
             // 构造异步进度汇报包装器
             var progress = new Progress<OnlinePriceProgressDto>(p => progressAction?.Invoke(p));
 
-            // 执行并发网络抓取
+            // 执行并发或严格串行网络抓取
             await OnlinePriceSearchClient.ExecuteBatchSearchAsync(items, config, progress, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 执行单个分批切片的后台远端查价，返回风控熔断状态 (供分批触发调度使用)
+        /// </summary>
+        public async Task<(bool isWafBlocked, string wafBlockMsg)> ExecuteRemoteBatchChunkAsync(
+            List<OnlinePriceItemDto> chunkItems,
+            OnlinePriceConfig config,
+            Action<OnlinePriceProgressDto>? progressAction,
+            int overallTotal,
+            int completedOffset,
+            CancellationToken ct)
+        {
+            // 构造异步进度汇报包装器
+            var progress = new Progress<OnlinePriceProgressDto>(p => progressAction?.Invoke(p));
+
+            // 调度网络客户端执行单批切片抓取
+            return await OnlinePriceSearchClient.ExecuteBatchChunkAsync(
+                chunkItems, config, progress, overallTotal, completedOffset, ct).ConfigureAwait(false);
         }
 
         /// <summary>

@@ -451,6 +451,55 @@
             </el-select>
           </div>
         </div>
+
+        <!-- 防风控分批触发与节流策略行 -->
+        <div class="param-flex-row" style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e0f2f1;">
+          <!-- 每批触发条数 -->
+          <div class="param-item">
+            <span class="param-label">分批触发大小</span>
+            <el-select v-model="config.batchSize" @change="saveConfig" style="width: 100%;">
+              <el-option label="5 条 / 批 (高安全)" :value="5"></el-option>
+              <el-option label="10 条 / 批 (推荐)" :value="10"></el-option>
+              <el-option label="15 条 / 批" :value="15"></el-option>
+              <el-option label="20 条 / 批" :value="20"></el-option>
+              <el-option label="不分批 (全量连续)" :value="0"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 分批触发模式 -->
+          <div class="param-item">
+            <span class="param-label">批间触发方式</span>
+            <el-select v-model="config.batchTriggerMode" :disabled="config.batchSize === 0" @change="saveConfig" style="width: 100%;">
+              <el-option label="自动冷却后继续" value="auto"></el-option>
+              <el-option label="每批暂停·手动继续" value="manual"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 批间冷却时间 -->
+          <div class="param-item">
+            <span class="param-label">批间冷却时间</span>
+            <el-select v-model="config.batchCooldownSeconds" :disabled="config.batchSize === 0 || config.batchTriggerMode === 'manual'" @change="saveConfig" style="width: 100%;">
+              <el-option label="5 秒" :value="5"></el-option>
+              <el-option label="8 秒 (推荐)" :value="8"></el-option>
+              <el-option label="12 秒" :value="12"></el-option>
+              <el-option label="15 秒" :value="15"></el-option>
+              <el-option label="20 秒" :value="20"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 当前流控状态标识 -->
+          <div class="param-item">
+            <span class="param-label">当前流控策略</span>
+            <div style="height: 32px; display: flex; align-items: center;">
+              <el-tag v-if="config.platform === 0 || config.platform === 2" type="success" size="small" effect="light" style="width: 100%; justify-content: center;">
+                严格串行 (并发=1) · 全局节流
+              </el-tag>
+              <el-tag v-else type="info" size="small" effect="light" style="width: 100%; justify-content: center;">
+                官方签权 API 模式
+              </el-tag>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 2. 用户自主选择回填列设置 (核心需求: 可选可填 + 品牌列) -->
@@ -586,6 +635,11 @@
             ⚡ 框选一键批量查价并回写
           </el-button>
 
+          <!-- 手动分批模式下的继续下一批按钮 -->
+          <el-button v-if="isRunning && isBatchPaused" type="warning" size="default" @click="resumeNextBatch" style="font-weight: 700;">
+            <i class="fa-solid fa-play" style="margin-right: 4px;"></i> 继续下一批 (剩余 {{ pausedRemaining }} 项)
+          </el-button>
+
           <!-- 中止按钮 -->
           <el-button v-if="isRunning" type="danger" size="default" @click="cancelBatchSearch">
             中止
@@ -716,7 +770,10 @@
           priceTargetCol: 'M',     // 价格回填列 (可选可填)
           brandTargetCol: 'D',     // 品牌回填列 (可选可填)
           orderNoTargetCol: 'NONE', // 订货号回填列 (可选可填，设为 NONE 不回填)
-          maxConcurrency: 6,       // 并发数
+          maxConcurrency: 1,       // 默认并发数 (电气天下/电小二强制严格串行=1)
+          batchSize: 10,           // 分批触发每批条数 (0 表示不分批)
+          batchCooldownSeconds: 8, // 批间冷却秒数
+          batchTriggerMode: 'auto', // 批间触发方式: auto 自动冷却, manual 手动继续
           onlyUpdatePrice: false,  // 仅更新价格
           trimParentheses: true    // 剥离括号参数
         });
@@ -733,6 +790,10 @@
 
         // 运行中状态标识
         const isRunning = ref(false);
+        // 手动分批模式下的批间暂停标识
+        const isBatchPaused = ref(false);
+        // 批间暂停时剩余待查条数
+        const pausedRemaining = ref(0);
         // 当前激活 Tab
         const activeTab = ref('logs');
         // 日志行数组
@@ -842,6 +903,8 @@
           }
 
           isRunning.value = true;
+          isBatchPaused.value = false;
+          pausedRemaining.value = 0;
           activeTab.value = 'logs';
           logLines.value = [];
           resultItems.value = [];
@@ -852,8 +915,12 @@
 
           // 格式化当前选中的查询平台名称
           const platformName = config.platform === 2 ? '电小二' : (config.platform === 1 ? '天工矩阵' : '电气天下');
+          // 格式化分批策略提示文本
+          const batchDesc = config.batchSize > 0
+            ? `每批 ${config.batchSize} 条（${config.batchTriggerMode === 'manual' ? '批间手动确认继续' : `批间自动冷却 ${config.batchCooldownSeconds} 秒`}）`
+            : '单批全量连续';
           // 打印启动日志
-          appendLog(`开始执行批量查价，数据源: ${platformName}，指定品牌: ${config.brand}`);
+          appendLog(`开始执行批量查价，数据源: ${platformName}，指定品牌: ${config.brand}，分批策略: ${batchDesc}`);
           const brandColDesc = (!config.brandTargetCol || config.brandTargetCol === 'NONE') ? '不回填' : `${config.brandTargetCol} 列`;
           const modelColDesc = (!config.modelTargetCol || config.modelTargetCol === 'NONE') ? '不回填' : `${config.modelTargetCol} 列`;
           const orderNoColDesc = (!config.orderNoTargetCol || config.orderNoTargetCol === 'NONE') ? '不回填' : `${config.orderNoTargetCol} 列`;
@@ -861,6 +928,14 @@
 
           // 发送指令给 C# 后台
           postToHost('startBatchSearch', { config: { ...config } });
+        };
+
+        // 手动分批模式下继续触发下一批
+        const resumeNextBatch = () => {
+          isBatchPaused.value = false;
+          pausedRemaining.value = 0;
+          appendLog('▶ 已触发继续执行下一批...');
+          postToHost('resumeNextBatch');
         };
 
         // 中止批量查价
@@ -925,6 +1000,8 @@
                   // 4. 批量查价回写完成
                   case 'batchComplete':
                     isRunning.value = false;
+                    isBatchPaused.value = false;
+                    pausedRemaining.value = 0;
                     progress.percent = 100;
                     if (data.items) resultItems.value = data.items;
                     if (data.success) {
@@ -946,9 +1023,18 @@
                     }
                     break;
 
+                  // 4.1 手动分批模式批间暂停
+                  case 'batchPaused':
+                    isBatchPaused.value = true;
+                    pausedRemaining.value = data.remainingCount || 0;
+                    ElementPlus.ElMessage.info(`第 ${data.currentBatch}/${data.totalBatches} 批已完成并回写，请点击“继续下一批”`);
+                    break;
+
                   // 5. 任务中止
                   case 'batchCancelled':
                     isRunning.value = false;
+                    isBatchPaused.value = false;
+                    pausedRemaining.value = 0;
                     appendLog('🚫 用户已手动中止操作');
                     ElementPlus.ElMessage.info('查价任务已中止');
                     break;
@@ -982,6 +1068,8 @@
           config,
           selection,
           isRunning,
+          isBatchPaused,
+          pausedRemaining,
           activeTab,
           logLines,
           resultItems,
@@ -998,6 +1086,7 @@
           onColChange,
           refreshSelection,
           startBatchSearch,
+          resumeNextBatch,
           cancelBatchSearch,
           testSingleSearch,
           getLogClass

@@ -1,3 +1,18 @@
+- **【在线查价与电小二模式防风控改造：严格串行 + 全局节流 + 分批触发与增量回写闭环】([`AppConfig.cs`](file:///E:/Ace/excel-ct-tools/AppConfig.cs), [`Models/OnlinePriceModels.cs`](file:///E:/Ace/excel-ct-tools/Models/OnlinePriceModels.cs), [`Services/OnlinePriceSearchClient.cs`](file:///E:/Ace/excel-ct-tools/Services/OnlinePriceSearchClient.cs), [`Controllers/OnlinePriceSearchController.cs`](file:///E:/Ace/excel-ct-tools/Controllers/OnlinePriceSearchController.cs), [`Forms/OnlinePriceSearchForm.cs`](file:///E:/Ace/excel-ct-tools/Forms/OnlinePriceSearchForm.cs), [`Resources/online_price_search.html`](file:///E:/Ace/excel-ct-tools/Resources/online_price_search.html), [`publish/`](file:///E:/Ace/excel-ct-tools/publish/))**：
+  1. **配置与模型扩展 (`AppConfig.cs`, `appsettings.json`, `Models/OnlinePriceModels.cs`)**：
+     - `OnlinePriceSearchSettings` 新增 `Dq123MinIntervalMs`（默认 `1500`）、`Dq123JitterMs`（默认 `800`）、`Dq123DefaultBatchSize`（默认 `10`）、`Dq123DefaultBatchCooldownSeconds`（默认 `8`），并同步写入 `appsettings.json`、`publish/appsettings.json` 与 `data/appsettings.json`；
+     - `OnlinePriceConfig` 默认 `MaxConcurrency` 调整为 `1`，新增 `BatchSize`（默认 `10`）、`BatchCooldownSeconds`（默认 `8`）、`BatchTriggerMode`（默认 `"auto"`，支持 `"auto"` / `"manual"`）。
+  2. **严格串行 + 全局节流 (`Services/OnlinePriceSearchClient.cs`)**：
+     - 新增全进程异步串行门闩 `_dq123GlobalGate`（`SemaphoreSlim(1, 1)`）与单调高精度完成时间戳 `_lastDq123RequestFinishTicks`（`Stopwatch.GetTimestamp()`），封装 `PostDq123ThrottledAsync` 统一承载 `SearchDq123Async` 与 `QueryDq123RawListAsync` 请求，保证任意时刻全进程最多 1 个请求发往 `dq123.com` 且两次请求完成到下一次发起之间严格间隔 `1500~2300ms`；
+     - `SearchDx2Async` 阶段 4 增加重复参数拦截（避免与阶段 1 重复发包），并透传 `OperationCanceledException`；
+     - `ExecuteBatchChunkAsync` 对 `Dx2` 与 `Dq123` 强制 `concurrency = 1` 走严格顺序循环路径，抽取共享处理函数 `ProcessBatchItemCoreAsync` 避免逻辑重复。
+  3. **分批触发与每批增量回写 (`Controllers/OnlinePriceSearchController.cs`, `Forms/OnlinePriceSearchForm.cs`, `Resources/online_price_search.html`)**：
+     - 控制器新增 `ExecuteRemoteBatchChunkAsync`；窗体层按 `BatchSize` 切分批次，每批完成立即在 UI 线程增量回写 Excel，并支持两种批间触发方式：自动冷却倒计时（默认 8 秒）与手动暂停等待点击【继续下一批】（`_nextBatchTcs` + `resumeNextBatch`）；命中风控立即熔断且保留已完成批次的回写成果；
+     - 前端界面在配置区新增分批大小、批间触发方式、冷却时间及流控策略状态展示，并在操作区新增【继续下一批】按钮。
+  4. **构建与产物同步**：
+     - 执行 `dotnet build E:\Ace\excel-ct-tools\ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false` 编译通过：**0 错误**（本次新增修改代码 0 警告）；
+     - 已同步 `ExcelAddInDemo.dll`、`ExcelAddInDemo.pdb` 及 `Resources/online_price_search.html` 至 `publish/`，经 `Get-FileHash` 校验哈希完全一致。
+
 - **【修复复制粘贴被取消缺陷：移除 SelectionChange 与 BeforeRightClick 宽泛清除逻辑，落实仅在执行筛选动作前清空 CutCopyMode】([`ExcelEventManager.cs`](file:///e:/Ace/excel-ct-tools/ExcelEventManager.cs), [`Forms/CustomContextMenuForm.cs`](file:///e:/Ace/excel-ct-tools/Forms/CustomContextMenuForm.cs), [`Services/ExcelServices.ComponentFilter.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.ComponentFilter.cs), [`publish/`](file:///e:/Ace/excel-ct-tools/publish/))**：
   1. **问题根因分析**：
      - 在“元器件数据管理”等开启了自动筛选的工作表中，选区变更（`OnSheetSelectionChange`）检测到 `FilterMode == true` 时会盲目将 `CutCopyMode` 重置为 0，导致复制后点击目标单元格准备粘贴时，跑马灯虚线框被清空，粘贴指令被取消；
