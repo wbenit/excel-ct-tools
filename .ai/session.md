@@ -4402,3 +4402,15 @@
     - 升级 `ExecuteBatchSearchAsync`：针对 `Dx2` / `Dq123` 强制将并发上限收敛至 `2`；引入联动 `CancellationTokenSource` 在检测到风控阻断时自动熔断停止后续请求（已查得条目仍正常回写），并在实时日志中透传真实失败原因与风控熔断告警。
 - **Verification**:
   - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 Error(s)`，修改行无新增警告）。
+
+## 2026-11-23 【在线查价】修复电小二/批量查价分批触发后一直停在“任务启动中...”的问题
+
+- **问题根因**:
+  - `Forms/OnlinePriceSearchForm.cs` 中的 `PostWebMessageSafe` 在执行 `this.InvokeRequired` 线程切换之前，直接读取了 `_webView.CoreWebView2 == null`。
+  - 批量查价（含电小二严格串行与分批触发）全部在 `Task.Run` 后台线程推送 `progressUpdate`、`batchPaused` 与 `batchComplete`；在非 UI 线程访问 `_webView.CoreWebView2` 会立即抛出 `InvalidOperationException: CoreWebView2 can only be accessed from the UI thread.`，并被外层空 `catch {}` 静默吞掉，导致前端始终收不到任何进度或结束通知，界面停留在“任务启动中... 0%”。
+- **Completed**:
+  - `Forms/OnlinePriceSearchForm.cs`:
+    - 重构 `PostWebMessageSafe`：先检查 `this.IsDisposed` 并完成 JSON 序列化，再通过 `this.InvokeRequired` / `this.BeginInvoke` 切回 UI 线程后校验 `_webView.CoreWebView2 != null` 并投递消息，同时将异常写入 `LogHelper.WriteLog` 不再静默吞掉。
+    - 在批量回写 `this.Invoke` 前增加 `!this.IsDisposed && this.IsHandleCreated` 保护。
+- **Verification**:
+  - `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。

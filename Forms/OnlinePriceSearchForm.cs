@@ -314,172 +314,177 @@ namespace ExcelAddInDemo.Forms
                             // 步骤 2: 纯粹在后台线程池按分批策略严格串行/并发执行远端抓取，每批落盘回写 Excel
                             _ = Task.Run(async () =>
                             {
-                                try
+                            try
+                            {
+                                // 持久化本次查价与分批配置
+                                _controller.SaveConfig(batchCfg);
+
+                                // 根据配置切分批次 (batchSize <= 0 时视作单批全量)
+                                int batchSize = batchCfg.BatchSize > 0 ? batchCfg.BatchSize : items.Count;
+                                var batches = new List<List<OnlinePriceItemDto>>();
+                                for (int offset = 0; offset < items.Count; offset += batchSize)
                                 {
-                                    // 持久化本次查价与分批配置
-                                    _controller.SaveConfig(batchCfg);
+                                    // 切出当前批次切片
+                                    batches.Add(items.GetRange(offset, Math.Min(batchSize, items.Count - offset)));
+                                }
 
-                                    // 根据配置切分批次 (batchSize <= 0 时视作单批全量)
-                                    int batchSize = batchCfg.BatchSize > 0 ? batchCfg.BatchSize : items.Count;
-                                    var batches = new List<List<OnlinePriceItemDto>>();
-                                    for (int offset = 0; offset < items.Count; offset += batchSize)
+                                // 记录全量分批统计状态
+                                int totalBatches = batches.Count;
+                                int completedOffset = 0;
+                                int totalUpdatedCount = 0;
+                                bool stoppedByWaf = false;
+                                string wafBlockMsg = string.Empty;
+
+                                // 逐批执行查价与增量回写
+                                for (int batchIdx = 0; batchIdx < totalBatches; batchIdx++)
+                                {
+                                    // 每次开启新批次前检查取消信号
+                                    if (token.IsCancellationRequested) break;
+
+                                    var chunk = batches[batchIdx];
+                                    string modeHint = (batchCfg.Platform == OnlinePricePlatform.Dx2 || batchCfg.Platform == OnlinePricePlatform.Dq123)
+                                        ? "严格串行 + 全局节流"
+                                        : $"并发度 {Math.Max(1, Math.Min(12, batchCfg.MaxConcurrency))}";
+
+                                    // 推送当前批次启动日志
+                                    progressHandler(new OnlinePriceProgressDto
                                     {
-                                        // 切出当前批次切片
-                                        batches.Add(items.GetRange(offset, Math.Min(batchSize, items.Count - offset)));
-                                    }
+                                        Current = completedOffset,
+                                        Total = items.Count,
+                                        Percent = (int)Math.Round((double)completedOffset / Math.Max(1, items.Count) * 100),
+                                        LogText = totalBatches > 1
+                                            ? $"📦 开始第 {batchIdx + 1}/{totalBatches} 批查价（本批 {chunk.Count} 项，{modeHint}）..."
+                                            : $"🔒 开始查价（共 {chunk.Count} 项，{modeHint}）..."
+                                    });
 
-                                    // 记录全量分批统计状态
-                                    int totalBatches = batches.Count;
-                                    int completedOffset = 0;
-                                    int totalUpdatedCount = 0;
-                                    bool stoppedByWaf = false;
-                                    string wafBlockMsg = string.Empty;
+                                    // 调度当前切片执行远端网络查询
+                                    var (isWafBlocked, blockMsg) = await _controller.ExecuteRemoteBatchChunkAsync(
+                                        chunk, batchCfg, progressHandler, items.Count, completedOffset, token).ConfigureAwait(false);
 
-                                    // 逐批执行查价与增量回写
-                                    for (int batchIdx = 0; batchIdx < totalBatches; batchIdx++)
+                                    // 只要本批内有查得有效单价的条目，立即切回 UI 线程增量回写 Excel
+                                    int chunkUpdated = 0;
+                                    if (chunk.Any(i => i.Status == "Success" && i.Price > 0))
                                     {
-                                        // 每次开启新批次前检查取消信号
-                                        if (token.IsCancellationRequested) break;
-
-                                        var chunk = batches[batchIdx];
-                                        string modeHint = (batchCfg.Platform == OnlinePricePlatform.Dx2 || batchCfg.Platform == OnlinePricePlatform.Dq123)
-                                            ? "严格串行 + 全局节流"
-                                            : $"并发度 {Math.Max(1, Math.Min(12, batchCfg.MaxConcurrency))}";
-
-                                        // 推送当前批次启动日志
-                                        progressHandler(new OnlinePriceProgressDto
+                                            // 校验窗体未销毁后再切回 UI 线程执行 Excel 回写
+                                            if (!this.IsDisposed && this.IsHandleCreated)
                                         {
-                                            Current = completedOffset,
-                                            Total = items.Count,
-                                            Percent = (int)Math.Round((double)completedOffset / Math.Max(1, items.Count) * 100),
-                                            LogText = totalBatches > 1
-                                                ? $"📦 开始第 {batchIdx + 1}/{totalBatches} 批查价（本批 {chunk.Count} 项，{modeHint}）..."
-                                                : $"🔒 开始查价（共 {chunk.Count} 项，{modeHint}）..."
-                                        });
-
-                                        // 调度当前切片执行远端网络查询
-                                        var (isWafBlocked, blockMsg) = await _controller.ExecuteRemoteBatchChunkAsync(
-                                            chunk, batchCfg, progressHandler, items.Count, completedOffset, token).ConfigureAwait(false);
-
-                                        // 只要本批内有查得有效单价的条目，立即切回 UI 线程增量回写 Excel
-                                        int chunkUpdated = 0;
-                                        if (chunk.Any(i => i.Status == "Success" && i.Price > 0))
-                                        {
-                                            this.Invoke(new Action(() =>
-                                            {
-                                                var writeRes = _controller.WriteBackToExcel(chunk, batchCfg);
-                                                if (writeRes.success)
+                                                // 同步切回 UI 线程执行 COM 矩阵回写
+                                                this.Invoke(new Action(() =>
                                                 {
-                                                    chunkUpdated = writeRes.updatedCount;
-                                                    totalUpdatedCount += chunkUpdated;
-                                                }
-                                            }));
+                            var writeRes = _controller.WriteBackToExcel(chunk, batchCfg);
+                            if (writeRes.success)
+                            {
+                                chunkUpdated = writeRes.updatedCount;
+                                totalUpdatedCount += chunkUpdated;
+                            }
+                        }));
+                }
 
-                                            // 上报本批即时回写成功日志
-                                            progressHandler(new OnlinePriceProgressDto
-                                            {
-                                                Current = completedOffset + chunk.Count,
-                                                Total = items.Count,
-                                                Percent = (int)Math.Round((double)(completedOffset + chunk.Count) / Math.Max(1, items.Count) * 100),
-                                                LogText = $"💾 第 {batchIdx + 1}/{totalBatches} 批已完成并回写 Excel {chunkUpdated} 项"
-                                            });
-                                        }
+                // 上报本批即时回写成功日志
+                progressHandler(new OnlinePriceProgressDto
+                {
+                    Current = completedOffset + chunk.Count,
+                    Total = items.Count,
+                    Percent = (int)Math.Round((double)(completedOffset + chunk.Count) / Math.Max(1, items.Count) * 100),
+                    LogText = $"💾 第 {batchIdx + 1}/{totalBatches} 批已完成并回写 Excel {chunkUpdated} 项"
+                });
+            }
 
                                         // 推进已完成总偏移量
                                         completedOffset += chunk.Count;
 
-                                        // 若本批触发风控熔断，立即标记剩余批次条目并终止后续批次
-                                        if (isWafBlocked)
-                                        {
-                                            stoppedByWaf = true;
-                                            wafBlockMsg = blockMsg;
-                                            for (int restIdx = batchIdx + 1; restIdx < totalBatches; restIdx++)
-                                            {
-                                                foreach (var restItem in batches[restIdx])
-                                                {
-                                                    restItem.Status = "NotFound";
-                                                    restItem.Message = blockMsg;
-                                                }
-                                            }
-                                            break;
-                                        }
+            // 若本批触发风控熔断，立即标记剩余批次条目并终止后续批次
+            if (isWafBlocked)
+            {
+                stoppedByWaf = true;
+                wafBlockMsg = blockMsg;
+                for (int restIdx = batchIdx + 1; restIdx < totalBatches; restIdx++)
+                {
+                    foreach (var restItem in batches[restIdx])
+                    {
+                        restItem.Status = "NotFound";
+                        restItem.Message = blockMsg;
+                    }
+                }
+                break;
+            }
 
-                                        // 若用户中途取消则立即结束后续批次
-                                        if (token.IsCancellationRequested) break;
+            // 若用户中途取消则立即结束后续批次
+            if (token.IsCancellationRequested) break;
 
-                                        // 若仍有下一批，按配置执行手动暂停或批间自动冷却
-                                        if (batchIdx < totalBatches - 1)
-                                        {
-                                            if (string.Equals(batchCfg.BatchTriggerMode, "manual", StringComparison.OrdinalIgnoreCase))
-                                            {
-                                                // 手动分批模式: 创建异步门闩等待前端点击“继续下一批”
-                                                var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                                                _nextBatchTcs = tcs;
-                                                using var reg = token.Register(() => tcs.TrySetCanceled());
+            // 若仍有下一批，按配置执行手动暂停或批间自动冷却
+            if (batchIdx < totalBatches - 1)
+            {
+                if (string.Equals(batchCfg.BatchTriggerMode, "manual", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 手动分批模式: 创建异步门闩等待前端点击“继续下一批”
+                    var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _nextBatchTcs = tcs;
+                    using var reg = token.Register(() => tcs.TrySetCanceled());
 
-                                                int remainingCount = items.Count - completedOffset;
-                                                // 通知前端切换为等待继续状态
-                                                PostWebMessageSafe(new
-                                                {
-                                                    action = "batchPaused",
-                                                    currentBatch = batchIdx + 1,
-                                                    totalBatches = totalBatches,
-                                                    completedCount = completedOffset,
-                                                    totalCount = items.Count,
-                                                    remainingCount = remainingCount
-                                                });
+                    int remainingCount = items.Count - completedOffset;
+                    // 通知前端切换为等待继续状态
+                    PostWebMessageSafe(new
+                    {
+                        action = "batchPaused",
+                        currentBatch = batchIdx + 1,
+                        totalBatches = totalBatches,
+                        completedCount = completedOffset,
+                        totalCount = items.Count,
+                        remainingCount = remainingCount
+                    });
 
-                                                // 输出等待手动触发日志
-                                                progressHandler(new OnlinePriceProgressDto
-                                                {
-                                                    Current = completedOffset,
-                                                    Total = items.Count,
-                                                    Percent = (int)Math.Round((double)completedOffset / Math.Max(1, items.Count) * 100),
-                                                    LogText = $"⏸ 第 {batchIdx + 1}/{totalBatches} 批已落盘，请点击【继续下一批】（剩余 {remainingCount} 项）..."
-                                                });
+                    // 输出等待手动触发日志
+                    progressHandler(new OnlinePriceProgressDto
+                    {
+                        Current = completedOffset,
+                        Total = items.Count,
+                        Percent = (int)Math.Round((double)completedOffset / Math.Max(1, items.Count) * 100),
+                        LogText = $"⏸ 第 {batchIdx + 1}/{totalBatches} 批已落盘，请点击【继续下一批】（剩余 {remainingCount} 项）..."
+                    });
 
-                                                try
-                                                {
-                                                    // 阻塞挂起直到用户触发下一批或点击中止
-                                                    await tcs.Task.ConfigureAwait(false);
-                                                }
-                                                catch (OperationCanceledException)
-                                                {
-                                                    break;
-                                                }
-                                                finally
-                                                {
-                                                    if (ReferenceEquals(_nextBatchTcs, tcs)) _nextBatchTcs = null;
-                                                }
-                                            }
-                                            else
-                                            {
-                                                // 自动冷却模式: 批间每秒刷新一次倒计时，充分降低风控概率
-                                                int cooldownSec = Math.Max(0, batchCfg.BatchCooldownSeconds);
-                                                for (int sec = cooldownSec; sec >= 1; sec--)
-                                                {
-                                                    if (token.IsCancellationRequested) break;
+                    try
+                    {
+                        // 阻塞挂起直到用户触发下一批或点击中止
+                        await tcs.Task.ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(_nextBatchTcs, tcs)) _nextBatchTcs = null;
+                    }
+                }
+                else
+                {
+                    // 自动冷却模式: 批间每秒刷新一次倒计时，充分降低风控概率
+                    int cooldownSec = Math.Max(0, batchCfg.BatchCooldownSeconds);
+                    for (int sec = cooldownSec; sec >= 1; sec--)
+                    {
+                        if (token.IsCancellationRequested) break;
 
-                                                    progressHandler(new OnlinePriceProgressDto
-                                                    {
-                                                        Current = completedOffset,
-                                                        Total = items.Count,
-                                                        Percent = (int)Math.Round((double)completedOffset / Math.Max(1, items.Count) * 100),
-                                                        LogText = $"⏳ 第 {batchIdx + 1}/{totalBatches} 批已落盘，批间冷却中: {sec} 秒后自动触发第 {batchIdx + 2} 批..."
-                                                    });
+                        progressHandler(new OnlinePriceProgressDto
+                        {
+                            Current = completedOffset,
+                            Total = items.Count,
+                            Percent = (int)Math.Round((double)completedOffset / Math.Max(1, items.Count) * 100),
+                            LogText = $"⏳ 第 {batchIdx + 1}/{totalBatches} 批已落盘，批间冷却中: {sec} 秒后自动触发第 {batchIdx + 2} 批..."
+                        });
 
-                                                    try
-                                                    {
-                                                        await Task.Delay(1000, token).ConfigureAwait(false);
-                                                    }
-                                                    catch (OperationCanceledException)
-                                                    {
-                                                        break;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                        try
+                        {
+                            await Task.Delay(1000, token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
 
                                     // 汇总最终执行结果并通知前端渲染收尾状态
                                     if (token.IsCancellationRequested)
@@ -487,15 +492,15 @@ namespace ExcelAddInDemo.Forms
                                         string cancelMsg = totalUpdatedCount > 0
                                             ? $"操作已中止（已完成前序批次并回写 {totalUpdatedCount} 个元器件）"
                                             : "操作已被用户中止";
-                                        PostWebMessageSafe(new
+        PostWebMessageSafe(new
                                         {
-                                            action = "batchComplete",
+            action = "batchComplete",
                                             success = totalUpdatedCount > 0,
                                             total = items.Count,
                                             updatedCount = totalUpdatedCount,
                                             message = cancelMsg,
                                             items = items
-                                        });
+        });
                                         return;
                                     }
 
@@ -504,154 +509,176 @@ namespace ExcelAddInDemo.Forms
                                         string wafSummary = totalUpdatedCount > 0
                                             ? $"{wafBlockMsg}（已自动熔断，熔断前已完成批次已回写 {totalUpdatedCount} 项）"
                                             : wafBlockMsg;
-                                        PostWebMessageSafe(new
+    PostWebMessageSafe(new
                                         {
-                                            action = "batchComplete",
+        action = "batchComplete",
                                             success = totalUpdatedCount > 0,
                                             total = items.Count,
                                             updatedCount = totalUpdatedCount,
                                             message = wafSummary,
                                             items = items
-                                        });
+    });
                                         return;
                                     }
 
-                                    // 全部批次圆满完成
-                                    string finalMsg = totalUpdatedCount > 0
-                                        ? (totalBatches > 1
-                                            ? $"完成！共分 {totalBatches} 批查询并成功更新 {totalUpdatedCount} 个元器件数据"
-                                            : $"完成！成功更新 {totalUpdatedCount} 个元器件数据")
-                                        : "查价完成，但没有查得可回写的有效单价数据";
+// 全部批次圆满完成
+string finalMsg = totalUpdatedCount > 0
+    ? (totalBatches > 1
+        ? $"完成！共分 {totalBatches} 批查询并成功更新 {totalUpdatedCount} 个元器件数据"
+        : $"完成！成功更新 {totalUpdatedCount} 个元器件数据")
+    : "查价完成，但没有查得可回写的有效单价数据";
 
-                                    progressHandler(new OnlinePriceProgressDto
-                                    {
-                                        Current = items.Count,
-                                        Total = items.Count,
-                                        Percent = 100,
-                                        LogText = finalMsg
-                                    });
+progressHandler(new OnlinePriceProgressDto
+{
+    Current = items.Count,
+    Total = items.Count,
+    Percent = 100,
+    LogText = finalMsg
+});
 
-                                    PostWebMessageSafe(new
-                                    {
-                                        action = "batchComplete",
-                                        success = totalUpdatedCount > 0,
-                                        total = items.Count,
-                                        updatedCount = totalUpdatedCount,
-                                        message = finalMsg,
-                                        items = items
-                                    });
+PostWebMessageSafe(new
+{
+    action = "batchComplete",
+    success = totalUpdatedCount > 0,
+    total = items.Count,
+    updatedCount = totalUpdatedCount,
+    message = finalMsg,
+    items = items
+});
                                 }
                                 catch (Exception ex)
                                 {
-                                    // 捕获批量查价主流程异常
-                                    PostWebMessageSafe(new
-                                    {
-                                        action = "batchComplete",
-                                        success = false,
-                                        total = items.Count,
-                                        updatedCount = 0,
-                                        message = $"批量查价网络异常: {ex.Message}",
-                                        items = items
-                                    });
-                                }
+    // 捕获批量查价主流程异常
+    PostWebMessageSafe(new
+    {
+        action = "batchComplete",
+        success = false,
+        total = items.Count,
+        updatedCount = 0,
+        message = $"批量查价网络异常: {ex.Message}",
+        items = items
+    });
+}
                             });
                         }
                         break;
 
                     // 5.1 手动分批模式下继续执行下一批
                     case "resumeNextBatch":
-                        _nextBatchTcs?.TrySetResult(true);
-                        break;
+    _nextBatchTcs?.TrySetResult(true);
+    break;
 
-                    // 6. 中止查价
-                    case "cancelBatchSearch":
-                        _cts?.Cancel();
-                        _nextBatchTcs?.TrySetCanceled();
-                        PostWebMessageSafe(new { action = "batchCancelled" });
-                        break;
+// 6. 中止查价
+case "cancelBatchSearch":
+    _cts?.Cancel();
+    _nextBatchTcs?.TrySetCanceled();
+    PostWebMessageSafe(new { action = "batchCancelled" });
+    break;
 
-                    // 7. 窗口拖拽移动
-                    case "dragWindow":
-                        ReleaseCapture();
-                        SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
-                        break;
+// 7. 窗口拖拽移动
+case "dragWindow":
+    ReleaseCapture();
+    SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+    break;
 
-                    // 8. 窗口最小化（切换为可拖动 160x30px 迷你悬浮条）
-                    case "minimizeWindow":
-                        _miniHelper.EnterMiniMode();
-                        break;
+// 8. 窗口最小化（切换为可拖动 160x30px 迷你悬浮条）
+case "minimizeWindow":
+    _miniHelper.EnterMiniMode();
+    break;
 
-                    // 9. 关闭窗口 (落实最佳实践: BeginInvoke 异步脱离 IPC 消息栈，防死锁)
-                    case "closeWindow":
-                        this.BeginInvoke(new Action(() => this.Close()));
-                        break;
-                }
+// 9. 关闭窗口 (落实最佳实践: BeginInvoke 异步脱离 IPC 消息栈，防死锁)
+case "closeWindow":
+    this.BeginInvoke(new Action(() => this.Close()));
+    break;
+}
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLog($"OnWebMessageReceived 消息处理异常: {ex.Message}");
-            }
+    LogHelper.WriteLog($"OnWebMessageReceived 消息处理异常: {ex.Message}");
+}
         }
 
         /// <summary>
         /// 安全向前端页面投递 JSON 消息
         /// </summary>
         private void PostWebMessageSafe(object payload)
+{
+    try
+    {
+        // 窗体已销毁则直接忽略
+        if (this.IsDisposed) return;
+
+        // 提前序列化消息体 (序列化操作线程安全)
+        string json = JsonSerializer.Serialize(payload, JsonOptions);
+
+        // 若在后台线程则先切回 UI 线程再访问 CoreWebView2，避免跨线程访问异常
+        if (this.InvokeRequired)
         {
-            try
+            // 仅当窗体句柄有效时才异步投递到 UI 消息队列
+            if (!this.IsHandleCreated) return;
+            this.BeginInvoke(new Action(() =>
             {
-                // 控件已销毁或核心未就绪则忽略
-                if (this.IsDisposed || _webView.CoreWebView2 == null) return;
-
-                // 序列化消息体
-                string json = JsonSerializer.Serialize(payload, JsonOptions);
-
-                // 若在后台线程则切回 UI 线程分发
-                if (this.InvokeRequired)
+                try
                 {
-                    this.BeginInvoke(new Action(() =>
+                    // 在 UI 线程安全校验 CoreWebView2 就绪状态后投递消息
+                    if (!this.IsDisposed && _webView.CoreWebView2 != null)
                     {
-                        try { _webView.CoreWebView2?.PostWebMessageAsString(json); } catch { }
-                    }));
+                        _webView.CoreWebView2.PostWebMessageAsString(json);
+                    }
                 }
-                else
+                catch (Exception innerEx)
                 {
-                    _webView.CoreWebView2.PostWebMessageAsString(json);
+                    // 记录 UI 线程投递异常以便排查
+                    LogHelper.WriteLog($"PostWebMessageSafe UI投递异常: {innerEx.Message}");
                 }
-            }
-            catch { }
+            }));
         }
-
-        /// <summary>
-        /// 窗体即将关闭时取消任务与解绑监听
-        /// </summary>
-        private void OnFormClosingCleanup(object? sender, FormClosingEventArgs e)
+        else
         {
-            try
+            // 已在 UI 线程，直接校验并投递消息
+            if (_webView.CoreWebView2 != null)
             {
-                // 取消正在进行的后台网络任务与分批门闩
-                _cts?.Cancel();
-                _nextBatchTcs?.TrySetCanceled();
-                // 解绑 WebMessage 监听
-                if (_webView?.CoreWebView2 != null)
-                {
-                    _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
-                }
+                _webView.CoreWebView2.PostWebMessageAsString(json);
             }
-            catch { }
         }
+    }
+    catch (Exception ex)
+    {
+        // 记录消息序列化或调度异常
+        LogHelper.WriteLog($"PostWebMessageSafe 异常: {ex.Message}");
+    }
+}
 
-        /// <summary>
-        /// 窗体完全脱离屏幕后安全销毁 WebView2 (防死锁)
-        /// </summary>
-        private void OnFormClosedDispose(object? sender, FormClosedEventArgs e)
+/// <summary>
+/// 窗体即将关闭时取消任务与解绑监听
+/// </summary>
+private void OnFormClosingCleanup(object? sender, FormClosingEventArgs e)
+{
+    try
+    {
+        // 取消正在进行的后台网络任务与分批门闩
+        _cts?.Cancel();
+        _nextBatchTcs?.TrySetCanceled();
+        // 解绑 WebMessage 监听
+        if (_webView?.CoreWebView2 != null)
         {
-            try
-            {
-                // 彻底释放 WebView2 实例句柄
-                _webView?.Dispose();
-            }
-            catch { }
+            _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
         }
+    }
+    catch { }
+}
+
+/// <summary>
+/// 窗体完全脱离屏幕后安全销毁 WebView2 (防死锁)
+/// </summary>
+private void OnFormClosedDispose(object? sender, FormClosedEventArgs e)
+{
+    try
+    {
+        // 彻底释放 WebView2 实例句柄
+        _webView?.Dispose();
+    }
+    catch { }
+}
     }
 }
