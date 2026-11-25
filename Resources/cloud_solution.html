@@ -2699,6 +2699,12 @@
       background: #f8fafc;
     }
 
+    /* 加宽 BOM 型号自动联想下拉选择框宽度，避免长型号被截断 */
+    .bom-model-autocomplete-popper {
+      width: 480px !important;
+      max-width: 640px !important;
+    }
+
     /* BOM 表格型号联想与自动填充下拉建议项样式 */
     .bom-auto-sug-item {
       display: flex;
@@ -2716,7 +2722,9 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 65%;
+      /* 自适应占满左侧可用空间，避免固定 65% 导致型号过早省略 */
+      flex: 1;
+      min-width: 0;
     }
 
     .bom-auto-sug-model {
@@ -4367,6 +4375,7 @@
                     placeholder="型号规格(自动联想)"
                     size="small"
                     style="width: 100%"
+                    popper-class="bom-model-autocomplete-popper"
                     @select="(sel) => onSelectModelSuggestion(sel, item)"
                     trigger-on-focus
                     clearable
@@ -4889,6 +4898,7 @@
                     placeholder="型号规格(自动联想)"
                     size="small"
                     style="width: 100%"
+                    popper-class="bom-model-autocomplete-popper"
                     @select="(sel) => onSelectModelSuggestion(sel, item)"
                     trigger-on-focus
                     clearable
