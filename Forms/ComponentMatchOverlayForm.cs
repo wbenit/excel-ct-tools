@@ -524,40 +524,25 @@ namespace ExcelAddInDemo.Forms
             var cp = _cellParams;
             var fc = _filterConfig;
 
-            Task.Run(async () =>
+            Task.Run(() =>
             {
                 try
                 {
-                    List<ComponentApiDto> items;
-                    bool isPersonal = string.Equals(fc.DataSource, "personal", StringComparison.OrdinalIgnoreCase);
-                    // 提取生效的多选品牌列表
+                    // 提取生效的多选品牌列表与名称约束列表
                     var effectiveBrands = effectiveInitBrands;
-                    if (isPersonal)
-                    {
-                        // 从本地 SQLite 个人物料库高速检索 (支持多选品牌并发/并集检索)
-                        items = PersonalComponentDbService.SearchComponents(
-                            null,
-                            cp.Name,
-                            cp.Current,
-                            cp.Pole,
-                            cp.TripMode,
-                            effectiveBrands,
-                            fc.MustContainRules
-                        );
-                    }
-                    else
-                    {
-                        // 异步调用云端商城 WebAPI 检索 (支持多选品牌)
-                        items = await ComponentApiClient.SearchComponentsAsync(
-                            null,
-                            cp.Name,
-                            cp.Current,
-                            cp.Pole,
-                            cp.TripMode,
-                            effectiveBrands,
-                            fc.MustContainRules
-                        ).ConfigureAwait(false);
-                    }
+                    var effectiveSelectedNames = fc.GetEffectiveNames();
+                    // 调用统一名称约束检索助手 (方式 C + OR 关系)
+                    List<ComponentApiDto> items = ExcelServices.QueryWithNameConstraint(
+                        null,
+                        cp.Name,
+                        cp.Current,
+                        cp.Pole,
+                        cp.TripMode,
+                        effectiveBrands,
+                        fc.MustContainRules,
+                        effectiveSelectedNames,
+                        fc.DataSource ?? "cloud"
+                    );
 
                     // 校验请求版本，丢弃过期结果
                     if (reqId == Interlocked.Read(ref _latestSearchReqId))
@@ -708,38 +693,23 @@ namespace ExcelAddInDemo.Forms
                             effectiveMustRules = customRules;
                         }
 
-                        Task.Run(async () =>
+                        Task.Run(() =>
                         {
                             try
                             {
-                                List<ComponentApiDto> searchResults;
-                                bool isPersonal = string.Equals(searchFc.DataSource, "personal", StringComparison.OrdinalIgnoreCase);
-                                if (isPersonal)
-                                {
-                                    // 路由到本地 SQLite 个人物料库执行模糊查询 (支持多选品牌并发/并集检索)
-                                    searchResults = PersonalComponentDbService.SearchComponents(
-                                        kw,
-                                        effectiveName,
-                                        effectiveCurrent,
-                                        effectivePole,
-                                        effectiveTrip,
-                                        effectiveBrands,
-                                        effectiveMustRules
-                                    );
-                                }
-                                else
-                                {
-                                    // 异步调用云端商城 WebAPI 执行动态放宽参数与多选品牌并集检索
-                                    searchResults = await ComponentApiClient.SearchComponentsAsync(
-                                        kw,
-                                        effectiveName,
-                                        effectiveCurrent,
-                                        effectivePole,
-                                        effectiveTrip,
-                                        effectiveBrands,
-                                        effectiveMustRules
-                                    ).ConfigureAwait(false);
-                                }
+                                // 提取生效的名称约束列表并调用统一名称约束检索助手
+                                var effectiveSelectedNames = searchFc.GetEffectiveNames();
+                                List<ComponentApiDto> searchResults = ExcelServices.QueryWithNameConstraint(
+                                    kw,
+                                    effectiveName,
+                                    effectiveCurrent,
+                                    effectivePole,
+                                    effectiveTrip,
+                                    effectiveBrands,
+                                    effectiveMustRules,
+                                    effectiveSelectedNames,
+                                    searchFc.DataSource ?? "cloud"
+                                );
 
                                 // 仅当返回结果是最新一次搜索时才推送到前端，彻底消除数据跳变
                                 if (currentReqId == Interlocked.Read(ref _latestSearchReqId))

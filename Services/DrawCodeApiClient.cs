@@ -69,7 +69,7 @@ namespace ExcelAddInDemo.Services
             };
 
             // 预设标准请求头，模拟常规浏览器以防云端 WAF 网页防火墙拦截请求
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 ExcelAddInDemo/1.0");
+            _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 XingRenQuote/1.0");
             // 设置预期的媒体接收格式为 JSON 格式
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         }

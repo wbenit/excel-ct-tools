@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>我的企业设置</title>
+  <!-- 引入 Element Plus CSS 样式库 -->
+  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+  <!-- 引入 Vue 3 核心库 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- 引入 Element Plus 组件库 -->
+  <script src="https://unpkg.com/element-plus"></script>
+  <!-- 引入公共绿蓝相间主题样式 (主色调 #009688) -->
+  <link rel="stylesheet" href="theme.css" />
+  <style>
+    /* 全局重置与 Element-Plus 样式自适应适配 */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+    }
+
+    body {
+      background-color: #f8fafc;
+      color: #334155;
+      font-size: 13px;
+      padding: 10px 14px;
+      user-select: none;
+      overflow-x: hidden;
+      overflow-y: hidden;
+    }
+
+    /* 顶部两列布局：表单输入区 + 图例预览卡片区 */
+    .setting-card {
+      background: #ffffff;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      padding: 12px 14px;
+      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+    }
+
+    .top-container {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 6px;
+    }
+
+    .left-form-box {
+      flex: 1.15;
+    }
+
+    .right-preview-box {
+      flex: 0.85;
+      background-color: #ffffff;
+      border: 1px dashed #cbd5e1;
+      border-radius: 6px;
+      padding: 8px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Logo 上传区域控件组合样式 */
+    .logo-uploader-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo-tip-text {
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.3;
+    }
+
+    .logo-preview-card {
+      width: 100%;
+      height: 46px;
+      border: 1px solid #dcdfe6;
+      border-radius: 4px;
+      margin-top: 4px;
+      background-color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .logo-preview-card img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .logo-bottom-hint {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    /* 表格图例预览区域内部样式 */
+    .mock-title {
+      font-size: 12px;
+      font-weight: bold;
+      color: #b91c1c;
+      text-align: center;
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mock-subtitle {
+      font-size: 10px;
+      color: #1e3a8a;
+      text-align: center;
+      font-weight: 600;
+      margin-bottom: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mock-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10px;
+    }
+
+    .mock-table th, .mock-table td {
+      border: 1px solid #cbd5e1;
+      padding: 2px 3px;
+      text-align: center;
+    }
+
+    .mock-table th {
+      background-color: #f1f5f9;
+      font-weight: 600;
+    }
+
+    /* 示例设置水印标词 */
+    .watermark {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-15deg);
+      font-size: 26px;
+      font-weight: 900;
+      color: rgba(100, 116, 139, 0.2);
+      letter-spacing: 3px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* 参数说明高亮标签 */
+    .param-info-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 3px;
+      font-size: 11px;
+      color: #475569;
+      margin: 3px 0 5px 0;
+    }
+
+    .param-tag {
+      display: inline-block;
+      background: #e0f2f1;
+      color: #00796b;
+      padding: 1px 4px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-weight: 600;
+      border: 1px solid #b2dfdb;
+      user-select: none;
+      transition: all 0.15s ease;
+    }
+
+    .param-tag:hover {
+      background: #009688;
+      color: #ffffff;
+      border-color: #009688;
+    }
+
+    /* 表单项紧凑间距控制 */
+    .el-form-item {
+      margin-bottom: 7px !important;
+    }
+
+    /* 底部功能控制栏 */
+    .footer-action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    .cloud-btn-hint {
+      font-size: 10px;
+      opacity: 0.8;
+      margin-left: 2px;
+    }
+
+    /* 数据配置共享目录提示说明样式 */
+    .data-dir-hint {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="app">
+    <div class="setting-card">
+      <el-form :model="form" label-width="84px" size="small">
+        
+        <!-- 顶部区域：基础资料与 Logo 设置 + 图例预览 -->
+        <div class="top-container">
+          <!-- 左侧输入栏 -->
+          <div class="left-form-box">
+            <el-form-item label="企业名称：">
+              <el-input v-model="form.companyName" placeholder="请输入企业名称，例如：扬州华科智能科技有限公司" />
+            </el-form-item>
+            
+            <el-form-item label="英文名称：">
+              <el-input v-model="form.englishName" placeholder="请输入企业英文名称" />
+            </el-form-item>
+
+            <el-form-item label="logo设置：">
+              <div style="width: 100%;">
+                <div class="logo-uploader-row">
+                  <el-button type="default" size="small" @click="selectLogo">选择图片</el-button>
+                  <div class="logo-tip-text">
+                    支持gif、jpg、bmp、png 格式<br>
+                    建议宽高小于250*70像素。
+                  </div>
+                  <el-button type="danger" link size="small" v-if="form.logoBase64" @click="removeLogo" style="margin-left: auto;">删除</el-button>
+                </div>
+
+                <!-- Logo 图形预览框 -->
+                <div class="logo-preview-card">
+                  <img v-if="form.logoBase64" :src="form.logoBase64" alt="Logo预览" />
+                  <span v-else style="color: #94a3b8; font-size: 11px;">未上传 Logo 图片</span>
+                </div>
+                <div class="logo-bottom-hint">以上用于报价文件表头显示，如右图示例。</div>
+              </div>
+            </el-form-item>
+          </div>
+
+          <!-- 右侧表格样式视效预览框 -->
+          <div class="right-preview-box">
+            <div class="mock-title">{{ form.companyName || 'XX高压开关厂有限公司' }}</div>
+            <div class="mock-subtitle">{{ form.englishName || 'XX HIGH VOLTAGE SWITCHGEAR CO.,LTD.' }}</div>
+            <table class="mock-table">
+              <thead>
+                <tr>
+                  <th>序号</th>
+                  <th>柜号</th>
+                  <th>箱柜名称</th>
+                  <th>型号</th>
+                  <th>数量</th>
+                  <th>单价</th>
+                  <th>总价</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>1</td>
+                  <td>1AA,11</td>
+                  <td>进线柜</td>
+                  <td>GCK</td>
+                  <td>2</td>
+                  <td>164953.22</td>
+                  <td>329906.44</td>
+                </tr>
+                <tr>
+                  <td>2</td>
+                  <td>2AA</td>
+                  <td>联络柜</td>
+                  <td>GCK</td>
+                  <td>1</td>
+                  <td>99432.58</td>
+                  <td>99432.58</td>
+                </tr>
+              </tbody>
+            </table>
+            <!-- 水印标示 -->
+            <div class="watermark">示例设置</div>
+          </div>
+        </div>
+
+        <!-- 中部联系人及报价信息布局 -->
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="报 价 人：">
+              <el-input v-model="form.quoter" placeholder="请输入报价人" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="联 系 人：">
+              <el-input v-model="form.contactPerson" placeholder="请输入联系人" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="联系电话：">
+              <el-input v-model="form.contactPhone" placeholder="请输入联系电话" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="销售地区：">
+              <el-input v-model="form.salesRegion" placeholder="请输入销售地区" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <!-- 报价说明及模板选择 (红框核心区域) -->
+        <el-form-item label="报价说明：">
+          <div style="width: 100%;">
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 4px;">
+              <el-button type="danger" link size="small" @click="applyTemplate" style="font-weight: bold;">套用示例</el-button>
+              <el-radio-group v-model="form.quoteTemplate" size="small" @change="onQuoteTemplateChange">
+                <el-radio label="说明1">说明1</el-radio>
+                <el-radio label="说明2">说明2</el-radio>
+                <el-radio label="说明3">说明3</el-radio>
+                <el-radio label="说明4">说明4</el-radio>
+                <el-radio label="说明5">说明5</el-radio>
+              </el-radio-group>
+            </div>
+
+            <!-- VIP 动态参数替换提示 (支持点击快速插入) -->
+            <div class="param-info-bar">
+              <span>(VIP可用参数: </span>
+              <span class="param-tag" title="点击插入到说明文本" @click="insertParam('[箱柜数量]')">[箱柜数量]</span>
+              <span class="param-tag" title="点击插入到说明文本" @click="insertParam('[项目总价]')">[项目总价]</span>
+              <span class="param-tag" title="点击插入到说明文本" @click="insertParam('[大写总价]')">[大写总价]</span>
+              <span class="param-tag" title="点击插入到说明文本" @click="insertParam('[器件名称]')">[器件名称]</span>
+              <span class="param-tag" title="点击插入到说明文本" @click="insertParam('[器件厂家]')">[器件厂家]</span>
+              <span>，输出报表显示实际值)</span>
+            </div>
+
+            <!-- 详细说明多行输入域 -->
+            <el-input
+              type="textarea"
+              :rows="3"
+              v-model="form.quoteDescription"
+              @input="onQuoteDescriptionInput"
+              placeholder="请输入具体的报价说明文本..."
+            />
+          </div>
+        </el-form-item>
+
+        <!-- 底部功能按钮与选择框 -->
+        <div class="footer-action-bar">
+          <el-checkbox v-model="form.syncOpenProject">保存以上设置时，同步更新当前打开的已选中项目</el-checkbox>
+
+          <div style="display: flex; gap: 8px;">
+            <el-button size="small" @click="recoverShare">恢复分享</el-button>
+            <el-button size="small" @click="cancel">取消</el-button>
+            <el-button type="primary" size="small" @click="saveSettings">
+              保存 <span class="cloud-btn-hint">(自动备份至云端)</span>
+            </el-button>
+          </div>
+        </div>
+
+      </el-form>
+    </div>
+  </div>
+
+  <!-- 挂载 Vue 3 & Element Plus 应用脚本 -->
+  <script>
+    // 实例化 Vue 3 App 并注入 Element Plus 组件库
+    const { createApp, reactive, onMounted } = Vue;
+
+    // 默认 5 套成套报价说明标准模版
+    const defaultQuoteTemplates = {
+      '说明1': '1. 本项目报价有效期为30天。\n2. 设备到货后提供免费指导安装调试与技术培训。\n3. 设备质保期为工程整体验收合格后12个月。',
+      '说明2': '1. 本项目报价包含[箱柜数量]台成套设备，项目总价：[项目总价]元（大写：[大写总价]）。\n2. 付款方式：预付30%，发货前付60%，质保金10%。\n3. 交货周期：合同签订并技术确认后25个工作日。',
+      '说明3': '1. 报价依据设计图纸及技术规范配置核算，关键元器件：[器件名称]。\n2. 主要元器件采用[器件厂家]原厂正品标准件，随箱提供合格证与出厂检测报告。\n3. 现场接线与电缆敷设由采购方负责。',
+      '说明4': '1. 设备制造遵循 GB/T 7251 及国家低压成套开关设备现行强制性标准。\n2. 柜体采用优质敷铝锌板/冷轧钢板制造，防护等级满足设计要求。\n3. 本报价包含市内标准运输费用，不含现场卸车吊装费。',
+      '说明5': '1. 补充说明：报价未包含不可抗力因素造成的工期延误与费用增加。\n2. 如需加装智能监控仪表或通讯模块，按实际增加硬件及调试成本另行结算。'
+    };
+
+    const app = createApp({
+      setup() {
+        // 声明绑定的表单响应式数据模型
+        const form = reactive({
+          companyName: '扬州华科智能科技有限公司',
+          englishName: '',
+          logoBase64: '',
+          quoter: '吴磊',
+          contactPerson: '',
+          contactPhone: '',
+          salesRegion: '',
+          quoteTemplate: '说明2',
+          quoteDescription: '123444',
+          quoteTemplates: { ...defaultQuoteTemplates },
+          syncOpenProject: true
+        });
+
+        // 记录上一次选中的模板分类
+        let currentTemplateKey = '说明2';
+
+        // 页面挂载完成异步发送加载请求反显数据
+        onMounted(() => {
+          if (window.chrome && window.chrome.webview) {
+            // 请求 C# 宿主加载配置
+            window.chrome.webview.postMessage(JSON.stringify({ action: 'loadSettings' }));
+
+            // 监听 C# 宿主回发的消息通知
+            window.chrome.webview.addEventListener('message', (event) => {
+              try {
+                const res = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                if (res && res.action === 'renderSettings' && res.data) {
+                  const d = res.data;
+                  // 精准回显各个字段
+                  form.companyName = d.companyName !== undefined ? d.companyName : (d.CompanyName || '');
+                  form.englishName = d.englishName !== undefined ? d.englishName : (d.EnglishName || '');
+                  form.logoBase64 = d.logoBase64 !== undefined ? d.logoBase64 : (d.LogoBase64 || '');
+                  form.quoter = d.quoter !== undefined ? d.quoter : (d.Quoter || '');
+                  form.contactPerson = d.contactPerson !== undefined ? d.contactPerson : (d.ContactPerson || '');
+                  form.contactPhone = d.contactPhone !== undefined ? d.contactPhone : (d.ContactPhone || '');
+                  form.salesRegion = d.salesRegion !== undefined ? d.salesRegion : (d.SalesRegion || '');
+                  form.quoteTemplate = d.quoteTemplate !== undefined ? d.quoteTemplate : (d.QuoteTemplate || '说明2');
+                  form.syncOpenProject = d.syncOpenProject !== undefined ? d.syncOpenProject : (d.SyncOpenProject !== undefined ? d.SyncOpenProject : true);
+
+                  // 回显 5 套报价模板字典
+                  const templates = d.quoteTemplates || d.QuoteTemplates;
+                  if (templates && typeof templates === 'object') {
+                    form.quoteTemplates = Object.assign({}, defaultQuoteTemplates, templates);
+                  } else {
+                    form.quoteTemplates = { ...defaultQuoteTemplates };
+                  }
+
+                  // 记录当前活跃模板键名
+                  currentTemplateKey = form.quoteTemplate || '说明2';
+
+                  // 优先提取当前选中模版的内容
+                  if (form.quoteTemplates[currentTemplateKey]) {
+                    form.quoteDescription = form.quoteTemplates[currentTemplateKey];
+                  } else {
+                    form.quoteDescription = d.quoteDescription !== undefined ? d.quoteDescription : (d.QuoteDescription || '');
+                    form.quoteTemplates[currentTemplateKey] = form.quoteDescription;
+                  }
+
+                  // 数据回显完成后自适应微调窗体高度
+                  reportActualHeight();
+
+                } else if (res && res.action === 'setLogo') {
+                  // 回显更新 Logo 图片
+                  form.logoBase64 = res.logoBase64;
+                  reportActualHeight();
+                } else if (res && res.action === 'saveSettingsResult') {
+                  // 处理保存结果反馈
+                  if (res.success) {
+                    ElementPlus.ElMessage.success(res.message || '企业设置数据已成功保存！');
+                    setTimeout(() => {
+                      window.chrome.webview.postMessage(JSON.stringify({ action: 'cancel' }));
+                    }, 800);
+                  } else {
+                    ElementPlus.ElMessage.warning(res.message || '保存失败，请检查文件写入权限');
+                  }
+                }
+              } catch (e) {
+                console.error('解析后端反显数据发生异常:', e);
+              }
+            });
+
+            // 首次挂载完成触发自适应高度测量上报
+            reportActualHeight();
+            setTimeout(reportActualHeight, 150);
+            setTimeout(reportActualHeight, 400);
+
+            // 挂载 ResizeObserver 实时监听卡片高度变动
+            if (window.ResizeObserver) {
+              const ro = new ResizeObserver(() => {
+                reportActualHeight();
+              });
+              const card = document.querySelector('.setting-card');
+              if (card) ro.observe(card);
+            }
+          }
+        });
+
+        // 动态检测页面卡片实际渲染物理高度并通知 C# 动态调紧窗体，彻底消灭底部留白
+        const reportActualHeight = () => {
+          setTimeout(() => {
+            const cardEl = document.querySelector('.setting-card');
+            if (cardEl && window.chrome && window.chrome.webview) {
+              // 实际卡片物理高度 + 上下 body padding (上下各 10px 共 20px) + 2px 边框容差
+              const totalH = cardEl.offsetHeight + 22;
+              window.chrome.webview.postMessage(JSON.stringify({
+                action: 'resizeWindow',
+                height: totalH
+              }));
+            }
+          }, 40);
+        };
+
+        // 切换报价说明单选模版
+        const onQuoteTemplateChange = (newVal) => {
+          // 1. 将此前编辑的文本保存到上一套模版中
+          if (currentTemplateKey && form.quoteTemplates) {
+            form.quoteTemplates[currentTemplateKey] = form.quoteDescription;
+          }
+          // 2. 更新当前模版指针
+          currentTemplateKey = newVal;
+          // 3. 提取新选定模版内容展示在文本域中
+          if (form.quoteTemplates && form.quoteTemplates[newVal] !== undefined) {
+            form.quoteDescription = form.quoteTemplates[newVal];
+          } else if (defaultQuoteTemplates[newVal]) {
+            form.quoteDescription = defaultQuoteTemplates[newVal];
+            form.quoteTemplates[newVal] = defaultQuoteTemplates[newVal];
+          }
+        };
+
+        // 文本域手动输入时实时同步写入当前模版字典
+        const onQuoteDescriptionInput = (val) => {
+          if (currentTemplateKey && form.quoteTemplates) {
+            form.quoteTemplates[currentTemplateKey] = val;
+          }
+        };
+
+        // 一键套用示例模版
+        const applyTemplate = () => {
+          const key = form.quoteTemplate || '说明2';
+          const sampleText = defaultQuoteTemplates[key] || defaultQuoteTemplates['说明2'];
+          form.quoteDescription = sampleText;
+          if (form.quoteTemplates) {
+            form.quoteTemplates[key] = sampleText;
+          }
+          ElementPlus.ElMessage.success(`已成功套用【${key}】标准成套报价示例模版！`);
+        };
+
+        // 快捷点击插入 VIP 动态参数标签
+        const insertParam = (paramStr) => {
+          // 追加到当前说明文本中
+          form.quoteDescription = (form.quoteDescription ? form.quoteDescription : '') + paramStr;
+          if (currentTemplateKey && form.quoteTemplates) {
+            form.quoteTemplates[currentTemplateKey] = form.quoteDescription;
+          }
+          ElementPlus.ElMessage.success(`已插入动态参数 ${paramStr}`);
+        };
+
+        // 选择 Logo
+        const selectLogo = () => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({ action: 'selectLogo' }));
+          }
+        };
+
+        // 移除 Logo
+        const removeLogo = () => {
+          form.logoBase64 = '';
+        };
+
+        // 保存设置
+        const saveSettings = () => {
+          // 确保当前编辑内容已同步写入当前模版
+          if (currentTemplateKey && form.quoteTemplates) {
+            form.quoteTemplates[currentTemplateKey] = form.quoteDescription;
+          }
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({
+              action: 'saveSettings',
+              data: form
+            }));
+          }
+        };
+
+        // 恢复分享
+        const recoverShare = () => {
+          ElementPlus.ElMessage.info('正在连接云端恢复共享配置数据...');
+        };
+
+        // 取消关闭
+        const cancel = () => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({ action: 'cancel' }));
+          }
+        };
+
+        return {
+          form,
+          selectLogo,
+          removeLogo,
+          onQuoteTemplateChange,
+          onQuoteDescriptionInput,
+          applyTemplate,
+          insertParam,
+          saveSettings,
+          recoverShare,
+          cancel
+        };
+      }
+    });
+
+    // 挂载 Element Plus 组件库
+    app.use(ElementPlus);
+    // 挂载至根节点
+    app.mount('#app');
+  </script>
+</body>
+</html>

@@ -311,10 +311,16 @@ namespace ExcelAddInDemo
         // 缓存当前进程中用户自定义的新建项目默认存储目录
         private static string? _defaultProjectDirectoryCache = null;
 
-        // 全局引导配置文件的默认应用名称 --硬编码--
-        private const string GlobalConfigFolderName = "ExcelAddInDemo";
+        // 厂商/套件公共根目录名称 --硬编码: 套件根目录--
+        private const string SuiteRootFolderName = "XingRen";
 
-        // 全局引导配置文件的默认文件名 --硬编码--
+        // 双端共享配置子目录名称 --硬编码: 共享配置目录--
+        private const string SharedConfigFolderName = "Shared";
+
+        // 本插件专属应用目录名称 --硬编码: 插件应用目录--
+        private const string AppFolderName = "XingRenQuote";
+
+        // 全局引导配置文件的默认文件名 --硬编码: 全局引导文件名--
         private const string GlobalConfigFileName = "global_config.json";
 
         // 线程同步锁对象，确保多线程下读写配置安全
@@ -328,8 +334,8 @@ namespace ExcelAddInDemo
         {
             // 获取 Windows 系统当前用户的 Roaming AppData 路径
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            // 拼接专用的全局配置文件夹路径
-            string folder = Path.Combine(appData, GlobalConfigFolderName);
+            // 拼接套件公共共享配置文件夹路径 (%APPDATA%\XingRen\Shared)
+            string folder = Path.Combine(appData, SuiteRootFolderName, SharedConfigFolderName);
             // 若配置目录不存在则自动创建
             if (!Directory.Exists(folder))
             {
@@ -338,6 +344,66 @@ namespace ExcelAddInDemo
             }
             // 返回 global_config.json 完整文件路径
             return Path.Combine(folder, GlobalConfigFileName);
+        }
+
+        /// <summary>
+        /// 首次运行时初始化统一公共共享目录并将安装包 defaults 中的默认模板按需播种过去（不覆盖已有文件）
+        /// </summary>
+        public static void EnsureSharedDefaultsSeeded()
+        {
+            try
+            {
+                // 1. 探测或初始化 global_config.json 中的 customDataDirectory
+                string customDataDir = GetCustomDataDirectoryFromGlobalConfig();
+                if (string.IsNullOrWhiteSpace(customDataDir))
+                {
+                    // 默认统一共享数据目录：%APPDATA%\XingRen\Shared\SharedData --硬编码: 默认共享数据目录--
+                    string defaultSharedDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        SuiteRootFolderName, SharedConfigFolderName, "SharedData");
+                    // 保存至 global_config.json（保留原有默认项目目录）
+                    SetCustomDataDirectory(defaultSharedDir);
+                    customDataDir = defaultSharedDir;
+                }
+
+                // 确保共享数据目录物理存在
+                if (!Directory.Exists(customDataDir)) Directory.CreateDirectory(customDataDir);
+
+                // 2. 扫描安装包 {app}\data\defaults 与 {app}\data 按需补拷缺失模板（绝不覆盖）
+                string appDir = GetAppDirectory();
+                string[] srcDirs = new string[]
+                {
+                    Path.Combine(appDir, "data", "defaults"),
+                    Path.Combine(appDir, "data")
+                };
+                // 共享默认模板清单 --硬编码: 共享默认模板文件--
+                string[] seedFiles = new string[]
+                {
+                    "ebox_export_config.json",
+                    "special_keywords_config.json",
+                    "personal_components.db"
+                };
+
+                foreach (string fileName in seedFiles)
+                {
+                    string destPath = Path.Combine(customDataDir, fileName);
+                    if (File.Exists(destPath)) continue;
+                    // 查找首个存在的模板源并单向复制
+                    foreach (string srcDir in srcDirs)
+                    {
+                        string srcPath = Path.Combine(srcDir, fileName);
+                        if (File.Exists(srcPath))
+                        {
+                            File.Copy(srcPath, destPath, false);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // 播种异常静默处理，不阻断插件加载
+            }
         }
 
         /// <summary>
@@ -619,8 +685,8 @@ namespace ExcelAddInDemo
         {
             // 1. 获取系统当前登录用户的本地应用数据目录 (%LOCALAPPDATA%)
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            // 2. 拼接插件专用的本地环境隔离主目录 ExcelAddInDemo
-            string rootDir = Path.Combine(localAppData, "ExcelAddInDemo");
+            // 2. 拼接插件专用的本地环境隔离主目录 (%LOCALAPPDATA%\XingRen\XingRenQuote)
+            string rootDir = Path.Combine(localAppData, SuiteRootFolderName, AppFolderName);
             // 3. 拼接缓存子文件夹，若未传则默认归集于统一的 WebView2Data
             string targetFolder = string.IsNullOrWhiteSpace(subFolderName) ? "WebView2Data" : subFolderName;
             // 4. 拼接完整目录路径

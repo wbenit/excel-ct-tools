@@ -8,13 +8,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>鑫壬云方案中心</title>
   <!-- 引入 Element Plus CSS 样式库 -->
-  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+  <link rel="stylesheet" href="./lib/index.css" />
   <!-- 引入 FontAwesome 图标库 -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="./lib/fontawesome/css/all.min.css" />
   <!-- 引入 Vue 3 核心库 -->
-  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="./lib/vue.global.prod.js"></script>
   <!-- 引入 Element Plus 核心库 -->
-  <script src="https://unpkg.com/element-plus"></script>
+  <script src="./lib/index.full.min.js"></script>
   <!-- 引入主题通用样式 -->
   <link rel="stylesheet" href="theme.css" />
 
@@ -2699,6 +2699,12 @@
       background: #f8fafc;
     }
 
+    /* 加宽 BOM 型号自动联想下拉选择框宽度，避免长型号被截断 */
+    .bom-model-autocomplete-popper {
+      width: 480px !important;
+      max-width: 640px !important;
+    }
+
     /* BOM 表格型号联想与自动填充下拉建议项样式 */
     .bom-auto-sug-item {
       display: flex;
@@ -2716,7 +2722,9 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 65%;
+      /* 自适应占满左侧可用空间，避免固定 65% 导致型号过早省略 */
+      flex: 1;
+      min-width: 0;
     }
 
     .bom-auto-sug-model {
@@ -4367,6 +4375,7 @@
                     placeholder="型号规格(自动联想)"
                     size="small"
                     style="width: 100%"
+                    popper-class="bom-model-autocomplete-popper"
                     @select="(sel) => onSelectModelSuggestion(sel, item)"
                     trigger-on-focus
                     clearable
@@ -4889,6 +4898,7 @@
                     placeholder="型号规格(自动联想)"
                     size="small"
                     style="width: 100%"
+                    popper-class="bom-model-autocomplete-popper"
                     @select="(sel) => onSelectModelSuggestion(sel, item)"
                     trigger-on-focus
                     clearable
@@ -5139,7 +5149,7 @@
 
         // 默认占位图
         const defaultCover =
-          "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&q=80";
+          "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='500' height='300' viewBox='0 0 500 300'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%23e0f2f1'/><stop offset='100%25' stop-color='%23e3f2fd'/></linearGradient></defs><rect width='500' height='300' fill='url(%23g)'/><rect x='190' y='85' width='120' height='90' rx='8' fill='none' stroke='%23009688' stroke-width='3'/><path d='M215 130 h70 M250 105 v50' stroke='%230288d1' stroke-width='3' stroke-linecap='round'/><text x='250' y='215' font-family='Microsoft YaHei,sans-serif' font-size='16' fill='%2300796b' text-anchor='middle'>成套电气方案</text></svg>";
 
         // 企业方案自定义分类树
         const enterpriseCategories = ref([

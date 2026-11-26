@@ -8,7 +8,7 @@
     <!-- 设置 C# 语言版本支持 Nullable 与最新语法特性 -->
     <LangVersion>10.0</LangVersion>
     <!-- 设置生成的程序集文件名称 -->
-    <AssemblyName>ExcelAddInDemo</AssemblyName>
+    <AssemblyName>XingRenQuote</AssemblyName>
     <!-- 开启隐式全局引用 -->
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- 开启空值警告检查 -->
@@ -29,6 +29,8 @@
     <Reference Include="System.Net.Http" />
     <!-- 引入 System.Security 支持 Windows DPAPI ProtectedData 数据加密保护 -->
     <Reference Include="System.Security" />
+    <!-- 引入 System.Management 支持硬件指纹 WMI 采集 -->
+    <Reference Include="System.Management" />
     <!-- 引入 Microsoft.VisualBasic 支持将物理文件安全移入 Windows 回收站 -->
     <Reference Include="Microsoft.VisualBasic" />
     <!-- 引入 Excel-DNA 核心整合包，用于支持 C# 与 Excel COM 及函数交互 -->
@@ -237,6 +239,14 @@
     <None Include="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 自动将统一授权配置文件复制至构建输出路径中 -->
+    <None Include="Resources\config\auth_config.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 自动将离线 Vue3 与 ElementPlus 静态库复制至输出目录 -->
+    <None Include="Resources\lib\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <!-- 自动将项目依赖 DLL 以及 WebView2 原生 runtimes 文件和 Resources 发布至 publish 目录 -->
@@ -268,7 +278,13 @@
     <Copy SourceFiles="@(ConfigFile)" DestinationFolder="$(TargetDir)publish\" SkipUnchangedFiles="true" />
   </Target>
 
-  <!-- 确保主程序集 ExcelAddInDemo.dll 始终保留在输出根目录，供跨项目引用 (如 ClassLibrary3) 依赖 -->
+  <!-- 仅在传入 -p:ObfuscateBeforePack=true 时在 ExcelDnaPack 之前执行 Obfuscar 混淆并覆盖主程序集 -->
+  <Target Name="ObfuscateBeforeExcelDnaPack" AfterTargets="ExcelDnaBuild" BeforeTargets="ExcelDnaPack" Condition="'$(ObfuscateBeforePack)' == 'true'">
+    <Exec Command="obfuscar.console &quot;$(MSBuildProjectDirectory)\obfuscar.xml&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Copy SourceFiles="$(TargetDir)Obfuscated\$(TargetFileName)" DestinationFiles="$(TargetPath)" OverwriteReadOnlyFiles="true" />
+  </Target>
+
+  <!-- 确保主程序集 XingRenQuote.dll 始终保留在输出根目录，供跨项目引用 (如 ClassLibrary3) 依赖 -->
   <Target Name="PreservePrimaryAssembly" AfterTargets="ExcelDnaPack;Build">
     <Copy SourceFiles="$(IntermediateOutputPath)$(TargetFileName)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" Condition="Exists('$(IntermediateOutputPath)$(TargetFileName)')" />
   </Target>

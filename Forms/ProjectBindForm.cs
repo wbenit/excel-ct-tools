@@ -68,7 +68,7 @@ namespace ExcelAddInDemo.Forms
             try
             {
                 // 计算用户可写的独立缓存目录，防止写入 Program Files 权限拒绝
-                string dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExcelAddInDemo", "WebView2Data");
+                string dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
                 Directory.CreateDirectory(dataFolder);
 
                 // 创建 WebView2 运行时环境

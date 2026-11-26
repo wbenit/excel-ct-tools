@@ -1,0 +1,2309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>云物料一体化工作台</title>
+  
+  <!-- 引入本地或镜像 Element Plus 样式库 -->
+  <link rel="stylesheet" href="https://registry.npmmirror.com/element-plus/2.4.4/files/dist/index.css"
+        onerror="this.onerror=null;this.href='https://unpkg.com/element-plus@2.4.4/dist/index.css'">
+  <!-- 引入 FontAwesome 矢量图标库 -->
+  <link rel="stylesheet" href="https://registry.npmmirror.com/@fortawesome/fontawesome-free/6.5.1/files/css/all.min.css"
+        onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'">
+
+  <!-- 引入 Vue 3 与 Element Plus 核心组件库 -->
+  <script src="https://registry.npmmirror.com/vue/3.3.4/files/dist/vue.global.prod.js"
+          onerror="this.onerror=null;this.src='https://unpkg.com/vue@3.3.4/dist/vue.global.prod.js'"></script>
+  <script src="https://registry.npmmirror.com/element-plus/2.4.4/files/dist/index.full.min.js"
+          onerror="this.onerror=null;this.src='https://unpkg.com/element-plus@2.4.4/dist/index.full.min.js'"></script>
+
+  <style>
+    /* CSS 变量：绿蓝相间，主色调 #009688，配电工程质感 */
+    :root {
+      --primary: #009688;
+      --primary-hover: #00796b;
+      --primary-light: #e0f2f1;
+      --primary-border: #80cbc4;
+      --accent-orange: #ff9800;
+      --accent-orange-hover: #f57c00;
+      --accent-blue: #0284c7;
+      --bg-page: #eef2f6;
+      --bg-card: #ffffff;
+      --text-main: #1e293b;
+      --text-sub: #64748b;
+      --border: #cbd5e1;
+    }
+
+    /* 全局排版与无水平滚动条约束 */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+    }
+
+    html, body, #app {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-page);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 顶部无边框拖拽标题栏 */
+    .app-header {
+      /* 标题栏高度微增至 40px，便于胶囊操作 */
+      height: 40px;
+      /* 采用品牌主题绿蓝渐变主色调 #009688 */
+      background: linear-gradient(135deg, #009688 0%, #00796b 100%);
+      /* 标题栏文字颜色统一为白 */
+      color: #ffffff;
+      /* 弹性盒居中与两端对齐 */
+      display: flex;
+      /* 垂直居中对齐 */
+      align-items: center;
+      /* 两端对齐左右工具项 */
+      justify-content: space-between;
+      /* 两侧预留内边距 */
+      padding: 0 14px;
+      /* 保持拖拽手势 */
+      cursor: move;
+      /* 防止标题栏被挤压收缩 */
+      flex-shrink: 0;
+      /* 相对定位供居中胶囊绝对居中对齐 */
+      position: relative;
+      /* 禁止文字被划词选中 */
+      user-select: none;
+      /* 底部微边框增强层次感 */
+      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    .app-title {
+      /* 标题字号 */
+      font-size: 14px;
+      /* 字体半粗 */
+      font-weight: 600;
+      /* 弹性排列图标与标题文字 */
+      display: flex;
+      /* 垂直居中 */
+      align-items: center;
+      /* 图标与文字间距 */
+      gap: 8px;
+      /* 字间距微调 */
+      letter-spacing: 0.5px;
+    }
+
+    .window-tools {
+      /* 窗口操作工具栏弹性布局 */
+      display: flex;
+      /* 垂直居中对齐 */
+      align-items: center;
+      /* 工具按钮之间间距 */
+      gap: 12px;
+    }
+
+    .tool-btn {
+      /* 背景透明无边框 */
+      background: transparent;
+      /* 移除原生边框 */
+      border: none;
+      /* 按钮文字白色 */
+      color: #ffffff;
+      /* 按钮字号 */
+      font-size: 13px;
+      /* 手势指针 */
+      cursor: pointer;
+      /* 初始轻微透明度 */
+      opacity: 0.85;
+      /* 按钮内边距 */
+      padding: 4px;
+      /* 动画平滑过渡 */
+      transition: all 0.2s;
+    }
+
+    .tool-btn:hover {
+      /* 悬停完全不透明 */
+      opacity: 1;
+      /* 悬停微放大动效 */
+      transform: scale(1.1);
+    }
+
+    .tool-btn.close:hover {
+      /* 关闭按钮悬停呈现危险红 */
+      color: #ff5252;
+    }
+
+    /* 标题栏居中一级主导航胶囊切换器 (物料库 / 计算器) */
+    .header-tab-group {
+      /* 绝对定位居中于标题栏正中心 */
+      position: absolute;
+      /* 水平居中基准 50% */
+      left: 50%;
+      /* 居中偏移修正 */
+      transform: translateX(-50%);
+      /* 行内弹性盒布局 */
+      display: inline-flex;
+      /* 垂直居中 */
+      align-items: center;
+      /* 半透明暗色胶囊底壳 */
+      background: rgba(0, 0, 0, 0.18);
+      /* 内间距 */
+      padding: 3px;
+      /* 胶囊圆角 */
+      border-radius: 6px;
+      /* 选项之间间距 */
+      gap: 3px;
+      /* 内阴影增强立体感 */
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.15);
+      /* 胶囊外轮廓微发光边框 */
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      /* 确保处于顶层避免事件遮挡 */
+      z-index: 10;
+    }
+
+    /* 胶囊单项切换按钮 */
+    .header-tab-btn {
+      /* 左右内边距，紧凑精致 */
+      padding: 3px 18px;
+      /* 固定高度 */
+      height: 24px;
+      /* 弹性盒居中对齐 */
+      display: flex;
+      /* 水平居中 */
+      align-items: center;
+      /* 垂直居中 */
+      justify-content: center;
+      /* 适中字号 */
+      font-size: 12.5px;
+      /* 基础字重 */
+      font-weight: 500;
+      /* 未激活态浅白半透明 */
+      color: rgba(255, 255, 255, 0.85);
+      /* 选项圆角 */
+      border-radius: 4px;
+      /* 手势鼠标 */
+      cursor: pointer;
+      /* 平滑切换动效 */
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      /* 禁用文本选中 */
+      user-select: none;
+      /* 字母间距 */
+      letter-spacing: 0.3px;
+    }
+
+    /* 胶囊单项悬停状态 */
+    .header-tab-btn:hover {
+      /* 悬停纯白提亮 */
+      color: #ffffff;
+      /* 悬停半透明高亮 */
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    /* 胶囊单项激活高亮状态 */
+    .header-tab-btn.active {
+      /* 激活项采用纯白卡片底色 */
+      background: #ffffff;
+      /* 激活项文字采用品牌主色深青绿 */
+      color: #00796b;
+      /* 加粗字体提高辨识度 */
+      font-weight: 600;
+      /* 浮雕微阴影 */
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    /* 主体视口容器 */
+    .main-viewport {
+      /* 充满垂直可用空间 */
+      flex: 1;
+      /* 关键：允许弹性盒收缩至内容高度以下，激活滚动机制 */
+      min-height: 0;
+      /* 纵向弹性排列 */
+      display: flex;
+      flex-direction: column;
+      /* 防止外溢 */
+      overflow: hidden;
+      background: #f8fafc;
+    }
+
+    /* 二级子 Tab 栏 (计算器模块专属子导航) */
+    .calc-sub-bar {
+      /* 弹性盒水平排列 */
+      display: flex;
+      /* 浅灰微蓝衬底色 */
+      background: #e2e8f0;
+      /* 规整细边框提升卡片精致感 */
+      border: 1px solid #cbd5e1;
+      /* 柔和圆角 */
+      border-radius: 6px;
+      /* 控制栏高度为 34px */
+      height: 34px;
+      /* 左右内边距 */
+      padding: 0 6px;
+      /* 选项之间间隙 */
+      gap: 6px;
+      /* 垂直居中对齐 */
+      align-items: center;
+      /* 防止被父容器压缩 */
+      flex-shrink: 0;
+    }
+
+    .sub-tab-btn {
+      /* 适中按钮内边距 */
+      padding: 4px 18px;
+      /* 按钮圆角 */
+      border-radius: 4px;
+      /* 标准字号 */
+      font-size: 12.5px;
+      /* 中等字重 */
+      font-weight: 500;
+      /* 手势鼠标 */
+      cursor: pointer;
+      /* 沉稳深灰文字 */
+      color: #475569;
+      /* 未激活项透明背景融入外壳 */
+      background: transparent;
+      /* 平滑过渡动效 */
+      transition: all 0.2s ease;
+      /* 禁止划词选中 */
+      user-select: none;
+    }
+
+    .sub-tab-btn:hover {
+      /* 悬停浅白高亮衬底 */
+      background: rgba(255, 255, 255, 0.6);
+      /* 悬停深色字体 */
+      color: #1e293b;
+    }
+
+    .sub-tab-btn.active {
+      /* 激活项采用鲜明强调橙色 */
+      background: var(--accent-orange);
+      /* 激活项纯白高亮字 */
+      color: #ffffff;
+      /* 加粗字体增强可辨别性 */
+      font-weight: 600;
+      /* 悬浮微投影增强立体感 */
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    }
+
+    /* 模块面板通用容器 */
+    .view-panel {
+      /* 填充可用空间 */
+      flex: 1;
+      /* 关键：允许面板收缩，使内部可滚动容器正常计算高度 */
+      min-height: 0;
+      /* 纵向弹性布局 */
+      display: flex;
+      flex-direction: column;
+      /* 溢出隐藏 */
+      overflow: hidden;
+      /* 内边距与组件间距 */
+      padding: 10px 14px;
+      gap: 10px;
+    }
+
+    /* 顶部条件过滤网格 */
+    .filter-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .filter-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+
+    .filter-label {
+      width: 48px;
+      text-align: right;
+      color: #475569;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    /* 四分类子库标签组 */
+    .cat-tabs-row {
+      display: flex;
+      gap: 4px;
+      margin-top: 4px;
+    }
+
+    .cat-tab-btn {
+      padding: 4px 20px;
+      background: #e2e8f0;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 3px 3px 0 0;
+      cursor: pointer;
+      border: 1px solid #cbd5e1;
+      border-bottom: none;
+    }
+
+    .cat-tab-btn.active {
+      background: var(--accent-orange);
+      color: #ffffff;
+      border-color: var(--accent-orange);
+    }
+
+    /* 表格容器自适应铺满 */
+    .table-container {
+      flex: 1;
+      min-height: 0;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* 底栏操作与统计 */
+    .bottom-status-bar {
+      height: 36px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-size: 12px;
+      color: #64748b;
+      flex-shrink: 0;
+    }
+
+    /* 柜体计算器左右分栏布局 */
+    .cabinet-calc-layout {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .cabinet-top-config {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .cabinet-mid-grid {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 10px;
+    }
+
+    /* 图2风格：3D 立体箱体透视图卡片 */
+    .cs-3d-box-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cs-cube-stage {
+      width: 170px;
+      height: 150px;
+      perspective: 600px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 6px 0 10px 0;
+    }
+
+    .cs-cube {
+      width: 86px;
+      height: 106px;
+      position: relative;
+      transform-style: preserve-3d;
+      transform: rotateX(-20deg) rotateY(-32deg);
+      transition: transform 0.3s;
+    }
+
+    .cs-cube-face {
+      position: absolute;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1.5px solid rgba(0, 150, 136, 0.85);
+      box-shadow: inset 0 0 8px rgba(0, 150, 136, 0.15);
+    }
+
+    .cs-face-front {
+      width: 86px;
+      height: 106px;
+      background: rgba(251, 191, 36, 0.88);
+      color: #78350f;
+      transform: translateZ(32px);
+    }
+
+    .cs-face-top {
+      width: 86px;
+      height: 64px;
+      background: rgba(253, 164, 175, 0.88);
+      color: #9f1239;
+      transform: rotateX(90deg) translateZ(32px);
+    }
+
+    .cs-face-right {
+      width: 64px;
+      height: 106px;
+      background: rgba(125, 211, 252, 0.88);
+      color: #0369a1;
+      transform: rotateY(90deg) translateZ(54px);
+    }
+
+    /* 纯高度推荐深度快捷胶囊标签 */
+    .cs-capsule-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-family: monospace;
+      background: #ffffff;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+      cursor: pointer;
+      transition: all 0.15s;
+      user-select: none;
+    }
+
+    .cs-capsule-tag:hover {
+      background: #e0f2f1;
+      color: #00796b;
+      border-color: #009688;
+    }
+
+    .cs-capsule-tag.active {
+      background: #009688;
+      color: #ffffff;
+      border-color: #00796b;
+      font-weight: bold;
+    }
+
+    /* 紧凑明细表格 */
+    .cs-table-compact {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+
+    .cs-table-compact th {
+      background: #f1f5f9;
+      color: #334155;
+      padding: 6px 4px;
+      border: 1px solid #e2e8f0;
+      font-weight: 600;
+      text-align: center;
+    }
+
+    .cs-table-compact td {
+      padding: 4px 4px;
+      border: 1px solid #e2e8f0;
+      text-align: center;
+    }
+
+    /* 底部汇总核算栏 */
+    .cs-summary-bar {
+      margin-top: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* 母排计算器表单样式：满高弹性容器，杜绝撑破视口 */
+    .copper-form-card {
+      /* 白色卡片底色 */
+      background: #ffffff;
+      /* 统一精致边框 */
+      border: 1px solid var(--border);
+      /* 圆角 4px 保持工整质感 */
+      border-radius: 4px;
+      /* 内边距上右下左 */
+      padding: 12px 16px 12px 16px;
+      /* 纵向弹性盒排布 */
+      display: flex;
+      /* 纵向主轴排列 */
+      flex-direction: column;
+      /* 填满父容器垂直剩余视口 */
+      flex: 1;
+      /* 允许弹性收缩，防止超高溢出窗口 */
+      min-height: 0;
+      /* 隐藏卡片外层溢出 */
+      overflow: hidden;
+    }
+
+    /* 图二红框区域：母排主内容区（输入参数 + 规格列表 + 测算表格），自适应纵向平滑滚动 */
+    .copper-scroll-body {
+      /* 纵向弹性拉伸占满空间 */
+      flex: 1;
+      /* 尺寸收缩阈值归零，触发滚动 */
+      min-height: 0;
+      /* 垂直方向超出内容自动出现平滑滚动条 */
+      overflow-y: auto;
+      /* 水平方向严格禁止任何滚动条 */
+      overflow-x: hidden;
+      /* 纵向排列内部表单项与表格 */
+      display: flex;
+      /* 纵向布局 */
+      flex-direction: column;
+      /* 元素间距 10px */
+      gap: 10px;
+      /* 右侧留出呼吸边距，避免滚动条遮贴输入控件 */
+      padding-right: 6px;
+    }
+
+    /* 规格拼排输入行滚动容器：超过 4 行时内部滚动，释放下方测算表格纵向空间 */
+    .copper-combo-scroll {
+      /* 弹性拉伸 */
+      flex: 1;
+      /* 最大高度限制约 4 行 (每行约 36px) */
+      max-height: 150px;
+      /* 超过时内部滚动 */
+      overflow-y: auto;
+      /* 禁止水平滚动 */
+      overflow-x: hidden;
+      /* 纵向紧凑排列 */
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      /* 右侧预留边距 */
+      padding-right: 6px;
+    }
+
+    /* 显式高对比度美观滚动条样式，防止用户觉得没有滚动条 */
+    .copper-scroll-body::-webkit-scrollbar,
+    .copper-combo-scroll::-webkit-scrollbar {
+      /* 滚动条宽度 7px，兼顾辨识度与精致感 */
+      width: 7px;
+    }
+
+    .copper-scroll-body::-webkit-scrollbar-track,
+    .copper-combo-scroll::-webkit-scrollbar-track {
+      /* 浅灰微蓝轨道衬底 */
+      background: #f1f5f9;
+      border-radius: 4px;
+    }
+
+    .copper-scroll-body::-webkit-scrollbar-thumb,
+    .copper-combo-scroll::-webkit-scrollbar-thumb {
+      /* 深灰中性滑块，视觉对比清晰强烈 */
+      background: #94a3b8;
+      border-radius: 4px;
+    }
+
+    .copper-scroll-body::-webkit-scrollbar-thumb:hover,
+    .copper-combo-scroll::-webkit-scrollbar-thumb:hover {
+      /* 悬停更深灰，交互动效 */
+      background: #64748b;
+    }
+
+    .form-item-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .form-item-label {
+      width: 90px;
+      text-align: right;
+      color: #334155;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    /* 动作按钮条 */
+    .action-btn-bar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .btn-brand-primary {
+      --el-button-bg-color: #009688;
+      --el-button-border-color: #009688;
+      --el-button-hover-bg-color: #00796b;
+      --el-button-hover-border-color: #00796b;
+      color: #ffffff !important;
+    }
+
+    .btn-brand-accent {
+      --el-button-bg-color: var(--accent-orange);
+      --el-button-border-color: var(--accent-orange);
+      --el-button-hover-bg-color: var(--accent-orange-hover);
+      --el-button-hover-border-color: var(--accent-orange-hover);
+      color: #ffffff !important;
+    }
+
+    /* 160x30px 左下角迷你悬浮条样式 */
+    #app.mini-mode {
+      overflow: hidden;
+      /* 迷你条圆角与边框轮廓 */
+      border-radius: 4px;
+      border: 1px solid rgba(0, 121, 107, 0.85);
+    }
+
+    #app.mini-mode .app-header {
+      /* 严格匹配 30px 迷你条高度与紧凑内边距 */
+      height: 30px;
+      padding: 0 8px;
+      border-bottom: none;
+    }
+
+    #app.mini-mode .app-title {
+      /* 迷你态紧凑字体与防换行 */
+      font-size: 12px;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    #app.mini-mode .window-tools {
+      /* 迷你态紧凑按钮间距 */
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    #app.mini-mode .tool-btn {
+      /* 迷你态按钮尺寸适配 */
+      font-size: 12px;
+      padding: 2px 3px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" :class="{ 'mini-mode': isMiniMode }">
+    <!-- 顶部拖拽标题栏（迷你模式下双击可快捷还原） -->
+    <div class="app-header" @mousedown="onHeaderMouseDown" @dblclick="isMiniMode && restoreWindow()">
+      <!-- 左侧图标与窗口主标题 -->
+      <div class="app-title">
+        <i class="fa-solid fa-cloud-bolt"></i>
+        <span>云物料</span>
+      </div>
+
+      <!-- 居中一级主导航胶囊切换器 (物料库 / 计算器)，迷你模式隐藏 -->
+      <!-- 增加 @mousedown.stop 防止点击切换时误触窗口拖拽 -->
+      <div class="header-tab-group" v-show="!isMiniMode" @mousedown.stop>
+        <!-- 物料库胶囊按钮 -->
+        <div class="header-tab-btn" :class="{ active: currentPrimaryTab === 'material' }" @click="currentPrimaryTab = 'material'">
+          <!-- 物料库图标与文字 -->
+          <i class="fa-solid fa-boxes-stacked" style="margin-right: 5px; font-size: 11px;"></i>物料库
+        </div>
+        <!-- 计算器胶囊按钮 -->
+        <div class="header-tab-btn" :class="{ active: currentPrimaryTab === 'calculator' }" @click="currentPrimaryTab = 'calculator'">
+          <!-- 计算器图标与文字 -->
+          <i class="fa-solid fa-calculator" style="margin-right: 5px; font-size: 11px;"></i>计算器
+        </div>
+      </div>
+
+      <!-- 右侧窗口控制工具 (最小化 / 还原 与 关闭) -->
+      <div class="window-tools">
+        <!-- 正常态显示最小化按钮 -->
+        <button v-if="!isMiniMode" class="tool-btn" title="最小化到左下角" @click="minimizeWindow">
+          <i class="fa-solid fa-minus"></i>
+        </button>
+        <!-- 迷你态显示还原按钮 -->
+        <button v-else class="tool-btn" title="还原窗口" @click="restoreWindow">
+          <i class="fa-regular fa-window-restore"></i>
+        </button>
+        <!-- 关闭窗体按钮 -->
+        <button class="tool-btn close" title="关闭" @click="closeWindow">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- 主体视口容器（迷你模式隐藏但保留 Vue 组件状态） -->
+    <div v-show="!isMiniMode" class="main-viewport">
+      
+      <!-- ================= 视图 1：物料库 Tab (直接加载个人物料) ================= -->
+      <div v-show="currentPrimaryTab === 'material'" class="view-panel">
+        <!-- 检索与筛选栏 -->
+        <div class="filter-card">
+          <!-- 型号检索 -->
+          <div class="filter-line">
+            <span class="filter-label">型 号:</span>
+            <el-input v-model="materialFilters.model" placeholder="输型号、物料编码... 回车检索" size="small" clearable @keyup.enter="loadMaterials" style="flex: 1;"></el-input>
+          </div>
+          <!-- 名称检索 -->
+          <div class="filter-line">
+            <span class="filter-label">名 称:</span>
+            <el-input v-model="materialFilters.name" placeholder="输入物料名称模糊过滤" size="small" clearable @keyup.enter="loadMaterials" style="flex: 1;"></el-input>
+          </div>
+          <!-- 品牌与清空 -->
+          <div class="filter-line">
+            <span class="filter-label">品 牌:</span>
+            <el-select v-model="materialFilters.brand" placeholder="不限" size="small" clearable style="width: 220px;" @change="loadMaterials">
+              <el-option label="不限" value="不限"></el-option>
+              <el-option v-for="b in brandList" :key="b" :label="b" :value="b"></el-option>
+            </el-select>
+            <el-link type="warning" :underline="false" style="font-size: 12px; margin-left: 6px;" @click="clearMaterialFilters">清空条件</el-link>
+          </div>
+          <!-- 四分类子库切换 -->
+          <div class="cat-tabs-row">
+            <div class="cat-tab-btn" :class="{ active: currentCategoryTab === '全部' }" @click="switchCategory('全部')">全部物料</div>
+            <div class="cat-tab-btn" :class="{ active: currentCategoryTab === '元件' }" @click="switchCategory('元件')">元件库</div>
+            <div class="cat-tab-btn" :class="{ active: currentCategoryTab === '母排' }" @click="switchCategory('母排')">母排库</div>
+            <div class="cat-tab-btn" :class="{ active: currentCategoryTab === '柜体' }" @click="switchCategory('柜体')">柜体库</div>
+            <div class="cat-tab-btn" :class="{ active: currentCategoryTab === '辅料' }" @click="switchCategory('辅料')">辅料库</div>
+          </div>
+        </div>
+
+        <!-- 物料数据表格 (个人物料库) -->
+        <div class="table-container">
+          <el-table :data="materialTableData" height="100%" size="small" stripe highlight-current-row @current-change="onMaterialRowSelect" style="width: 100%;">
+            <el-table-column type="index" label="序号" width="55" align="center"></el-table-column>
+            <el-table-column prop="name" label="名称" min-width="160" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="model" label="型号" min-width="220" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="brand" label="品牌" width="120" show-overflow-tooltip></el-table-column>
+            <el-table-column prop="price" label="单价(元)" width="110" align="right">
+              <template #default="{ row }">
+                <span style="font-weight: 600; color: #0f766e;">¥{{ row.price.toFixed(2) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="unit" label="单位" width="60" align="center"></el-table-column>
+            <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip></el-table-column>
+          </el-table>
+        </div>
+
+        <!-- 底栏状态与操作 -->
+        <div class="bottom-status-bar">
+          <div>
+            <span>已显示 {{ materialTableData.length }} 条，全部：<strong style="color: #009688;">{{ materialTotalCount }}</strong> 条{{ currentCategoryTab }}</span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <el-button size="small" type="primary" class="btn-brand-primary" :disabled="!selectedMaterialRow" @click="insertSelectedMaterial">
+              <i class="fa-solid fa-arrow-down" style="margin-right: 4px;"></i> 插入到 Excel
+            </el-button>
+            <el-button size="small" type="warning" class="btn-brand-accent" :disabled="!selectedMaterialRow" @click="replaceSelectedMaterial">
+              <i class="fa-solid fa-arrows-rotate" style="margin-right: 4px;"></i> 替换当前行
+            </el-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 视图 2：计算器 Tab (对应图 2、图 3、图 4) ================= -->
+      <div v-show="currentPrimaryTab === 'calculator'" class="view-panel" style="padding-top: 6px;">
+        <!-- 计算器二级子 Tab 栏 -->
+        <div class="calc-sub-bar">
+          <div class="sub-tab-btn" :class="{ active: currentCalcSubTab === 'cabinet' }" @click="currentCalcSubTab = 'cabinet'">
+            柜体计算器
+          </div>
+          <div class="sub-tab-btn" :class="{ active: currentCalcSubTab === 'copper' }" @click="currentCalcSubTab = 'copper'">
+            母排计算器
+          </div>
+          <div class="sub-tab-btn" :class="{ active: currentCalcSubTab === 'ampacity' }" @click="currentCalcSubTab = 'ampacity'">
+            载流量查询
+          </div>
+        </div>
+
+        <!-- 2.1 柜体计算器 (图 2 工业级风格) -->
+        <div v-show="currentCalcSubTab === 'cabinet'" class="cabinet-calc-layout">
+          <!-- 顶栏：计算模式切换与单价配置抽屉入口 -->
+          <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; border: 1px solid var(--border); border-radius: 4px; padding: 6px 12px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span style="font-weight: 600; color: #00796b; font-size: 12.5px;">计算模式:</span>
+              <el-radio-group v-model="cabinetModel.calcMode" size="small">
+                <el-radio-button label="faces">按面数展开 (推荐)</el-radio-button>
+                <el-radio-button label="coef">按表面积系数</el-radio-button>
+              </el-radio-group>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 4px; font-size: 12px;">
+                <span style="color: #64748b;">名称:</span>
+                <el-input v-model="cabinetModel.name" size="small" style="width: 90px;"></el-input>
+              </div>
+              <div style="display: flex; align-items: center; gap: 4px; font-size: 12px;">
+                <span style="color: #64748b;">品牌:</span>
+                <el-select v-model="cabinetModel.brand" size="small" style="width: 85px;">
+                  <el-option label="国优" value="国优"></el-option>
+                  <el-option label="施耐德" value="施耐德"></el-option>
+                  <el-option label="正泰" value="正泰"></el-option>
+                </el-select>
+              </div>
+              <el-button size="small" type="primary" plain @click="openMaterialDrawer">
+                <i class="fa-solid fa-gear"></i> 板材单价设置
+              </el-button>
+              <el-button size="small" @click="resetCabinetDefaults">
+                <i class="fa-solid fa-rotate-left"></i> 重置默认
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 中部网格：左侧 3D 箱体三维透视图 + 右侧尺寸加工预留与装配 -->
+          <div class="cabinet-mid-grid">
+            <!-- 3D 箱体三维透视图卡片 -->
+            <div class="cs-3d-box-card">
+              <div style="font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 2px;">
+                📦 箱体三维透视图
+              </div>
+              <div class="cs-cube-stage">
+                <div class="cs-cube">
+                  <!-- 顶盖粉色面 -->
+                  <div class="cs-cube-face cs-face-top">
+                    <span>顶板</span>
+                    <span style="font-size: 10px;">{{ getPartThickness('顶板底板') }}mm</span>
+                  </div>
+                  <!-- 前门明黄面 -->
+                  <div class="cs-cube-face cs-face-front">
+                    <span style="font-size: 12px;">前门</span>
+                    <span style="font-size: 11px;">{{ getPartThickness('面门板') }}mm</span>
+                  </div>
+                  <!-- 右侧淡蓝面 -->
+                  <div class="cs-cube-face cs-face-right">
+                    <span>右侧</span>
+                    <span style="font-size: 10px;">{{ getPartThickness('左右侧板') }}mm</span>
+                  </div>
+                </div>
+              </div>
+              <!-- 尺寸数值标注 -->
+              <div style="font-size: 12px; font-family: monospace; color: #00796b; font-weight: bold;">
+                {{ cabinetModel.w }} × {{ cabinetModel.h }} × {{ cabinetModel.d }} mm
+              </div>
+            </div>
+
+            <!-- 右侧尺寸微调与规格型号装配器 -->
+            <div style="background: #ffffff; border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+              <!-- 宽宽高深微调行 -->
+              <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+                <div>
+                  <div style="font-size: 11.5px; color: #475569; margin-bottom: 3px; font-weight: 500;">
+                    宽 W(mm) + 预留
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <el-input-number v-model="cabinetModel.w" :min="100" :max="4000" :step="50" size="small" controls-position="right" style="flex: 1.3;"></el-input-number>
+                    <el-input-number v-model="cabinetModel.wAllowance" :min="0" :max="300" :step="10" size="small" controls-position="right" style="flex: 1;" title="宽加工预留折弯放量"></el-input-number>
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size: 11.5px; color: #475569; margin-bottom: 3px; font-weight: 500;">
+                    高 H(mm) + 预留
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <el-input-number v-model="cabinetModel.h" :min="100" :max="4000" :step="50" size="small" controls-position="right" style="flex: 1.3;"></el-input-number>
+                    <el-input-number v-model="cabinetModel.hAllowance" :min="0" :max="300" :step="10" size="small" controls-position="right" style="flex: 1;" title="高加工预留折弯放量"></el-input-number>
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size: 11.5px; color: #475569; margin-bottom: 3px; font-weight: 500;">
+                    深 D(mm) + 预留
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <el-input-number v-model="cabinetModel.d" :min="50" :max="2500" :step="50" size="small" controls-position="right" style="flex: 1.3;"></el-input-number>
+                    <el-input-number v-model="cabinetModel.dAllowance" :min="0" :max="200" :step="10" size="small" controls-position="right" style="flex: 1;" title="深加工预留折弯放量"></el-input-number>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 纯高度推荐深度快捷胶囊组 -->
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #f1f5f9; padding: 4px 8px; border-radius: 4px;">
+                <span style="font-size: 11px; color: #64748b; font-weight: 600;">纯高度推荐深度:</span>
+                <span
+                  v-for="dVal in [120, 140, 160, 180, 200, 220, 250, 300, 350, 400, 500, 600, 800, 1000, 1200]"
+                  :key="dVal"
+                  class="cs-capsule-tag"
+                  :class="{ active: cabinetModel.d === dVal }"
+                  @click="cabinetModel.d = dVal"
+                  :title="'一键切换深度为 ' + dVal + ' mm'"
+                >
+                  {{ dVal }}
+                </span>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- 下部：箱体结构展开表格 (按面数模式) -->
+          <div v-if="cabinetModel.calcMode === 'faces'" style="background: #ffffff; border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <div style="display: flex; align-items: center; gap: 10px; font-size: 12px;">
+                <span style="font-weight: 600; color: #00796b;">箱体结构展开明细:</span>
+                <span style="color: #64748b;">板材厚度:</span>
+                <el-radio-group v-model="cabinetModel.thicknessUnified" size="small" @change="onUnifiedThicknessModeChange">
+                  <el-radio :label="true">统一</el-radio>
+                  <el-radio :label="false">不统一</el-radio>
+                </el-radio-group>
+                <!-- 统一厚度时的全局选择器 -->
+                <div v-if="cabinetModel.thicknessUnified" style="display: flex; align-items: center; gap: 6px;">
+                  <span style="color: #64748b;">统一材质:</span>
+                  <el-select v-model="cabinetModel.unifiedMaterial" size="small" style="width: 105px;" @change="applyUnifiedSettings">
+                    <el-option v-for="m in sheetMaterialList" :key="m.materialName" :label="m.materialName" :value="m.materialName"></el-option>
+                  </el-select>
+                  <span style="color: #64748b;">板厚:</span>
+                  <el-select v-model="cabinetModel.unifiedThickness" size="small" style="width: 85px;" @change="applyUnifiedSettings">
+                    <el-option v-for="th in currentMaterialThicknesses" :key="th.thickness" :label="th.thickness + ' mm'" :value="th.thickness"></el-option>
+                  </el-select>
+                  <span style="font-family: monospace; color: #0f766e; font-weight: bold;">
+                    ¥{{ getPricePerSq(cabinetModel.unifiedMaterial, cabinetModel.unifiedThickness) }}/m²
+                  </span>
+                </div>
+              </div>
+              <span style="font-size: 11px; color: #94a3b8;">* 面积按实际尺寸加预留放量后乘系数展开</span>
+            </div>
+
+            <!-- 结构展开紧凑表格 -->
+            <table class="cs-table-compact">
+              <thead>
+                <tr>
+                  <th style="width: 90px;">结构部位</th>
+                  <th style="width: 110px;">材质</th>
+                  <th style="width: 85px;">板厚(mm)</th>
+                  <th style="width: 100px;">单价(元/m²)</th>
+                  <th style="width: 75px;">系数(面数)</th>
+                  <th style="min-width: 90px;">计算公式</th>
+                  <th style="width: 95px;">展开面积(m²)</th>
+                  <th style="width: 95px;">金额小计(元)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(item, sIdx) in cabinetStructures" :key="sIdx">
+                  <td style="font-weight: 500; color: #1e293b;">{{ item.partName }}</td>
+                  <td>
+                    <el-select v-model="item.material" size="small" :disabled="cabinetModel.thicknessUnified" style="width: 100px;" @change="onStructureItemMaterialChange(item)">
+                      <el-option v-for="m in sheetMaterialList" :key="m.materialName" :label="m.materialName" :value="m.materialName"></el-option>
+                    </el-select>
+                  </td>
+                  <td>
+                    <el-select v-model="item.thickness" size="small" :disabled="cabinetModel.thicknessUnified" style="width: 80px;" @change="onStructureItemThicknessChange(item)">
+                      <el-option v-for="th in getThicknessOptionsForMaterial(item.material)" :key="th.thickness" :label="th.thickness" :value="th.thickness"></el-option>
+                    </el-select>
+                  </td>
+                  <td>
+                    <!-- 方案1：直接支持可编辑单价，初始按持久化数据填写，仅修改当前行 -->
+                    <el-input-number
+                      v-model="item.unitPrice"
+                      :min="0"
+                      :precision="2"
+                      :step="1"
+                      size="small"
+                      controls-position="right"
+                      style="width: 95px;"
+                      title="直接修改该部位单价 (方案1：仅生效于当前行)"
+                    ></el-input-number>
+                  </td>
+                  <td>
+                    <el-input-number v-model="item.coef" :min="0" :max="10" size="small" controls-position="right" style="width: 65px;"></el-input-number>
+                  </td>
+                  <td style="font-family: monospace; color: #475569;">{{ item.formulaText }}</td>
+                  <td style="font-family: monospace; color: #0284c7; font-weight: 600;">
+                    {{ calcStructureArea(item).toFixed(4) }}
+                  </td>
+                  <td style="font-family: monospace; color: #d97706; font-weight: 600;">
+                    ¥{{ (calcStructureArea(item) * item.unitPrice).toFixed(2) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- 按系数模式展开卡片 (备选模式) -->
+          <div v-else style="background: #ffffff; border: 1px solid var(--border); border-radius: 4px; padding: 12px;">
+            <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 8px;">
+              <span style="font-size: 12px; font-weight: 600; color: #00796b;">选择综合材质:</span>
+              <el-select v-model="cabinetModel.unifiedMaterial" size="small" style="width: 120px;">
+                <el-option v-for="m in sheetMaterialList" :key="m.materialName" :label="m.materialName" :value="m.materialName"></el-option>
+              </el-select>
+              <span style="font-size: 12px; color: #64748b;">基准板厚:</span>
+              <el-select v-model="cabinetModel.unifiedThickness" size="small" style="width: 90px;">
+                <el-option v-for="th in currentMaterialThicknesses" :key="th.thickness" :label="th.thickness + ' mm'" :value="th.thickness"></el-option>
+              </el-select>
+              <span style="font-size: 12px; color: #64748b;">综合放量系数:</span>
+              <el-input-number v-model="cabinetModel.sheetAllowanceCoef" :min="1.0" :max="2.5" :step="0.05" size="small" controls-position="right" style="width: 100px;"></el-input-number>
+            </div>
+            <div style="font-size: 12px; color: #64748b;">
+              表面积公式: 2 × (宽×高 + 宽×深 + 高×深) × 放量系数 {{ cabinetModel.sheetAllowanceCoef }} = <b>{{ totalCabinetArea.toFixed(4) }} m²</b>
+            </div>
+          </div>
+
+          <!-- 底部汇总核算栏与操作按钮 -->
+          <div class="cs-summary-bar">
+            <!-- 面积与单价统计 -->
+            <div style="display: flex; align-items: center; gap: 16px;">
+              <div>
+                <span style="color: #64748b; font-size: 12px;">展开总面积: </span>
+                <b style="color: #0284c7; font-size: 14px; font-family: monospace;">{{ totalCabinetArea.toFixed(4) }} m²</b>
+              </div>
+              <div>
+                <span style="color: #64748b; font-size: 12px;">综合面积单价: </span>
+                <b style="color: #475569; font-size: 13px; font-family: monospace;">¥ {{ avgCabinetAreaPrice.toFixed(2) }} /m²</b>
+              </div>
+              <!-- 壳体总价格与人工微调 -->
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span style="color: #64748b; font-size: 12.5px; font-weight: 600;">壳体总价:</span>
+                <span style="color: #e11d48; font-size: 14px; font-weight: bold;">¥</span>
+                <el-input-number
+                  v-model="cabinetModel.manualTotalPrice"
+                  :placeholder="computedFormulaTotalPrice"
+                  :precision="2"
+                  :step="10"
+                  :min="0"
+                  size="small"
+                  controls-position="right"
+                  style="width: 120px; font-weight: bold;"
+                ></el-input-number>
+                <el-button v-if="cabinetModel.manualTotalPrice !== null" size="small" link @click="cabinetModel.manualTotalPrice = null" title="恢复公式自动计算价格">
+                  重置
+                </el-button>
+              </div>
+            </div>
+
+            <!-- 操作按钮 -->
+            <div style="display: flex; gap: 8px;">
+              <el-button size="small" type="primary" class="btn-brand-primary" @click="insertCabinetToExcel">
+                <i class="fa-solid fa-arrow-down"></i> 插入
+              </el-button>
+              <el-button size="small" type="warning" class="btn-brand-accent" @click="replaceCabinetInExcel">
+                <i class="fa-solid fa-arrows-rotate"></i> 替换
+              </el-button>
+              <el-button size="small" type="success" @click="saveCabinetToDb">
+                <i class="fa-solid fa-floppy-disk"></i> 加入柜体库
+              </el-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 板材单价设置弹窗 (图1风格：各材质与板厚平方单价库) -->
+        <el-dialog
+          v-model="materialDrawerVisible"
+          title="⚙️ 板材材质与各板厚每平方单价库 (元/m²)"
+          width="780px"
+          append-to-body
+          :close-on-click-modal="false"
+        >
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px; color: #64748b;">(批量计算与初始核算时根据识别出的材质与厚度阶梯自动匹配平方单价)</span>
+              <el-button type="success" size="small" plain @click="addMaterialThickness(activeMaterialTab)">
+                + 添加厚度规格
+              </el-button>
+            </div>
+            <!-- 材质切换 Tabs -->
+            <el-tabs v-model="activeMaterialTab" type="border-card">
+              <el-tab-pane
+                v-for="mat in sheetMaterialList"
+                :key="mat.materialName"
+                :label="mat.materialName"
+                :name="mat.materialName"
+              >
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px;">
+                  <span>
+                    材质名称: <b style="color: #00796b;">{{ mat.materialName }}</b> | 材料密度: <b>{{ mat.density || 7.85 }} g/cm³</b>
+                  </span>
+                  <span style="font-size: 11px; color: #94a3b8;">
+                    * 修改单价后点击右下角【💾 保存当前单价配置】即可永久持久化保存
+                  </span>
+                </div>
+                <table class="cs-table-compact">
+                  <thead>
+                    <tr>
+                      <th style="width: 140px;">板材厚度 (mm)</th>
+                      <th style="width: 170px;">每平米单价 (元/m²)</th>
+                      <th>规格描述</th>
+                      <th style="width: 80px;">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(th, tIdx) in mat.thicknessPrices" :key="tIdx">
+                      <td>
+                        <el-input-number
+                          v-model="th.thickness"
+                          :min="0.5"
+                          :max="10.0"
+                          :step="0.1"
+                          :precision="1"
+                          size="small"
+                          controls-position="right"
+                          style="width: 110px;"
+                        ></el-input-number>
+                      </td>
+                      <td>
+                        <el-input-number
+                          v-model="th.pricePerSqMeter"
+                          :min="0"
+                          :max="9999"
+                          :step="1"
+                          :precision="2"
+                          size="small"
+                          controls-position="right"
+                          style="width: 130px;"
+                        ></el-input-number>
+                      </td>
+                      <td style="color: #64748b; font-size: 11.5px;">
+                        {{ mat.materialName }} {{ th.thickness }}mm 标准钣金板
+                      </td>
+                      <td>
+                        <el-button type="danger" size="small" link @click="removeMaterialThickness(mat, tIdx)">删除</el-button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </el-tab-pane>
+            </el-tabs>
+          </div>
+          <template #footer>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <el-button size="small" @click="restoreDefaultMaterialPrices">恢复默认价格</el-button>
+              <div style="display: flex; gap: 8px;">
+                <el-button size="small" @click="materialDrawerVisible = false">取消</el-button>
+                <el-button size="small" type="primary" class="btn-brand-primary" @click="saveMaterialSettingsToCSharp">
+                  <i class="fa-solid fa-floppy-disk"></i> 保存当前单价配置
+                </el-button>
+              </div>
+            </div>
+          </template>
+        </el-dialog>
+
+        <!-- 2.2 母排计算器 (图 3 风格) -->
+        <div v-show="currentCalcSubTab === 'copper'" class="copper-form-card">
+          <!-- 图二红框区域：母排主内容区（输入参数 + 规格列表 + 测算表格），自适应纵向平滑滚动 -->
+          <div class="copper-scroll-body">
+            <!-- 材质单选与铜价行情 -->
+            <div class="form-item-row" style="justify-content: space-between;">
+              <div style="display: flex; align-items: center; gap: 14px;">
+                <el-radio-group v-model="copperModel.materialType" size="small" @change="onBusbarMaterialChange">
+                  <el-radio label="copper">铜排 TMY</el-radio>
+                  <el-radio label="aluminum">铝排 LMY</el-radio>
+                </el-radio-group>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                <span>当前{{ copperModel.materialType === 'copper' ? '1#电解铜' : '铝' }}价(元/吨):</span>
+                <el-input-number v-model="copperModel.marketPrice" :min="1000" :step="500" size="small" controls-position="right" style="width: 105px;"></el-input-number>
+                <!-- 实时行情拉取刷新按钮 -->
+                <el-button size="small" circle :loading="isMarketPriceLoading" title="拉取当日大盘最新真实行情" @click="fetchTodayMarketPrice">
+                  <i class="fa-solid fa-rotate-right"></i>
+                </el-button>
+                <!-- 行情数据源标签提示 -->
+                <span v-if="marketPriceInfo.source" style="font-size: 11px; color: #00796b; background: #e0f2f1; padding: 2px 6px; border-radius: 4px; border: 1px solid #b2dfdb;" :title="'更新时间: ' + marketPriceInfo.updateTime">
+                  {{ marketPriceInfo.source }}
+                </span>
+              </div>
+            </div>
+
+            <!-- 名称、加工费与品牌 -->
+            <div class="form-item-row" style="flex-wrap: wrap; gap: 14px; align-items: center;">
+              <div style="display: flex; align-items: center;">
+                <span class="form-item-label">名 称:</span>
+                <el-input v-model="copperModel.name" size="small" style="width: 140px;"></el-input>
+              </div>
+              <div style="display: flex; align-items: center;">
+                <span style="color: #475569; font-size: 13px; margin-right: 6px;">加工费(元/吨):</span>
+                <el-input-number v-model="copperModel.processingFee" :min="0" :step="500" size="small" controls-position="right" style="width: 100px;"></el-input-number>
+              </div>
+              <div style="display: flex; align-items: center;">
+                <span style="color: #475569; font-size: 13px; margin-right: 6px;">品 牌:</span>
+                <el-select v-model="copperModel.brand" size="small" style="width: 120px;">
+                  <el-option label="国优" value="国优"></el-option>
+                  <el-option label="金龙" value="金龙"></el-option>
+                  <el-option label="江铜" value="江铜"></el-option>
+                </el-select>
+              </div>
+            </div>
+
+            <!-- 规格与拼排配置行 -->
+            <div class="form-item-row" style="align-items: flex-start;">
+              <span class="form-item-label" style="margin-top: 4px;">规 格:</span>
+              <!-- 规格拼排动态列表：超过4行时内部自适应滚动，释放下方测算表格与总金额空间 -->
+              <div class="copper-combo-scroll">
+                <!-- 动态拼排行列表 -->
+                <div v-for="(combo, cIdx) in copperModel.combos" :key="cIdx" style="display: flex; align-items: center; gap: 8px;">
+                  <!-- 规格前缀 (TMY / LMY) -->
+                  <el-input v-if="cIdx === 0" v-model="copperModel.specPrefix" size="small" style="width: 70px;"></el-input>
+                  <div v-else style="width: 70px;"></div>
+                  <!-- 长度 (米) 输入框 (原“根”改为“米”，支持小数) -->
+                  <el-input-number v-model="combo.length" :min="0.01" :step="0.5" :precision="2" size="small" controls-position="right" style="width: 90px;"></el-input-number>
+                  <span style="font-size: 12px; color: #475569; font-weight: 500;">米</span>
+                  <!-- 宽度输入框 -->
+                  <el-input-number v-model="combo.width" :min="10" :max="200" :step="5" size="small" controls-position="right" style="width: 95px;"></el-input-number>
+                  <span style="font-size: 12px; color: #64748b;">*</span>
+                  <!-- 厚度输入框 -->
+                  <el-input-number v-model="combo.thickness" :min="2" :max="30" :step="1" size="small" controls-position="right" style="width: 85px;"></el-input-number>
+                  <span style="font-size: 12px; color: #64748b;">mm</span>
+                  <!-- 增减组合按钮 -->
+                  <el-button v-if="copperModel.combos.length > 1" size="small" type="danger" circle plain @click="removeCopperCombo(cIdx)">
+                    <i class="fa-solid fa-minus"></i>
+                  </el-button>
+                  <el-button v-if="cIdx === copperModel.combos.length - 1" size="small" type="primary" circle plain @click="addCopperCombo">
+                    <i class="fa-solid fa-plus"></i>
+                  </el-button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 每个规格对应的重量、每米价格明细展示 -->
+            <div style="margin-top: 6px; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; background: #ffffff;">
+              <div style="background: #f8fafc; padding: 6px 12px; font-size: 12.5px; font-weight: 600; color: #334155; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0;">
+                <span><i class="fa-solid fa-table-list" style="color: #009688; margin-right: 6px;"></i>规格明细与单价测算</span>
+                <span style="font-size: 12px; color: #64748b; font-weight: normal;">
+                  材料合每公斤价: <strong style="color: #009688;">{{ computedPricePerKg.toFixed(2) }}</strong> 元/kg
+                </span>
+              </div>
+              <el-table :data="computedComboDetails" max-height="240" size="small" border stripe style="width: 100%;">
+                <el-table-column type="index" label="序号" width="50" align="center"></el-table-column>
+                <el-table-column prop="specName" label="规格" min-width="110">
+                  <template #default="{ row }">
+                    <span style="font-weight: 600; color: #0f172a;">{{ row.specName }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="length" label="长度(米)" width="90" align="right">
+                  <template #default="{ row }">
+                    <span>{{ row.length.toFixed(2) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="unitWeight" label="米重(kg/m)" width="100" align="right">
+                  <template #default="{ row }">
+                    <span style="font-family: monospace; color: #0284c7;">{{ row.unitWeight.toFixed(4) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="unitPrice" label="每米单价(元/米)" width="125" align="right">
+                  <template #default="{ row }">
+                    <span style="font-family: monospace; font-weight: 600; color: #009688;">{{ row.unitPrice.toFixed(2) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="subtotalWeight" label="重量(kg)" width="95" align="right">
+                  <template #default="{ row }">
+                    <span style="font-family: monospace; color: #0369a1; font-weight: 600;">{{ row.subtotalWeight.toFixed(2) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="subtotalPrice" label="分项金额(元)" width="115" align="right">
+                  <template #default="{ row }">
+                    <span style="font-family: monospace; font-weight: bold; color: #e11d48;">{{ row.subtotalPrice.toFixed(2) }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+
+              <!-- 汇总统计条 -->
+              <div style="display: flex; justify-content: flex-end; gap: 20px; padding: 8px 14px; background: #f8fafc; font-size: 12.5px; border-top: 1px solid #e2e8f0;">
+                <div>总长度: <strong style="color: #1e293b;">{{ totalBusbarLength.toFixed(2) }}</strong> 米</div>
+                <div>总重量: <strong style="color: #0284c7;">{{ totalBusbarWeight.toFixed(2) }}</strong> kg</div>
+                <div>总金额: <strong style="color: #dc2626; font-size: 13.5px;">{{ totalBusbarAmount.toFixed(2) }}</strong> 元</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部操作按钮：常驻固定在卡片底部，设置 flex-shrink: 0 杜绝被挤出视口 -->
+          <div class="action-btn-bar" style="border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 6px; flex-shrink: 0; display: flex; justify-content: flex-end; gap: 10px;">
+            <!-- 多行明细插入按钮 -->
+            <el-button size="small" type="primary" class="btn-brand-primary" @click="insertCopperDetailRowsToExcel">
+              <i class="fa-solid fa-list-ol"></i> 多行明细插入
+            </el-button>
+            <!-- 单行kg插入按钮 -->
+            <el-button size="small" type="success" @click="insertCopperSingleKgToExcel">
+              <i class="fa-solid fa-weight-scale"></i> 单行(kg)插入
+            </el-button>
+            <!-- 替换当前行按钮 -->
+            <el-button size="small" type="warning" class="btn-brand-accent" @click="replaceCopperInExcel">
+              <i class="fa-solid fa-arrows-rotate"></i> 替换
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 2.3 载流量查询 (图 4 风格) -->
+        <div v-show="currentCalcSubTab === 'ampacity'" class="table-container" style="padding: 10px; gap: 8px;">
+          <!-- 筛选控制行 -->
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; background: #f8fafc; padding: 6px 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
+            <div style="display: flex; align-items: center; gap: 14px;">
+              <el-radio-group v-model="ampacityFilter.materialType" size="small" @change="loadAmpacityTable">
+                <el-radio label="copper">铜排 TMY</el-radio>
+                <el-radio label="aluminum">铝排 LMY</el-radio>
+              </el-radio-group>
+              <span>当前{{ ampacityFilter.materialType === 'copper' ? '1#电解铜' : '铝' }}价: <strong style="color: #00796b;">{{ copperModel.marketPrice }}</strong> 元/吨</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span>最大电流(A):</span>
+              <el-input-number v-model="ampacityFilter.maxCurrent" :min="0" :step="50" size="small" controls-position="right" style="width: 100px;"></el-input-number>
+              <el-button size="small" type="primary" class="btn-brand-primary" @click="searchAmpacityTarget">
+                <i class="fa-solid fa-magnifying-glass"></i> 查询
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 国标载流量速查表格 -->
+          <div style="flex: 1; min-height: 0; overflow: hidden;">
+            <el-table :data="ampacityTableData" height="100%" size="small" border stripe highlight-current-row @row-dblclick="onAmpacityRowDblClick" style="width: 100%;">
+              <el-table-column prop="index" label="序号" width="55" align="center"></el-table-column>
+              <el-table-column prop="spec" label="规格" width="90" align="center">
+                <template #default="{ row }">
+                  <span style="font-weight: 600; color: #0f172a;">{{ row.spec }}</span>
+                </template>
+              </el-table-column>
+
+              <!-- 25℃ -->
+              <el-table-column label="25℃" align="center">
+                <el-table-column prop="amp25Flat" label="平放" width="70" align="right"></el-table-column>
+                <el-table-column prop="amp25Vertical" label="竖放" width="70" align="right"></el-table-column>
+              </el-table-column>
+
+              <!-- 35℃ -->
+              <el-table-column label="35℃" align="center">
+                <el-table-column prop="amp35Flat" label="平放" width="70" align="right"></el-table-column>
+                <el-table-column prop="amp35Vertical" label="竖放" width="70" align="right">
+                  <template #default="{ row }">
+                    <span :style="{ fontWeight: isTargetAmpacityRow(row) ? 'bold' : 'normal', color: isTargetAmpacityRow(row) ? '#dc2626' : '#1e293b' }">
+                      {{ row.amp35Vertical }}
+                    </span>
+                  </template>
+                </el-table-column>
+              </el-table-column>
+
+              <!-- 40℃ -->
+              <el-table-column label="40℃" align="center">
+                <el-table-column prop="amp40Flat" label="平放" width="70" align="right"></el-table-column>
+                <el-table-column prop="amp40Vertical" label="竖放" width="70" align="right"></el-table-column>
+              </el-table-column>
+
+              <!-- 联动单价 -->
+              <el-table-column prop="unitPrice" label="单价(元/米)" min-width="110" align="right">
+                <template #default="{ row }">
+                  <span style="font-family: monospace; font-weight: 600; color: #009688;">{{ row.unitPrice.toFixed(4) }}</span>
+                </template>
+              </el-table-column>
+
+              <!-- 操作: 带入母排计算器 -->
+              <el-table-column label="操作" width="90" align="center">
+                <template #default="{ row }">
+                  <el-button size="small" type="primary" link @click="applySpecToCopperCalc(row)">
+                    带入计算
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+
+          <!-- 载流量底栏 -->
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #64748b; padding: 4px 6px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <el-select v-model="ampacityFilter.busbarRole" size="small" style="width: 100px;">
+                <el-option label="水平排" value="水平排"></el-option>
+                <el-option label="垂直排" value="垂直排"></el-option>
+                <el-option label="零地排" value="零地排"></el-option>
+              </el-select>
+              <el-checkbox v-model="ampacityFilter.isVerticalSameAsHorizontal">垂直排和水平排相同</el-checkbox>
+            </div>
+            <span>* 双击任意规格行可直接带入母排计算器</span>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, reactive, computed, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        // 主选项卡导航: 'material' (物料库) | 'calculator' (计算器)
+        const currentPrimaryTab = ref('material');
+        // 是否处于左下角 160x30px 迷你悬浮条模式
+        const isMiniMode = ref(false);
+        // 物料库分类子 Tab: '全部' | '元件' | '母排' | '柜体' | '辅料'
+        const currentCategoryTab = ref('全部');
+        // 计算器二级子 Tab: 'cabinet' (柜体) | 'copper' (母排) | 'ampacity' (载流量)
+        const currentCalcSubTab = ref('copper');
+
+        // 品牌列表 (由本地 SQLite 数据库动态填充，并备有默认项)
+        const brandList = ref(['国优', '正泰', '施耐德', '德力西', 'ABB', '安科瑞', '中百科', '大连一互']);
+
+        // ------------------ 1. 个人物料库数据模型 ------------------
+        // 过滤条件模型：型号、名称、品牌，无需认证与云端字段
+        const materialFilters = reactive({
+          model: '',
+          name: '',
+          brand: '不限'
+        });
+        const materialTableData = ref([]);
+        const materialTotalCount = ref(0);
+        const selectedMaterialRow = ref(null);
+
+        // ------------------ 2. 柜体计算器模型 (图2工业级标准与持久化单价库) ------------------
+        // 默认板材单价与厚度梯度库兜底 (结构与 quotation_rules.json 完全对齐) --硬编码: 默认单价库--
+        const defaultMaterialPrices = [
+          {
+            materialName: "冷轧板",
+            density: 7.85,
+            thicknessPrices: [
+              { thickness: 1.0, pricePerSqMeter: 45.0 },
+              { thickness: 1.2, pricePerSqMeter: 54.0 },
+              { thickness: 1.5, pricePerSqMeter: 67.5 },
+              { thickness: 2.0, pricePerSqMeter: 90.0 },
+              { thickness: 2.5, pricePerSqMeter: 112.5 },
+              { thickness: 3.0, pricePerSqMeter: 135.0 }
+            ]
+          },
+          {
+            materialName: "不锈钢201",
+            density: 7.93,
+            thicknessPrices: [
+              { thickness: 1.0, pricePerSqMeter: 71.37 },
+              { thickness: 1.2, pricePerSqMeter: 85.6 },
+              { thickness: 1.5, pricePerSqMeter: 107.0 },
+              { thickness: 2.0, pricePerSqMeter: 142.8 },
+              { thickness: 2.5, pricePerSqMeter: 178.5 },
+              { thickness: 3.0, pricePerSqMeter: 214.0 }
+            ]
+          },
+          {
+            materialName: "不锈钢304",
+            density: 7.93,
+            thicknessPrices: [
+              { thickness: 1.0, pricePerSqMeter: 95.0 },
+              { thickness: 1.2, pricePerSqMeter: 114.0 },
+              { thickness: 1.5, pricePerSqMeter: 142.5 },
+              { thickness: 2.0, pricePerSqMeter: 190.0 },
+              { thickness: 2.5, pricePerSqMeter: 237.5 },
+              { thickness: 3.0, pricePerSqMeter: 285.0 }
+            ]
+          },
+          {
+            materialName: "镀锌板",
+            density: 7.85,
+            thicknessPrices: [
+              { thickness: 1.0, pricePerSqMeter: 48.0 },
+              { thickness: 1.2, pricePerSqMeter: 58.0 },
+              { thickness: 1.5, pricePerSqMeter: 72.0 },
+              { thickness: 2.0, pricePerSqMeter: 96.0 },
+              { thickness: 2.5, pricePerSqMeter: 120.0 },
+              { thickness: 3.0, pricePerSqMeter: 144.0 }
+            ]
+          }
+        ];
+
+        // 响应式板材单价库 (优先由后端持久化数据填充)
+        const sheetMaterialList = ref(JSON.parse(JSON.stringify(defaultMaterialPrices)));
+        // 板材单价配置弹窗显隐与当前激活的材质 Tab
+        const materialDrawerVisible = ref(false);
+        const activeMaterialTab = ref('镀锌板');
+
+        // 柜体算料核心模型
+        const cabinetModel = reactive({
+          // 计算模式：按面数展开或按表面积系数
+          calcMode: 'faces',
+          sheetAllowanceCoef: 1.2,
+          // 柜体基础信息与品牌
+          unit: '台',
+          name: '柜体',
+          brand: '国优',
+          // 尺寸与加工预留放量
+          w: 800,
+          wAllowance: 0,
+          h: 2200,
+          hAllowance: 0,
+          d: 400,
+          dAllowance: 0,
+          // 统一材质与板厚设置
+          thicknessUnified: true,
+          unifiedMaterial: '镀锌板',
+          unifiedThickness: 1.5,
+          manualTotalPrice: null
+        });
+
+        // 依据材质与板厚从持久化单价库中查找平米单价 (初始自动匹配填入)
+        const getPricePerSq = (matName, thk) => {
+          const mat = (sheetMaterialList.value || []).find(m => m.materialName === matName);
+          if (!mat || !Array.isArray(mat.thicknessPrices)) return 72.0;
+          const exact = mat.thicknessPrices.find(t => Math.abs(t.thickness - thk) < 0.05);
+          if (exact) return exact.pricePerSqMeter;
+          const sorted = [...mat.thicknessPrices].sort((a, b) => Math.abs(a.thickness - thk) - Math.abs(b.thickness - thk));
+          return sorted.length > 0 ? sorted[0].pricePerSqMeter : 72.0;
+        };
+
+        // 获取指定材质的所有可用厚度选项集合
+        const getThicknessOptionsForMaterial = (matName) => {
+          const mat = (sheetMaterialList.value || []).find(m => m.materialName === matName);
+          return mat && Array.isArray(mat.thicknessPrices) ? mat.thicknessPrices : [];
+        };
+
+        // 当前统一材质的所有可选厚度集合 (用于下拉选项渲染)
+        const currentMaterialThicknesses = computed(() => {
+          return getThicknessOptionsForMaterial(cabinetModel.unifiedMaterial);
+        });
+
+        // 柜体各部位结构展开配置明细 (图2工业规范 5 部位)
+        const cabinetStructures = ref([
+          { partName: "顶板底板", material: "镀锌板", thickness: 1.5, unitPrice: 72.0, formulaCode: "WD", formulaText: "*(W*D)", coef: 2 },
+          { partName: "面门板", material: "镀锌板", thickness: 1.5, unitPrice: 72.0, formulaCode: "HW", formulaText: "*(H*W)", coef: 1 },
+          { partName: "后背板", material: "镀锌板", thickness: 1.5, unitPrice: 72.0, formulaCode: "HW", formulaText: "*(H*W)", coef: 1 },
+          { partName: "左右侧板", material: "镀锌板", thickness: 1.5, unitPrice: 72.0, formulaCode: "HD", formulaText: "*(H*D)", coef: 2 },
+          { partName: "二层安装板", material: "镀锌板", thickness: 1.5, unitPrice: 72.0, formulaCode: "HW", formulaText: "*(H*W)", coef: 0 }
+        ]);
+
+        // 获取指定部位当前的板厚 (供 3D 轴测图顶/前/右标签展示)
+        const getPartThickness = (partName) => {
+          const item = cabinetStructures.value.find(s => s.partName === partName);
+          if (item) return Number(item.thickness).toFixed(1);
+          return cabinetModel.thicknessUnified ? cabinetModel.unifiedThickness.toFixed(1) : "1.5";
+        };
+
+        // 统一厚度开关切换处理
+        const onUnifiedThicknessModeChange = (val) => {
+          if (val) {
+            applyUnifiedSettings();
+          }
+        };
+
+        // 统一设置应用到各行 (带出持久化库基准单价)
+        const applyUnifiedSettings = () => {
+          const p = getPricePerSq(cabinetModel.unifiedMaterial, cabinetModel.unifiedThickness);
+          cabinetStructures.value.forEach(item => {
+            item.material = cabinetModel.unifiedMaterial;
+            item.thickness = cabinetModel.unifiedThickness;
+            item.unitPrice = p;
+          });
+        };
+
+        // 单个结构部件材质修改 (非统一模式)
+        const onStructureItemMaterialChange = (item) => {
+          const thList = getThicknessOptionsForMaterial(item.material);
+          if (thList.length > 0 && !thList.some(t => Math.abs(t.thickness - item.thickness) < 0.05)) {
+            item.thickness = thList[0].thickness;
+          }
+          item.unitPrice = getPricePerSq(item.material, item.thickness);
+        };
+
+        // 单个结构部件板厚修改 (非统一模式)
+        const onStructureItemThicknessChange = (item) => {
+          item.unitPrice = getPricePerSq(item.material, item.thickness);
+        };
+
+        // 计算单面结构的展开面积 (m²)
+        const calcStructureArea = (item) => {
+          const wReal = (Number(cabinetModel.w) || 0) + (Number(cabinetModel.wAllowance) || 0);
+          const hReal = (Number(cabinetModel.h) || 0) + (Number(cabinetModel.hAllowance) || 0);
+          const dReal = (Number(cabinetModel.d) || 0) + (Number(cabinetModel.dAllowance) || 0);
+          const coef = Number(item.coef) || 0;
+          if (coef <= 0) return 0.0;
+
+          let areaMm2 = 0;
+          if (item.formulaCode === "WD") {
+            areaMm2 = wReal * dReal * coef;
+          } else if (item.formulaCode === "HD") {
+            areaMm2 = hReal * dReal * coef;
+          } else {
+            areaMm2 = hReal * wReal * coef;
+          }
+          return areaMm2 / 1000000.0;
+        };
+
+        // 动态计算总展开面积 (m²)
+        const totalCabinetArea = computed(() => {
+          if (cabinetModel.calcMode === "faces") {
+            return cabinetStructures.value.reduce((acc, cur) => acc + calcStructureArea(cur), 0.0);
+          } else {
+            const w = Number(cabinetModel.w) || 0;
+            const h = Number(cabinetModel.h) || 0;
+            const d = Number(cabinetModel.d) || 0;
+            const coef = Number(cabinetModel.sheetAllowanceCoef) || 1.2;
+            return (2 * (w * h + w * d + h * d) / 1000000.0) * coef;
+          }
+        });
+
+        // 公式自动计算出的总价格 (元)
+        const computedFormulaTotalPrice = computed(() => {
+          if (cabinetModel.calcMode === "faces") {
+            const total = cabinetStructures.value.reduce((acc, cur) => {
+              return acc + calcStructureArea(cur) * cur.unitPrice;
+            }, 0.0);
+            return Number(total.toFixed(2));
+          } else {
+            const area = totalCabinetArea.value || 0;
+            const p = getPricePerSq(cabinetModel.unifiedMaterial, cabinetModel.unifiedThickness);
+            return Number((area * p).toFixed(2));
+          }
+        });
+
+        // 最终结算价格 (方案1：优先采用人工微调价格，否则取公式计算值)
+        const finalCabinetPrice = computed(() => {
+          if (cabinetModel.manualTotalPrice !== null && cabinetModel.manualTotalPrice !== undefined && cabinetModel.manualTotalPrice >= 0) {
+            return Number(cabinetModel.manualTotalPrice);
+          }
+          return computedFormulaTotalPrice.value || 0.0;
+        });
+
+        // 综合面积单价 (元/m²)
+        const avgCabinetAreaPrice = computed(() => {
+          const area = totalCabinetArea.value || 0;
+          const price = finalCabinetPrice.value || 0;
+          if (area <= 0) return 72.0;
+          return price / area;
+        });
+
+        // 柜体规格型号计算属性 (标准尺寸宽*高*深)
+        const computedCabinetFullModel = computed(() => {
+          // 直接返回柜体尺寸拼接型号规格
+          return `${cabinetModel.w}*${cabinetModel.h}*${cabinetModel.d}`;
+        });
+
+        // 重置柜体为默认初始值 (标准封闭箱体、取消放量)
+        const resetCabinetDefaults = () => {
+          cabinetModel.calcMode = "faces";
+          cabinetModel.w = 800;
+          cabinetModel.h = 2200;
+          cabinetModel.d = 400;
+          cabinetModel.wAllowance = 0;
+          cabinetModel.hAllowance = 0;
+          cabinetModel.dAllowance = 0;
+          cabinetModel.thicknessUnified = true;
+          cabinetModel.unifiedMaterial = "镀锌板";
+          cabinetModel.unifiedThickness = 1.5;
+          cabinetModel.manualTotalPrice = null;
+          cabinetStructures.value.forEach(s => {
+            if (s.partName === "顶板底板") s.coef = 2;
+            else if (s.partName === "面门板") s.coef = 1;
+            else if (s.partName === "后背板") s.coef = 1;
+            else if (s.partName === "左右侧板") s.coef = 2;
+            else if (s.partName === "二层安装板") s.coef = 0;
+          });
+          applyUnifiedSettings();
+          ElementPlus.ElMessage.info("已重置钣金算料参数为默认状态 (封闭箱体标准，已取消放量)");
+        };
+
+        // 打开板材单价设置弹窗
+        const openMaterialDrawer = () => {
+          activeMaterialTab.value = cabinetModel.unifiedMaterial || "镀锌板";
+          materialDrawerVisible.value = true;
+        };
+
+        // 为指定材质新增一种厚度规格单价
+        const addMaterialThickness = (matName) => {
+          const mat = sheetMaterialList.value.find(m => m.materialName === matName);
+          if (!mat) return;
+          if (!Array.isArray(mat.thicknessPrices)) mat.thicknessPrices = [];
+          const maxTh = mat.thicknessPrices.reduce((max, cur) => Math.max(max, cur.thickness || 0), 0);
+          const nextTh = Number((maxTh + 0.5).toFixed(1));
+          mat.thicknessPrices.push({
+            thickness: nextTh,
+            pricePerSqMeter: 100.0
+          });
+        };
+
+        // 删除指定厚度规格
+        const removeMaterialThickness = (mat, idx) => {
+          if (mat.thicknessPrices && mat.thicknessPrices.length > 1) {
+            mat.thicknessPrices.splice(idx, 1);
+          } else {
+            ElementPlus.ElMessage.warning("至少保留一种厚度规格！");
+          }
+        };
+
+        // 恢复默认单价库
+        const restoreDefaultMaterialPrices = () => {
+          sheetMaterialList.value = JSON.parse(JSON.stringify(defaultMaterialPrices));
+          applyUnifiedSettings();
+          ElementPlus.ElMessage.info("已恢复为系统默认板材单价库");
+        };
+
+        // 保存板材单价设置到 C# 并持久化保存到磁盘
+        const saveMaterialSettingsToCSharp = () => {
+          sendAction('saveShellPriceRules', {
+            materialPrices: sheetMaterialList.value
+          });
+        };
+
+        // ------------------ 3. 母排计算器模型 ------------------
+        const copperModel = reactive({
+          materialType: 'copper', // 'copper' | 'aluminum'
+          // 基准大盘 1#电解铜现货价 (元/吨) --硬编码: 默认备选基准 110625--
+          marketPrice: 110625,
+          processingFee: 0,
+          name: '铜排',
+          specPrefix: 'TMY',
+          brand: '国优',
+          combos: [
+            { length: 1.0, width: 100, thickness: 10 }
+          ]
+        });
+
+        // 增加拼排组合行 (默认 1 米，排宽 80，排厚 8)
+        const addCopperCombo = () => {
+          copperModel.combos.push({ length: 1.0, width: 80, thickness: 8 });
+        };
+        // 删除拼排组合行 (至少保留 1 行)
+        const removeCopperCombo = (idx) => {
+          if (copperModel.combos.length > 1) {
+            copperModel.combos.splice(idx, 1);
+          }
+        };
+
+        // 每公斤材料基价 (元/kg): (铜/铝大盘基价 + 加工费) / 1000
+        const computedPricePerKg = computed(() => {
+          return (copperModel.marketPrice + copperModel.processingFee) / 1000.0;
+        });
+
+        // 计算每个规格组合的详细参数 (重量、每米价格、分项小计等)
+        const computedComboDetails = computed(() => {
+          // 铜密度 0.0089，铝密度 0.0027 (kg/(mm*mm*m))
+          const density = copperModel.materialType === 'copper' ? 0.0089 : 0.0027;
+          const pricePerKg = computedPricePerKg.value;
+
+          return copperModel.combos.map((c, idx) => {
+            const length = Number(c.length) || 0;
+            const width = Number(c.width) || 0;
+            const thickness = Number(c.thickness) || 0;
+            // 单米理论重量 (kg/m) = 宽 * 厚 * 密度
+            const unitWeight = width * thickness * density;
+            // 每米单价 (元/米) = 单米理论重量 * 每公斤基价
+            const unitPrice = unitWeight * pricePerKg;
+            // 该项总重量 (kg) = 长度(米) * 单米重量
+            const subtotalWeight = length * unitWeight;
+            // 该项分项金额 (元) = 长度(米) * 每米单价
+            const subtotalPrice = length * unitPrice;
+            // 规格名称
+            const specName = `${copperModel.specPrefix}-${width}x${thickness}`;
+
+            return {
+              index: idx + 1,
+              specName,
+              width,
+              thickness,
+              length,
+              unitWeight,
+              unitPrice,
+              subtotalWeight,
+              subtotalPrice
+            };
+          });
+        });
+
+        // 母排总长度 (米)
+        const totalBusbarLength = computed(() => {
+          return computedComboDetails.value.reduce((acc, d) => acc + d.length, 0);
+        });
+
+        // 母排总理论重量 (kg)
+        const totalBusbarWeight = computed(() => {
+          return computedComboDetails.value.reduce((acc, d) => acc + d.subtotalWeight, 0);
+        });
+
+        // 母排总金额 (元)
+        const totalBusbarAmount = computed(() => {
+          return computedComboDetails.value.reduce((acc, d) => acc + d.subtotalPrice, 0);
+        });
+
+        // ------------------ 3.1 大盘金属实时行情状态 ------------------
+        // 行情加载状态标记
+        const isMarketPriceLoading = ref(false);
+        // 大盘行情元数据对象 (数据源、更新时间与价格缓存)
+        const marketPriceInfo = reactive({
+          // 数据源名称
+          source: '1#电解铜现货',
+          // 更新时间戳
+          updateTime: '',
+          // 1#电解铜现货基准价 (元/吨) --硬编码: 离线备用基准 110625--
+          copperPrice: 110625,
+          // 铝排基准价 (元/吨) --硬编码: 离线备用基准 23075--
+          aluminumPrice: 23075
+        });
+
+        // 切换母排材质 (铜排 TMY ↔ 铝排 LMY) 自动同步最新大盘行情与规格型号
+        const onBusbarMaterialChange = (val) => {
+          if (val === 'copper') {
+            copperModel.name = '铜排';
+            copperModel.specPrefix = 'TMY';
+            // 自动填入当前 1#电解铜现货价
+            copperModel.marketPrice = marketPriceInfo.copperPrice || 110625;
+          } else {
+            copperModel.name = '铝排';
+            copperModel.specPrefix = 'LMY';
+            // 自动填入当前大盘铝价
+            copperModel.marketPrice = marketPriceInfo.aluminumPrice || 23075;
+          }
+          loadAmpacityTable();
+        };
+
+        // 行情刷新超时计时器句柄
+        let marketPriceTimeoutTimer = null;
+
+        // 点击右上角刷新按钮拉取当日大盘最新真实行情
+        const fetchTodayMarketPrice = () => {
+          // 激活按钮 Loading 动效
+          isMarketPriceLoading.value = true;
+          // 若存在旧的超时监控则及时清理
+          if (marketPriceTimeoutTimer) clearTimeout(marketPriceTimeoutTimer);
+          // 6 秒看门狗超时防卡死保护：杜绝任何未决状态导致“一直转圈”
+          marketPriceTimeoutTimer = setTimeout(() => {
+            if (isMarketPriceLoading.value) {
+              isMarketPriceLoading.value = false;
+              ElementPlus.ElMessage.warning('拉取最新大盘行情超时，已保持当前基准价格');
+            }
+          }, 6000);
+          // 检查是否处于真实 C# WebView2 宿主环境
+          if (window.chrome && window.chrome.webview) {
+            // 向 C# 后端发送行情请求
+            sendAction('getMarketPrice', {
+              materialType: copperModel.materialType
+            });
+          } else {
+            // 纯浏览器离线调试模拟通道 (500ms 模拟网络回包)
+            setTimeout(() => {
+              if (marketPriceTimeoutTimer) clearTimeout(marketPriceTimeoutTimer);
+              isMarketPriceLoading.value = false;
+              copperModel.marketPrice = copperModel.materialType === 'copper' ? 110625 : 23075;
+              ElementPlus.ElMessage.success(`[本地调试] 已同步最新${copperModel.materialType === 'copper' ? '1#电解铜' : '铝'}价: ${copperModel.marketPrice} 元/吨`);
+            }, 500);
+          }
+        };
+
+        // ------------------ 4. 载流量速查模型 ------------------
+        const ampacityFilter = reactive({
+          materialType: 'copper',
+          maxCurrent: 630,
+          busbarRole: '水平排',
+          isVerticalSameAsHorizontal: false
+        });
+        const ampacityTableData = ref([]);
+
+        // 载流量智能高亮判定
+        const isTargetAmpacityRow = (row) => {
+          if (!ampacityFilter.maxCurrent || ampacityFilter.maxCurrent <= 0) return false;
+          return row.amp35Vertical >= ampacityFilter.maxCurrent;
+        };
+
+        // ------------------ 5. WebMessage 交互通信 ------------------
+        const sendAction = (action, payload = {}) => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({ action, ...payload }));
+          }
+        };
+
+        // 加载个人物料库数据 (支持按分类、型号、名称、品牌多维组合查询)
+        const loadMaterials = () => {
+          sendAction('queryMaterials', {
+            category: currentCategoryTab.value,
+            modelKeyword: materialFilters.model,
+            nameKeyword: materialFilters.name,
+            brand: materialFilters.brand,
+            pageIndex: 1,
+            pageSize: 50
+          });
+        };
+
+        const switchCategory = (cat) => {
+          currentCategoryTab.value = cat;
+          loadMaterials();
+        };
+
+        // 清空筛选条件并重新加载
+        const clearMaterialFilters = () => {
+          materialFilters.model = '';
+          materialFilters.name = '';
+          materialFilters.brand = '不限';
+          loadMaterials();
+        };
+
+        const onMaterialRowSelect = (row) => {
+          selectedMaterialRow.value = row;
+        };
+
+        // 加载载流量速查表
+        const loadAmpacityTable = () => {
+          sendAction('getAmpacityTable', {
+            copperPrice: copperModel.marketPrice,
+            materialType: ampacityFilter.materialType
+          });
+        };
+
+        const searchAmpacityTarget = () => {
+          loadAmpacityTable();
+        };
+
+        // 双击或点击带入规格到母排计算器
+        const applySpecToCopperCalc = (row) => {
+          copperModel.materialType = ampacityFilter.materialType;
+          copperModel.combos = [{ length: 1.0, width: row.width, thickness: row.thickness }];
+          currentCalcSubTab.value = 'copper';
+          ElementPlus.ElMessage.success(`已将规格 ${row.spec} 带入母排计算器！`);
+        };
+
+        const onAmpacityRowDblClick = (row) => {
+          applySpecToCopperCalc(row);
+        };
+
+        // 插入物料库选中项到 Excel
+        const insertSelectedMaterial = () => {
+          if (!selectedMaterialRow.value) return;
+          sendAction('insertToExcel', { item: selectedMaterialRow.value });
+        };
+
+        // 替换 Excel 当前行为物料库选中项
+        const replaceSelectedMaterial = () => {
+          if (!selectedMaterialRow.value) return;
+          sendAction('replaceInExcel', { item: selectedMaterialRow.value, updateQuantity: false });
+        };
+
+        // 柜体计算器操作 (图2工业规范回写与持久化入库)
+        const insertCabinetToExcel = () => {
+          const item = {
+            name: cabinetModel.name,
+            model: computedCabinetFullModel.value,
+            brand: cabinetModel.brand,
+            unit: cabinetModel.unit,
+            quantity: 1.0,
+            price: Number(finalCabinetPrice.value.toFixed(2)),
+            category: '柜体',
+            remark: `展开面积:${totalCabinetArea.value.toFixed(2)}㎡ 单价:${avgCabinetAreaPrice.value.toFixed(2)}元/㎡`
+          };
+          sendAction('insertToExcel', { item });
+        };
+
+        const replaceCabinetInExcel = () => {
+          const item = {
+            name: cabinetModel.name,
+            model: computedCabinetFullModel.value,
+            brand: cabinetModel.brand,
+            unit: cabinetModel.unit,
+            quantity: 1.0,
+            price: Number(finalCabinetPrice.value.toFixed(2)),
+            category: '柜体',
+            remark: `展开面积:${totalCabinetArea.value.toFixed(2)}㎡ 单价:${avgCabinetAreaPrice.value.toFixed(2)}元/㎡`
+          };
+          sendAction('replaceInExcel', { item, updateQuantity: false });
+        };
+
+        const saveCabinetToDb = () => {
+          const item = {
+            name: cabinetModel.name,
+            model: computedCabinetFullModel.value,
+            brand: cabinetModel.brand,
+            unit: cabinetModel.unit,
+            price: Number(finalCabinetPrice.value.toFixed(2)),
+            category: '柜体',
+            remark: `展开面积:${totalCabinetArea.value.toFixed(2)}㎡ 单价:${avgCabinetAreaPrice.value.toFixed(2)}元/㎡`
+          };
+          sendAction('saveToDb', { item });
+        };
+
+        // 母排计算器操作 1: 多行明细插入 (每个规格作为独立一行插入到 Excel)
+        const insertCopperDetailRowsToExcel = () => {
+          const validRows = computedComboDetails.value.filter(d => d.length > 0 && d.width > 0 && d.thickness > 0);
+          if (validRows.length === 0) {
+            ElementPlus.ElMessage.warning('请至少配置一行有效的母排规格与长度(米)！');
+            return;
+          }
+          const items = validRows.map(d => ({
+            name: copperModel.name,
+            model: d.specName,
+            brand: copperModel.brand,
+            unit: '米',
+            quantity: Number(d.length.toFixed(2)),
+            price: Number(d.unitPrice.toFixed(2)),
+            category: '母排',
+            remark: `米重:${d.unitWeight.toFixed(4)}kg/m, 重:${d.subtotalWeight.toFixed(2)}kg`
+          }));
+          sendAction('insertToExcel', { items });
+        };
+
+        // 母排计算器操作 2: 单行 (kg) 插入 (按总重量汇总为一行插入到 Excel)
+        const insertCopperSingleKgToExcel = () => {
+          const validRows = computedComboDetails.value.filter(d => d.length > 0 && d.width > 0 && d.thickness > 0);
+          if (validRows.length === 0) {
+            ElementPlus.ElMessage.warning('请至少配置一行有效的母排规格与长度(米)！');
+            return;
+          }
+          const modelParts = validRows.map(d => `${d.width}x${d.thickness}(${d.length}m)`).join('+');
+          const fullModel = `${copperModel.specPrefix}-${modelParts}`;
+          const item = {
+            name: copperModel.name,
+            model: fullModel,
+            brand: copperModel.brand,
+            unit: 'kg',
+            quantity: Number(totalBusbarWeight.value.toFixed(2)),
+            price: Number(computedPricePerKg.value.toFixed(2)),
+            category: '母排',
+            remark: `总长:${totalBusbarLength.value.toFixed(2)}米, 合计:${totalBusbarAmount.value.toFixed(2)}元`
+          };
+          sendAction('insertToExcel', { items: [item] });
+        };
+
+        // 母排计算器操作 3: 替换 Excel 当前选中行 (以单行 kg 汇总物料格式替换)
+        const replaceCopperInExcel = () => {
+          const validRows = computedComboDetails.value.filter(d => d.length > 0 && d.width > 0 && d.thickness > 0);
+          if (validRows.length === 0) {
+            ElementPlus.ElMessage.warning('请至少配置一行有效的母排规格与长度(米)！');
+            return;
+          }
+          const modelParts = validRows.map(d => `${d.width}x${d.thickness}(${d.length}m)`).join('+');
+          const fullModel = `${copperModel.specPrefix}-${modelParts}`;
+          const item = {
+            name: copperModel.name,
+            model: fullModel,
+            brand: copperModel.brand,
+            unit: 'kg',
+            quantity: Number(totalBusbarWeight.value.toFixed(2)),
+            price: Number(computedPricePerKg.value.toFixed(2)),
+            category: '母排',
+            remark: `总长:${totalBusbarLength.value.toFixed(2)}米, 合计:${totalBusbarAmount.value.toFixed(2)}元`
+          };
+          sendAction('replaceInExcel', { item, updateQuantity: true });
+        };
+
+        // 标题栏拖拽与窗体控制
+        const onHeaderMouseDown = (e) => {
+          if (e.target.closest('.window-tools')) return;
+          sendAction('dragWindow');
+        };
+
+        // 最小化为左下角 160x30px 迷你悬浮条
+        const minimizeWindow = () => {
+          isMiniMode.value = true;
+          sendAction('minimizeWindow');
+        };
+        // 从迷你悬浮条还原为正常窗口
+        const restoreWindow = () => {
+          isMiniMode.value = false;
+          sendAction('restoreWindow');
+        };
+        // 关闭窗口
+        const closeWindow = () => sendAction('closeWindow');
+
+        // 挂载消息监听
+        onMounted(() => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.addEventListener('message', (event) => {
+              const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+              if (!data || !data.action) return;
+
+              switch (data.action) {
+                case 'initHubResponse':
+                  if (data.initialTab === 'cabinet') {
+                    currentPrimaryTab.value = 'calculator';
+                    currentCalcSubTab.value = 'cabinet';
+                  } else if (data.initialTab === 'copper') {
+                    currentPrimaryTab.value = 'calculator';
+                    currentCalcSubTab.value = 'copper';
+                  } else if (data.initialTab === 'ampacity') {
+                    currentPrimaryTab.value = 'calculator';
+                    currentCalcSubTab.value = 'ampacity';
+                  } else {
+                    currentPrimaryTab.value = 'material';
+                  }
+                  // 动态填充本地数据库中实际存在的品牌清单
+                  if (data.brands && Array.isArray(data.brands) && data.brands.length > 0) {
+                    brandList.value = data.brands;
+                  }
+                  // 读取后端持久化保存的板材单价库
+                  if (data.shellPriceRules && Array.isArray(data.shellPriceRules.materialPrices) && data.shellPriceRules.materialPrices.length > 0) {
+                    sheetMaterialList.value = JSON.parse(JSON.stringify(data.shellPriceRules.materialPrices));
+                  }
+                  // 读取持久化默认基准材质
+                  if (data.shellPriceRules && data.shellPriceRules.defaultMaterial) {
+                    cabinetModel.unifiedMaterial = data.shellPriceRules.defaultMaterial;
+                  }
+                  // 刷新应用单价设置到各结构面 (初始按持久化数据填写)
+                  applyUnifiedSettings();
+                  // 读取后端回传的实时大盘行情
+                  if (data.copperPrice) marketPriceInfo.copperPrice = data.copperPrice;
+                  if (data.aluminumPrice) marketPriceInfo.aluminumPrice = data.aluminumPrice;
+                  if (data.marketPriceSource) marketPriceInfo.source = data.marketPriceSource;
+                  if (data.marketPriceUpdateTime) marketPriceInfo.updateTime = data.marketPriceUpdateTime;
+                  // 根据初始材质设置当前输入框数值
+                  copperModel.marketPrice = copperModel.materialType === 'copper'
+                    ? (marketPriceInfo.copperPrice || 110625)
+                    : (marketPriceInfo.aluminumPrice || 23075);
+                  loadMaterials();
+                  loadAmpacityTable();
+                  break;
+
+                case 'windowModeChanged':
+                  // 同步后端切换的迷你/正常窗口状态
+                  isMiniMode.value = !!data.isMinimized;
+                  break;
+
+                case 'marketPriceResponse':
+                  // 清除未触发的看门狗超时定时器
+                  if (marketPriceTimeoutTimer) {
+                    clearTimeout(marketPriceTimeoutTimer);
+                    marketPriceTimeoutTimer = null;
+                  }
+                  // 结束按钮 Loading 动效
+                  isMarketPriceLoading.value = false;
+                  if (data.success) {
+                    // 同步大盘行情元数据
+                    if (data.copperPrice) marketPriceInfo.copperPrice = data.copperPrice;
+                    if (data.aluminumPrice) marketPriceInfo.aluminumPrice = data.aluminumPrice;
+                    if (data.source) marketPriceInfo.source = data.source;
+                    if (data.updateTime) marketPriceInfo.updateTime = data.updateTime;
+                    // 同步到当前界面输入框
+                    copperModel.marketPrice = copperModel.materialType === 'copper'
+                      ? marketPriceInfo.copperPrice
+                      : marketPriceInfo.aluminumPrice;
+                    // 弹出成功轻提示
+                    ElementPlus.ElMessage.success({
+                      message: data.message || `已同步当日大盘最新${copperModel.materialType === 'copper' ? '铜' : '铝'}价: ${copperModel.marketPrice} 元/吨`,
+                      duration: 3000
+                    });
+                  } else {
+                    // 异常提示
+                    ElementPlus.ElMessage.warning(data.message || '获取大盘行情失败，已保持当前价格');
+                  }
+                  break;
+
+                case 'queryMaterialsResponse':
+                  materialTableData.value = data.items || [];
+                  materialTotalCount.value = data.totalCount || 0;
+                  break;
+
+                case 'getAmpacityTableResponse':
+                  ampacityTableData.value = data.items || [];
+                  break;
+
+                case 'saveShellPriceRulesResponse':
+                  // 保存板材单价库配置反馈
+                  if (data.success) {
+                    ElementPlus.ElMessage.success(data.message || '板材单价库已成功保存！');
+                    materialDrawerVisible.value = false;
+                    applyUnifiedSettings();
+                  } else {
+                    ElementPlus.ElMessage.error(data.message || '保存单价库失败');
+                  }
+                  break;
+
+                case 'insertToExcelResponse':
+                  if (data.success) {
+                    ElementPlus.ElMessage.success(data.message);
+                  } else {
+                    ElementPlus.ElMessage.error(data.message);
+                  }
+                  break;
+
+                case 'replaceInExcelResponse':
+                  if (data.success) {
+                    ElementPlus.ElMessage.success(data.message);
+                  } else {
+                    ElementPlus.ElMessage.error(data.message);
+                  }
+                  break;
+
+                case 'saveToDbResponse':
+                  if (data.success) {
+                    ElementPlus.ElMessage.success(data.message);
+                    loadMaterials();
+                  } else {
+                    ElementPlus.ElMessage.error(data.message);
+                  }
+                  break;
+              }
+            });
+
+            // 通知后端已完成挂载，请求初始化参数
+            sendAction('initHub');
+          } else {
+            // 浏览器本地调试测试数据
+            materialTableData.value = [
+              { id: 1, name: '微型断路器', model: 'C65N-3P-C20A', brand: '施耐德', price: 45.5, unit: '个' },
+              { id: 2, name: '矩形铜母线', model: 'TMY-3*(100x5)', brand: '国优', price: 1488.06, unit: '米' },
+              { id: 3, name: 'XM配电箱壳体', model: 'XM-800*2200*1000', brand: '国优', price: 398.35, unit: '台' }
+            ];
+            materialTotalCount.value = 3;
+          }
+        });
+
+        return {
+          currentPrimaryTab,
+          currentCategoryTab,
+          currentCalcSubTab,
+          brandList,
+          materialFilters,
+          materialTableData,
+          materialTotalCount,
+          selectedMaterialRow,
+          cabinetModel,
+          cabinetStructures,
+          calcStructureArea,
+          totalCabinetArea,
+          computedFormulaTotalPrice,
+          finalCabinetPrice,
+          totalCabinetPrice: finalCabinetPrice,
+          avgCabinetAreaPrice,
+          computedCabinetFullModel,
+          computedCabinetModel: computedCabinetFullModel,
+          sheetMaterialList,
+          materialDrawerVisible,
+          activeMaterialTab,
+          getPricePerSq,
+          getThicknessOptionsForMaterial,
+          currentMaterialThicknesses,
+          getPartThickness,
+          onUnifiedThicknessModeChange,
+          applyUnifiedSettings,
+          onStructureItemMaterialChange,
+          onStructureItemThicknessChange,
+          resetCabinetDefaults,
+          openMaterialDrawer,
+          addMaterialThickness,
+          removeMaterialThickness,
+          restoreDefaultMaterialPrices,
+          saveMaterialSettingsToCSharp,
+          copperModel,
+          addCopperCombo,
+          removeCopperCombo,
+          computedPricePerKg,
+          computedComboDetails,
+          totalBusbarLength,
+          totalBusbarWeight,
+          totalBusbarAmount,
+          onBusbarMaterialChange,
+          isMarketPriceLoading,
+          marketPriceInfo,
+          fetchTodayMarketPrice,
+          ampacityFilter,
+          ampacityTableData,
+          isTargetAmpacityRow,
+          loadMaterials,
+          switchCategory,
+          clearMaterialFilters,
+          onMaterialRowSelect,
+          loadAmpacityTable,
+          searchAmpacityTarget,
+          applySpecToCopperCalc,
+          onAmpacityRowDblClick,
+          insertSelectedMaterial,
+          replaceSelectedMaterial,
+          insertCabinetToExcel,
+          replaceCabinetInExcel,
+          saveCabinetToDb,
+          insertCopperDetailRowsToExcel,
+          insertCopperSingleKgToExcel,
+          replaceCopperInExcel,
+          onHeaderMouseDown,
+          isMiniMode,
+          minimizeWindow,
+          restoreWindow,
+          closeWindow
+        };
+      }
+    }).use(ElementPlus).mount('#app');
+  </script>
+</body>
+</html>

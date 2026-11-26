@@ -109,7 +109,7 @@ namespace ExcelAddInDemo.Forms
             try
             {
                 // 创建专用用户数据目录，避免进程冲突
-                string userDataFolder = Path.Combine(Path.GetTempPath(), "ExcelAddInDemo_WebView2_TotalPriceAdjust");
+                string userDataFolder = Path.Combine(Path.GetTempPath(), "XingRenQuote_WebView2_TotalPriceAdjust");
                 var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
 
                 // 初始化 CoreWebView2 核心实例

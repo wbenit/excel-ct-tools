@@ -57,7 +57,7 @@ namespace ExcelAddInDemo
             };
 
             // 设置通用的标准浏览器 User-Agent 请求头，防止被网关防火墙拦截
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "ExcelAddInDemo/1.0 (Windows NT 10.0; Win64; x64)");
+            _httpClient.DefaultRequestHeaders.Add("User-Agent", "XingRenQuote/1.0 (Windows NT 10.0; Win64; x64)");
             // 设置接受的标准响应内容类型为 JSON
             _httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
         }

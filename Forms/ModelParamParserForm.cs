@@ -122,7 +122,7 @@ namespace ExcelAddInDemo
                 // 设置 WebView2 缓存路径
                 string userDataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ExcelAddInDemo",
+                    "XingRen", "XingRenQuote",
                     "WebView2Data"
                 );
                 Directory.CreateDirectory(userDataFolder);

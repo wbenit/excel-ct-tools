@@ -119,7 +119,7 @@ namespace ExcelAddInDemo.Forms
                 if (this.IsDisposed || this.Disposing) return;
 
                 // 计算本地缓存数据存储目录
-                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExcelAddInDemo", "WebView2Data");
+                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
 
                 // 确保缓存目录存在
                 Directory.CreateDirectory(userDataFolder);

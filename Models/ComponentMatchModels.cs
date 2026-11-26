@@ -49,6 +49,10 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("selectedBrands")]
         public List<string> SelectedBrands { get; set; } = new List<string>();
 
+        // 多选名称约束列表 (为空表示不限名称)
+        [JsonPropertyName("selectedNames")]
+        public List<string> SelectedNames { get; set; } = new List<string>();
+
         // 动态必含字段约束规则集合 (多条规则间为 OR 或关系)
         public List<MustContainRule> MustContainRules { get; set; } = new List<MustContainRule>();
 
@@ -74,6 +78,24 @@ namespace ExcelAddInDemo.Models
                                              !string.Equals(b, "All", StringComparison.OrdinalIgnoreCase))
                                  .Distinct(StringComparer.OrdinalIgnoreCase)
                                  .ToList();
+        }
+
+        /// <summary>
+        /// 提取规范化后的有效名称约束列表 (自动剔除“全部”、“全部名称”等无约束项)
+        /// </summary>
+        public List<string> GetEffectiveNames()
+        {
+            // 校验名称约束列表是否为空
+            if (SelectedNames == null || SelectedNames.Count == 0) return new List<string>();
+
+            // 清洗空格、去除重复项并剔除通配占位项
+            return SelectedNames.Where(n => !string.IsNullOrWhiteSpace(n))
+                                .Select(n => n.Trim())
+                                .Where(n => !string.Equals(n, "全部", StringComparison.OrdinalIgnoreCase) &&
+                                            !string.Equals(n, "全部名称", StringComparison.OrdinalIgnoreCase) &&
+                                            !string.Equals(n, "All", StringComparison.OrdinalIgnoreCase))
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToList();
         }
 
         /// <summary>

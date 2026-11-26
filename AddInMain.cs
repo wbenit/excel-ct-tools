@@ -24,6 +24,12 @@ namespace ExcelAddInDemo
                 // 统一注册 Excel 全局事件与右键菜单
                 ExcelEventManager.RegisterEvents();
 
+                // 初始化共享默认目录与模板首装播种（不覆盖用户已有文件）
+                Tool.EnsureSharedDefaultsSeeded();
+
+                // 静默恢复本地 DPAPI 加密授权租约并开启后台心跳（启动期不弹窗）
+                Auth.PluginAuthService.Instance.InitializeSilent();
+
                 // 从本地安全加密凭据中静默恢复登录会话及工作组 (DPAPI)
                 ExcelServices.RestoreUserSession();
 
@@ -43,6 +49,9 @@ namespace ExcelAddInDemo
         {
             // 注销全局程序集动态解析句柄
             AppDomain.CurrentDomain.AssemblyResolve -= OnAssemblyResolve;
+
+            // 释放统一授权心跳定时器资源
+            Auth.PluginAuthService.Instance.Dispose();
 
             // 统一注销 Excel 全局事件并清理注册的右键菜单控件，保障环境整洁
             ExcelEventManager.UnregisterEvents();

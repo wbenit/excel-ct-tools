@@ -102,7 +102,7 @@ namespace ExcelAddInDemo
                 if (this.IsDisposed || this.Disposing) return;
 
                 // 计算 AppData 本地缓存运行目录
-                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExcelAddInDemo", "WebView2Data");
+                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
 
                 // 自动创建缓存文件夹
                 Directory.CreateDirectory(userDataFolder);

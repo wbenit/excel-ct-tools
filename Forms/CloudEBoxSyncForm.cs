@@ -66,7 +66,7 @@ namespace ExcelAddInDemo.Forms
         {
             try
             {
-                string dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExcelAddInDemo", "WebView2Data");
+                string dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
                 Directory.CreateDirectory(dataFolder);
 
                 var env = await CoreWebView2Environment.CreateAsync(null, dataFolder);

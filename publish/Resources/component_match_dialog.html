@@ -7,9 +7,9 @@
   <title>元器件物料匹配与品牌规则设置</title>
 
   <!-- 引入 Element-Plus 现代样式表 -->
-  <link rel="stylesheet" href="https://unpkg.com/element-plus@2.4.4/dist/index.css">
+  <link rel="stylesheet" href="./lib/index.css" />
   <!-- 引入 FontAwesome 6 矢量图标库 -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <link rel="stylesheet" href="./lib/fontawesome/css/all.min.css" />
 
   <style>
     /* ==========================================================================
@@ -194,6 +194,63 @@
       color: #e0f2f1;
     }
 
+    /* 名称约束多选网格容器 (限高垂直滚动，严禁水平滚动条) */
+    .name-scroll-box {
+      max-height: 150px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 2px;
+    }
+
+    /* 名称多选标签网格 */
+    .name-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    /* 单个名称选项卡片 */
+    .name-pill {
+      position: relative;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 6px 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: #ffffff;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .name-pill:hover {
+      border-color: var(--primary-color);
+      background-color: var(--primary-light);
+    }
+
+    /* 名称选中激活态 */
+    .name-pill.active {
+      border-color: var(--primary-color);
+      background-color: #009688;
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 150, 136, 0.3);
+    }
+
+    /* 多选名称右上角白色对勾 */
+    .name-pill.active::after {
+      content: "✓";
+      position: absolute;
+      top: 1px;
+      right: 4px;
+      font-size: 9px;
+      line-height: 1;
+      color: rgba(255, 255, 255, 0.95);
+      font-weight: bold;
+    }
+
     /* 动态必含约束规则行 */
     .rule-item-row {
       display: flex;
@@ -351,12 +408,66 @@
         </div>
       </div>
 
-      <!-- 2. 动态必含字段约束模块 -->
+      <!-- 2. 物料名称约束设置模块 (根据选中品牌自动联动名称列表，支持多选) -->
+      <div class="section-card">
+        <div class="section-header">
+          <div class="section-title">
+            <i class="fa-solid fa-list-check"></i>
+            <span>2. 物料名称约束设置 (Name Rules)</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <!-- 已选名称计数标签 -->
+            <el-tag v-if="filterConfig.selectedNames.length > 0" size="small" type="success" effect="plain" style="font-weight: 500;">
+              已选 {{ filterConfig.selectedNames.length }} 项
+            </el-tag>
+            <el-tag size="small" type="info" effect="plain">{{ namesList.length }} 个名称可选</el-tag>
+            <!-- 一键清空已选名称按钮 -->
+            <el-button v-if="filterConfig.selectedNames.length > 0" type="primary" link size="small" @click="clearSelectedNames" style="font-size: 11px; padding: 0 4px; color: #009688;">
+              清空
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 名称关键字快速筛选框 -->
+        <div style="margin-bottom: 8px;">
+          <el-input v-model="nameSearchKeyword" size="small" placeholder="输入关键字快速筛选名称(如: 断路器、接触器)" clearable>
+            <template #prefix>
+              <i class="fa-solid fa-magnifying-glass" style="color: #94a3b8;"></i>
+            </template>
+          </el-input>
+        </div>
+
+        <!-- 名称多选列表容器 -->
+        <div v-if="isLoadingNames" style="text-align: center; color: #94a3b8; padding: 12px 0; font-size: 12px;">
+          <i class="fa-solid fa-spinner fa-spin" style="margin-right: 4px; color: #009688;"></i>正在加载对应品牌的名称列表...
+        </div>
+        <div v-else class="name-scroll-box">
+          <div class="name-grid">
+            <!-- 全部名称选项 (未选中任何具体名称时激活) -->
+            <div class="name-pill" :class="{ active: filterConfig.selectedNames.length === 0 }"
+              @click="selectAllNames" title="全部名称 (不限)">
+              全部名称 (不限)
+            </div>
+            <!-- 过滤后的名称多选按钮 -->
+            <div v-for="n in filteredNamesList" :key="n" class="name-pill"
+              :class="{ active: isNameSelected(n) }" @click="toggleName(n)" :title="n">
+              {{ n }}
+            </div>
+          </div>
+        </div>
+
+        <!-- 名称约束规则说明 (方式 C + OR 关系) -->
+        <div style="font-size: 11px; color: #64748b; margin-top: 6px;">
+          💡 提示：多选名称为 <strong>OR（或）</strong> 关系；表格 B 列有名称时按该名称过滤，B 列为空时按所选名称逐一匹配。
+        </div>
+      </div>
+
+      <!-- 3. 动态必含字段约束模块 -->
       <div class="section-card">
         <div class="section-header">
           <div class="section-title">
             <i class="fa-solid fa-filter-circle-dollar"></i>
-            <span>2. 型号必含字段约束 (Must-Contain Rules)</span>
+            <span>3. 型号必含字段约束 (Must-Contain Rules)</span>
           </div>
           <el-button type="primary" size="small" plain @click="addRule">
             <i class="fa-solid fa-plus" style="margin-right: 4px;"></i>添加必含约束
@@ -388,12 +499,12 @@
         </div>
       </div>
 
-      <!-- 3. 实时匹配预览与单条测试模块 -->
+      <!-- 4. 实时匹配预览与单条测试模块 -->
       <div class="section-card">
         <div class="section-header">
           <div class="section-title">
             <i class="fa-solid fa-flask"></i>
-            <span>3. 实时匹配验证与测试</span>
+            <span>4. 实时匹配验证与测试</span>
           </div>
           <span style="font-size: 11px; color: #64748b;">即时验证当前规则过滤效果</span>
         </div>
@@ -476,30 +587,81 @@
   </div>
 
   <!-- 引入 Vue 3 与 Element-Plus 脚本 -->
-  <script src="https://unpkg.com/vue@3.3.4/dist/vue.global.prod.js"></script>
-  <script src="https://unpkg.com/element-plus@2.4.4/dist/index.full.min.js"></script>
+  <script src="./lib/vue.global.prod.js"></script>
+  <script src="./lib/index.full.min.js"></script>
 
   <script>
-    const { createApp, ref, reactive, onMounted } = Vue;
+    const { createApp, ref, reactive, computed, onMounted } = Vue;
 
     createApp({
       setup() {
         // 品牌列表
         const brands = ref([]);
-        // 过滤配置对象 (包含数据源、多选品牌、必含规则及搜索弹起开关)
+        // 名称约束可选列表 (随数据源和选中品牌自动联动刷新)
+        const namesList = ref([]);
+        // 名称关键字搜索过滤文本
+        const nameSearchKeyword = ref('');
+        // 名称列表加载状态
+        const isLoadingNames = ref(false);
+        // 过滤配置对象 (包含数据源、多选品牌、多选名称、必含规则及搜索弹起开关)
         const filterConfig = reactive({
           dataSource: 'cloud',
           selectedBrands: [], // 多选品牌列表
+          selectedNames: [], // 多选名称约束列表
           mustContainRules: [],
           enableSearchOverlay: false
         });
+
+        // 根据关键字过滤后的名称列表
+        const filteredNamesList = computed(() => {
+          const kw = (nameSearchKeyword.value || '').trim().toLowerCase();
+          if (!kw) return namesList.value;
+          // 不区分大小写包含匹配
+          return namesList.value.filter(n => n.toLowerCase().includes(kw));
+        });
+
+        // 请求后端根据当前选中品牌刷新名称列表
+        const refreshNamesBySelectedBrands = () => {
+          isLoadingNames.value = true;
+          postToHost('getNamesByBrands', {
+            brands: [...filterConfig.selectedBrands],
+            dataSource: filterConfig.dataSource
+          });
+        };
+
+        // 判断指定名称是否已被多选
+        const isNameSelected = (nameVal) => {
+          return filterConfig.selectedNames.includes(nameVal);
+        };
+
+        // 切换名称的多选状态
+        const toggleName = (nameVal) => {
+          const idx = filterConfig.selectedNames.indexOf(nameVal);
+          if (idx >= 0) {
+            // 已选中则取消
+            filterConfig.selectedNames.splice(idx, 1);
+          } else {
+            // 未选中则追加
+            filterConfig.selectedNames.push(nameVal);
+          }
+        };
+
+        // 选择全部名称 (清空所有具体名称约束)
+        const selectAllNames = () => {
+          filterConfig.selectedNames = [];
+        };
+
+        // 清空多选名称约束
+        const clearSelectedNames = () => {
+          filterConfig.selectedNames = [];
+        };
 
         // 判断指定品牌是否已被多选
         const isBrandSelected = (brandName) => {
           return filterConfig.selectedBrands.includes(brandName);
         };
 
-        // 切换品牌的选中状态 (多选切换)
+        // 切换品牌的选中状态 (多选切换并联动刷新名称列表)
         const toggleBrand = (brandName) => {
           const idx = filterConfig.selectedBrands.indexOf(brandName);
           if (idx >= 0) {
@@ -509,16 +671,20 @@
             // 未选中则追加
             filterConfig.selectedBrands.push(brandName);
           }
+          // 品牌变化后自动拉取最新名称列表
+          refreshNamesBySelectedBrands();
         };
 
-        // 选择全部品牌 (清空所有具体品牌选择)
+        // 选择全部品牌 (清空所有具体品牌选择并刷新名称列表)
         const selectAllBrands = () => {
           filterConfig.selectedBrands = [];
+          refreshNamesBySelectedBrands();
         };
 
-        // 清空多选品牌
+        // 清空多选品牌并刷新名称列表
         const clearSelectedBrands = () => {
           filterConfig.selectedBrands = [];
+          refreshNamesBySelectedBrands();
         };
 
         // 单条测试表单
@@ -559,10 +725,12 @@
           switch (msg.action) {
             case 'initData':
               if (msg.brands) brands.value = msg.brands;
+              if (Array.isArray(msg.names)) namesList.value = msg.names;
               if (msg.config) {
                 filterConfig.dataSource = msg.config.dataSource || 'cloud';
-                // 绑定多选品牌列表
+                // 绑定多选品牌列表与多选名称约束列表
                 filterConfig.selectedBrands = Array.isArray(msg.config.selectedBrands) ? [...msg.config.selectedBrands] : [];
+                filterConfig.selectedNames = Array.isArray(msg.config.selectedNames) ? [...msg.config.selectedNames] : [];
                 filterConfig.mustContainRules = msg.config.mustContainRules || [];
                 filterConfig.enableSearchOverlay = !!msg.config.enableSearchOverlay;
               }
@@ -570,8 +738,20 @@
 
             case 'brandsLoaded':
               if (msg.brands) brands.value = msg.brands;
-              // 切换数据源时清空已选品牌
+              if (Array.isArray(msg.names)) namesList.value = msg.names;
+              // 切换数据源时清空已选品牌与已选名称
               filterConfig.selectedBrands = [];
+              filterConfig.selectedNames = [];
+              break;
+
+            case 'namesLoaded':
+              isLoadingNames.value = false;
+              if (Array.isArray(msg.names)) {
+                namesList.value = msg.names;
+                // 自动剔除新品牌列表下已不存在的失效名称选项
+                const validSet = new Set(msg.names);
+                filterConfig.selectedNames = filterConfig.selectedNames.filter(n => validSet.has(n));
+              }
               break;
 
             case 'testResult':
@@ -601,6 +781,7 @@
         // 切换物料数据源 (云端公共库 vs 本地个人物料库)
         const onDataSourceChange = (val) => {
           filterConfig.selectedBrands = [];
+          filterConfig.selectedNames = [];
           postToHost('changeDataSource', { dataSource: val });
         };
 
@@ -630,7 +811,7 @@
           });
         };
 
-        // 运行单条模拟测试 (支持多选品牌)
+        // 运行单条模拟测试 (支持多选品牌与名称约束)
         const runTest = () => {
           isTesting.value = true;
           postToHost('testMatch', {
@@ -639,6 +820,7 @@
             pole: testForm.pole,
             tripMode: testForm.trip,
             brands: [...filterConfig.selectedBrands],
+            selectedNames: [...filterConfig.selectedNames],
             rules: JSON.parse(JSON.stringify(filterConfig.mustContainRules)),
             dataSource: filterConfig.dataSource
           });
@@ -751,7 +933,15 @@
 
         return {
           brands,
+          namesList,
+          nameSearchKeyword,
+          isLoadingNames,
+          filteredNamesList,
           filterConfig,
+          isNameSelected,
+          toggleName,
+          selectAllNames,
+          clearSelectedNames,
           isBrandSelected,
           toggleBrand,
           selectAllBrands,

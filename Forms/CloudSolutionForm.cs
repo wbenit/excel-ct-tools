@@ -122,7 +122,7 @@ namespace ExcelAddInDemo.Forms
                     // 设置独立的本地用户缓存数据目录
                     string userDir = Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "ExcelAddInDemo",
+                        "XingRen", "XingRenQuote",
                         "WebView2_CloudSolution"
                     );
 

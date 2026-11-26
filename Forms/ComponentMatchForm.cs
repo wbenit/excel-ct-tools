@@ -134,15 +134,18 @@ namespace ExcelAddInDemo.Forms
 
                 switch (action)
                 {
-                    // 1. 前端加载就绪，下发品牌列表与当前保存的配置
+                    // 1. 前端加载就绪，下发品牌列表、名称列表与当前保存的配置
                     case "ready":
                         var config = _controller.LoadConfig();
                         string activeDataSource = config?.DataSource ?? "cloud";
                         var brands = _controller.GetBrandStats(activeDataSource);
+                        // 根据已保存的品牌偏好同步拉取对应的名称列表
+                        var initNames = _controller.GetNamesByBrands(config?.GetEffectiveBrands(), activeDataSource);
                         PostMessageToWeb(new
                         {
                             action = "initData",
                             brands,
+                            names = initNames,
                             config
                         });
                         break;
@@ -151,11 +154,32 @@ namespace ExcelAddInDemo.Forms
                     case "changeDataSource":
                         string targetDs = root.TryGetProperty("dataSource", out var dsProp) ? dsProp.GetString() ?? "cloud" : "cloud";
                         var dsBrands = _controller.GetBrandStats(targetDs);
+                        // 切换数据源时同步拉取该库全部品牌下的名称列表
+                        var dsNames = _controller.GetNamesByBrands(null, targetDs);
                         PostMessageToWeb(new
                         {
                             action = "brandsLoaded",
                             dataSource = targetDs,
-                            brands = dsBrands
+                            brands = dsBrands,
+                            names = dsNames
+                        });
+                        break;
+
+                    // 2.1 根据前端当前选中的品牌列表动态拉取名称列表
+                    case "getNamesByBrands":
+                        string nDs = root.TryGetProperty("dataSource", out var ndsProp) ? ndsProp.GetString() ?? "cloud" : "cloud";
+                        // 解析前端传来的多选品牌数组
+                        List<string>? nBrands = null;
+                        if (root.TryGetProperty("brands", out var nbProp) && nbProp.ValueKind == JsonValueKind.Array)
+                        {
+                            nBrands = JsonSerializer.Deserialize<List<string>>(nbProp.GetRawText(), JsonOptions);
+                        }
+                        // 聚合查询去重后的名称列表并回传前端
+                        var matchedNames = _controller.GetNamesByBrands(nBrands, nDs);
+                        PostMessageToWeb(new
+                        {
+                            action = "namesLoaded",
+                            names = matchedNames
                         });
                         break;
 
@@ -208,9 +232,16 @@ namespace ExcelAddInDemo.Forms
                             rules = JsonSerializer.Deserialize<List<MustContainRule>>(rp.GetRawText(), JsonOptions);
                         }
 
+                        // 解析多选名称约束列表
+                        List<string>? tSelectedNames = null;
+                        if (root.TryGetProperty("selectedNames", out var snp) && snp.ValueKind == JsonValueKind.Array)
+                        {
+                            tSelectedNames = JsonSerializer.Deserialize<List<string>>(snp.GetRawText(), JsonOptions);
+                        }
+
                         var sw = Stopwatch.StartNew();
-                        // 调用控制器执行多品牌模拟检索测试
-                        var testItems = _controller.TestMatch(tName, tCur, tPole, tTrip, tBrands, rules, tDs);
+                        // 调用控制器执行多品牌与名称约束模拟检索测试
+                        var testItems = _controller.TestMatch(tName, tCur, tPole, tTrip, tBrands, rules, tDs, tSelectedNames);
                         sw.Stop();
 
                         PostMessageToWeb(new

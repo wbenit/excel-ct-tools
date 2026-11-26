@@ -145,7 +145,7 @@ namespace ExcelAddInDemo.Forms
                 {
                     // 确定独立的 WebView2 用户数据缓存目录
                     string appDataDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    string userDataFolder = Path.Combine(appDataDir, "ExcelAddInDemo", "WebView2_CabinetManage");
+                    string userDataFolder = Path.Combine(appDataDir, "XingRen", "XingRenQuote", "WebView2_CabinetManage");
 
                     // 异步创建核心运行环境
                     var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);

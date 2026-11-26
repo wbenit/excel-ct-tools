@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 鑫壬报价系统 (XingRenQuote) Release 防反编译混淆配置 (Obfuscar) -->
+<Obfuscator>
+  <Var name="InPath" value=".\bin\Release\net48" />
+  <Var name="OutPath" value=".\bin\Release\net48\Obfuscated" />
+  <Var name="KeepPublicApi" value="false" />
+  <Var name="HidePrivateApi" value="true" />
+  <Var name="HideStrings" value="true" />
+  <Var name="RenameProperties" value="false" />
+  <Var name="RenameEvents" value="false" />
+  <Var name="UseUnicodeNames" value="true" />
+
+  <!-- 依赖探测目录 -->
+  <AssemblySearchPath path=".\bin\Release\net48" />
+  <AssemblySearchPath path="C:\Users\42212\.nuget\packages\exceldna.addin\1.6.0\tools\net452" />
+  <AssemblySearchPath path="C:\Windows\Microsoft.NET\Framework64\v4.0.30319" />
+  <AssemblySearchPath path="C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF" />
+
+  <Module file="$(InPath)\XingRenQuote.dll">
+    <!-- 保留 Excel-DNA 插件入口与 CustomUI Ribbon 全部回调方法名称 -->
+    <SkipType name="ExcelAddInDemo.AddInMain" />
+    <SkipType name="ExcelAddInDemo.RibbonController" />
+    <!-- 保留供 CAD 端跨程序集调用的公共门面与工具类 -->
+    <SkipType name="ExcelAddInDemo.ExcelServices" />
+    <SkipType name="ExcelAddInDemo.Tool" />
+    <!-- 保留所有 JSON 配置、授权模型、IPC 模型与控制器类型 -->
+    <SkipNamespace name="ExcelAddInDemo.Models" />
+    <SkipNamespace name="ExcelAddInDemo.Controllers" />
+    <SkipNamespace name="ExcelAddInDemo.Auth" />
+    <SkipType name="ExcelAddInDemo.AppConfig" />
+    <SkipType name="ExcelAddInDemo.ConfigManager" />
+  </Module>
+</Obfuscator>

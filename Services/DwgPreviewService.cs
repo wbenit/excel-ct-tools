@@ -486,8 +486,8 @@ namespace ExcelAddInDemo.Services
         {
             // 1. 获取系统本地 LocalApplicationData 目录，杜绝将大量图纸缓存写入网盘同步盘
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            // 2. 拼接专用的 dwg_thumbs 本地缓存子目录
-            string cacheDir = Path.Combine(localAppData, "ExcelAddInDemo", ThumbCacheFolderName);
+            // 2. 拼接专用的 dwg_thumbs 本地缓存子目录 --硬编码: 应用缓存目录--
+            string cacheDir = Path.Combine(localAppData, "XingRen", "XingRenQuote", ThumbCacheFolderName);
             // 3. 保证物理文件夹存在
             if (!Directory.Exists(cacheDir))
             {

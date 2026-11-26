@@ -414,6 +414,82 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 统一执行带名称约束的物料检索 (方式 C: 原名称非空时按原名称查库再按约束过滤；原名称为空时按选中名称列表逐一查询并合并去重)
+        /// </summary>
+        public static List<ComponentApiDto> QueryWithNameConstraint(
+            string? searchKeyword,
+            string? rawName,
+            string? current,
+            string? pole,
+            string? tripMode,
+            IEnumerable<string>? brands,
+            List<MustContainRule>? mustContainRules,
+            IEnumerable<string>? selectedNames,
+            string dataSource)
+        {
+            // 判断当前是否使用本地个人物料库
+            bool isPersonal = string.Equals(dataSource, "personal", StringComparison.OrdinalIgnoreCase);
+
+            // 清洗有效的名称约束列表 (OR 关系)
+            var cleanNames = selectedNames?
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n.Trim())
+                .Where(n => !string.Equals(n, "全部", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(n, "全部名称", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(n, "All", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList() ?? new List<string>();
+
+            // 辅助局部函数：执行单次数据源检索
+            List<ComponentApiDto> ExecuteSingleQuery(string? queryName)
+            {
+                // 分流本地个人库与云端 WebAPI 检索
+                return isPersonal
+                    ? PersonalComponentDbService.SearchComponents(searchKeyword, queryName, current, pole, tripMode, brands, mustContainRules)
+                    : ComponentApiClient.SearchComponents(searchKeyword, queryName, current, pole, tripMode, brands, mustContainRules);
+            }
+
+            // 情况 1: 未配置名称约束，直接按原名称检索
+            if (cleanNames.Count == 0)
+            {
+                return ExecuteSingleQuery(rawName);
+            }
+
+            // 情况 2: 原名称非空 (方式 A 过滤)，先按原名称查库再限定结果必须在选中名称集合内
+            if (!string.IsNullOrWhiteSpace(rawName))
+            {
+                // 执行原始检索并构建不区分大小写的白名单集合
+                var rawResults = ExecuteSingleQuery(rawName);
+                var allowedSet = new HashSet<string>(cleanNames, StringComparer.OrdinalIgnoreCase);
+                // 仅保留物料名称命中任一约束名称的记录
+                return rawResults.Where(item => !string.IsNullOrWhiteSpace(item.Name) && allowedSet.Contains(item.Name.Trim())).ToList();
+            }
+
+            // 情况 3: 原名称为空 (方式 C 兜底)，按选中的名称列表逐个查询并合并去重 (OR 关系)
+            var merged = new List<ComponentApiDto>();
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var targetName in cleanNames)
+            {
+                // 逐个约束名称查库并去重汇总
+                var partItems = ExecuteSingleQuery(targetName);
+                foreach (var item in partItems)
+                {
+                    // 优先以主键 ID 去重，无 ID 时退化为品牌+名称+型号联合键
+                    string dedupKey = item.Id > 0
+                        ? $"ID:{item.Id}"
+                        : $"{item.Brand?.Trim()}|{item.Name?.Trim()}|{item.Model?.Trim()}";
+                    if (seenKeys.Add(dedupKey))
+                    {
+                        merged.Add(item);
+                    }
+                }
+            }
+
+            // 返回合并去重后的候选集合
+            return merged;
+        }
+
+        /// <summary>
         /// 获取当前生效的列映射配置（优先联动读取用户在“识别极数电流”中配置的输出列，保证两处统一联动）
         /// </summary>
         public static ComponentMatchColumnConfig GetEffectiveColumnConfig(ComponentMatchFilterConfig? filterConfig = null)
@@ -508,8 +584,10 @@ namespace ExcelAddInDemo
                 // 加载生效的过滤规则与列映射配置
                 var activeFilterCfg = filterConfig ?? LoadComponentMatchFilterConfig();
 
-                // 提取多选品牌限定与动态必含字段规则
+                // 提取多选品牌限定、名称约束与动态必含字段规则
                 var selectedBrands = activeFilterCfg.GetEffectiveBrands();
+                // 提取生效的名称约束列表 (方式 C + OR 关系)
+                var selectedNames = activeFilterCfg.GetEffectiveNames();
                 var mustContainRules = activeFilterCfg.MustContainRules ?? new List<MustContainRule>();
 
                 // 双表自适应列映射路由:
@@ -668,17 +746,18 @@ namespace ExcelAddInDemo
                             rowBrands.AddRange(selectedBrands);
                         }
 
-                        // 调用 WebAPI 客户端或本地 SQLite 个人物料库反查真实数据库 (支持多选品牌)
-                        var matchedItems = string.Equals(activeFilterCfg.DataSource, "personal", StringComparison.OrdinalIgnoreCase)
-                            ? Services.PersonalComponentDbService.SearchComponents(null, rawName, minCur, pole, tripMode, rowBrands, mustContainRules)
-                            : ComponentApiClient.QueryComponents(
-                                rawName,
-                                minCur,
-                                pole,
-                                tripMode,
-                                rowBrands,
-                                mustContainRules
-                            );
+                        // 调用统一名称约束检索助手 (支持方式 C、多选品牌与本地/云端分流)
+                        var matchedItems = QueryWithNameConstraint(
+                            null,
+                            rawName,
+                            minCur,
+                            pole,
+                            tripMode,
+                            rowBrands,
+                            mustContainRules,
+                            selectedNames,
+                            activeFilterCfg.DataSource ?? "cloud"
+                        );
 
                         // =================================================================
                         // 分支 1: 查询到唯一值 (Count == 1) -> 完整自动回填各字段

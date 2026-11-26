@@ -121,7 +121,7 @@ namespace ExcelAddInDemo
                 // 设置本地 AppData 中的 WebView2 缓存生成路径，防止 Excel 进程在 Program Files 下被拒绝访问
                 string userDataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ExcelAddInDemo",
+                    "XingRen", "XingRenQuote",
                     "WebView2Data"
                 );
 

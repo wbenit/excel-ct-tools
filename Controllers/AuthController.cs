@@ -124,6 +124,18 @@ namespace ExcelAddInDemo.Controllers
                 };
             }
 
+            // 校验 draw-mall 插件授权（EXCEL_CT）并绑定本机硬件指纹签发离线租约
+            var (authOk, authMsg) = await Auth.PluginAuthService.Instance.VerifyAndBindWithJwtAsync(request.Username.Trim(), token);
+            if (!authOk)
+            {
+                // 授权校验未通过时阻断登录并向前端反馈具体原因（如未购买/过期/超设备数）
+                return new LoginResponse
+                {
+                    Success = false,
+                    Message = authMsg
+                };
+            }
+
             // 缓存工作组列表
             _cachedGroups = groups ?? new List<CompanyGroupDto>();
 
@@ -250,6 +262,8 @@ namespace ExcelAddInDemo.Controllers
         /// </summary>
         public void Logout()
         {
+            // 吊销并清理本地 DPAPI 插件授权租约
+            Auth.PluginAuthService.Instance.Logout();
             // 清理本地持久化
             DrawCodeApiClient.ClearSession();
             // 重置运行内存

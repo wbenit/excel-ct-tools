@@ -204,7 +204,7 @@ namespace ExcelAddInDemo.Forms
                 // 指定 WebView2 用户专属数据缓存目录，避免因程序目录无写权限抛出拒绝访问异常
                 string userDataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ExcelAddInDemo",
+                    "XingRen", "XingRenQuote",
                     "WebView2Data"
                 );
 

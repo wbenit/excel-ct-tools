@@ -78,7 +78,7 @@ namespace ExcelAddInDemo.Forms
                 // 设置本地缓存目录
                 string userDataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ExcelAddInDemo",
+                    "XingRen", "XingRenQuote",
                     "WebView2Data"
                 );
                 Directory.CreateDirectory(userDataFolder);

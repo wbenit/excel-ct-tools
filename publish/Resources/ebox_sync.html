@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>推送箱柜至 DrawCode 云端系统图库</title>
   <!-- 引入 Vue 3 核心库 -->
-  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="./lib/vue.global.prod.js"></script>
   <!-- 引入 Element Plus 样式库 -->
-  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+  <link rel="stylesheet" href="./lib/index.css" />
   <!-- 引入 Element Plus 核心组件库 -->
-  <script src="https://unpkg.com/element-plus"></script>
+  <script src="./lib/index.full.min.js"></script>
   <!-- 引入 Element Plus 图标库 -->
-  <script src="https://unpkg.com/@element-plus/icons-vue"></script>
+  <script src="./lib/index.iife.min.js"></script>
 
   <style>
     /* 绿蓝相间主题定制：主色调 #009688 与科技蓝 #0284c7 */
@@ -531,7 +531,7 @@
         <div style="display: flex; gap: 10px; align-items: center;">
           <el-button size="default" :loading="syncingProps" @click="handleSyncPropsSheet">
             <el-icon v-if="!syncingProps"><List /></el-icon>
-            {{ syncingProps ? '正在拉取...' : '生成同步表' }}
+            {{ syncingProps ? '正在拉取...' : '同步属性表' }}
           </el-button>
           <el-button size="default" @click="handleRefresh">
             <el-icon><Refresh /></el-icon>

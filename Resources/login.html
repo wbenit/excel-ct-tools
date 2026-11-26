@@ -1,574 +1,547 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>用户登录与工作组选择</title>
-  <!-- 引入 Vue 3 核心库 -->
-  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-  <!-- 引入 Element Plus 样式库 -->
-  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
-  <!-- 引入 Element Plus 核心组件库 -->
-  <script src="https://unpkg.com/element-plus"></script>
-  <!-- 引入 Element Plus 图标库 -->
-  <script src="https://unpkg.com/@element-plus/icons-vue"></script>
-
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>鑫壬报价 账号登录与授权</title>
+  <!-- 引入离线 Vue 3 与 Element Plus，断网环境同样秒开 -->
+  <link rel="stylesheet" href="./lib/index.css" />
+  <script src="./lib/vue.global.prod.js"></script>
+  <script src="./lib/index.full.min.js"></script>
   <style>
-    /* 全局盒模型重置与防止横向滚动条溢出 */
+    /* 全局样式重置：浅灰底 + 绿蓝相间 #009688 主色调，严禁水平溢出 */
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
     }
 
-    /* 页面背景使用高端深邃的绿蓝相间渐变光晕 */
-    body {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      /* 深邃绿蓝暗夜质感主背景 */
-      background: radial-gradient(circle at 50% 10%, #0f3d38 0%, #0a2926 40%, #051716 100%);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-      /* 严格杜绝水平滚动条溢出 */
-      overflow: hidden !important;
-      max-width: 100vw;
+    :root {
+      --el-color-primary: #009688;
+      --el-color-primary-light-3: #26a69a;
+      --el-color-primary-light-9: #e0f2f1;
+      --el-color-primary-dark-2: #00796b;
+    }
+
+    html, body, #app {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f0f2f5;
+      color: #1f2937;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      font-size: 12px;
       user-select: none;
     }
 
-    /* 绿蓝相间高端玻璃拟态卡片容器 */
-    .login-card {
-      width: 400px;
-      border-radius: 18px !important;
-      /* 深翠暗绿半透明磨砂背景 */
-      background: rgba(8, 30, 28, 0.75) !important;
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      /* 精致的青绿发光边框 */
-      border: 1px solid rgba(0, 150, 136, 0.35) !important;
-      /* 复合深邃阴影与青绿光晕扩散 */
-      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6), 0 0 30px rgba(0, 150, 136, 0.15) !important;
-      padding: 10px 10px 18px 10px;
-      color: #ffffff;
-      transition: all 0.3s ease;
+    .auth-root {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 10px;
     }
 
-    /* 顶部头部标识排版 */
-    .header-title {
-      text-align: center;
-      margin-bottom: 22px;
+    /* 顶部绿蓝渐变 Header，与 CAD 图 2 完全一致 */
+    .auth-header {
+      background: linear-gradient(135deg, #009688 0%, #0288d1 100%);
       color: #ffffff;
-    }
-
-    /* 绿蓝相间渐变 Logo 容器 */
-    .header-title .logo {
-      display: inline-flex;
+      border-radius: 6px;
+      padding: 10px 12px;
+      display: flex;
       align-items: center;
-      justify-content: center;
-      width: 52px;
-      height: 52px;
-      /* 核心主色调 #009688 到湖蓝渐变 */
-      background: linear-gradient(135deg, #009688 0%, #00b4d8 100%);
-      border-radius: 16px;
-      margin-bottom: 12px;
-      /* 精致 Logo 发光外投影 */
-      box-shadow: 0 8px 22px rgba(0, 150, 136, 0.45);
-      border: 1px solid rgba(255, 255, 255, 0.25);
+      justify-content: space-between;
+      flex-shrink: 0;
     }
 
-    /* 登录大标题 */
-    .header-title h2 {
-      font-size: 21px;
-      font-weight: 700;
-      letter-spacing: 0.8px;
-      /* 标题微带青绿高光 */
+    .auth-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .auth-subtitle {
+      font-size: 11px;
+      opacity: 0.9;
+      margin-top: 2px;
+    }
+
+    .status-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 500;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.2);
       color: #ffffff;
     }
 
-    /* 副标题副文本 */
-    .header-title p {
-      font-size: 13px;
-      color: #80cbc4;
-      margin-top: 5px;
-      letter-spacing: 0.3px;
+    /* 状态/拦截/错误提示横幅 */
+    .prompt-banner {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      border-radius: 4px;
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 1.4;
+      flex-shrink: 0;
     }
 
-    /* 表单项标签样式优化 */
-    .el-form-item__label {
-      color: #b2dfdb !important;
-      font-size: 13px !important;
+    .prompt-banner.success {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      color: #065f46;
+    }
+
+    .prompt-banner.error {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #991b1b;
+    }
+
+    /* 主体白色卡片容器 */
+    .auth-card {
+      flex: 1;
+      background: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-label {
+      font-size: 11px;
+      color: #4b5563;
       font-weight: 500;
     }
 
-    /* 深色青绿质感输入框与选择框 */
-    .el-input__wrapper, .el-select__wrapper {
-      background-color: rgba(5, 20, 19, 0.75) !important;
-      box-shadow: 0 0 0 1px rgba(0, 150, 136, 0.25) inset !important;
-      border-radius: 10px !important;
-      transition: all 0.25s ease !important;
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
 
-    /* 聚焦状态下的绿蓝高亮光晕 */
-    .el-input__wrapper.is-focus, .el-select__wrapper.is-focused {
-      box-shadow: 0 0 0 1.5px #009688 inset, 0 0 10px rgba(0, 150, 136, 0.35) !important;
-      background-color: rgba(6, 26, 25, 0.9) !important;
-    }
-
-    /* 输入文字色彩 */
-    .el-input__inner, .el-select__selected-item {
-      color: #ffffff !important;
-    }
-
-    /* 复选框文本 */
-    .el-checkbox__label {
-      color: #80cbc4 !important;
-      font-size: 13px !important;
-    }
-
-    /* 复选框选中时的核心品牌色 #009688 */
-    .el-checkbox__input.is-checked .el-checkbox__inner {
-      background-color: #009688 !important;
-      border-color: #009688 !important;
-    }
-
-    /* 绿蓝相间核心主提交按钮 (主色调 #009688 + 蓝绿渐变) */
-    .submit-btn {
-      width: 100%;
-      height: 44px !important;
-      border-radius: 10px !important;
-      font-size: 14px !important;
-      font-weight: 600 !important;
-      letter-spacing: 0.5px;
-      /* 绿蓝渐变：青绿 #009688 到湛蓝 #0284c7 */
-      background: linear-gradient(135deg, #009688 0%, #00897b 45%, #0284c7 100%) !important;
-      border: none !important;
-      /* 按钮立体光晕阴影 */
-      box-shadow: 0 6px 18px rgba(0, 150, 136, 0.4) !important;
-      transition: all 0.25s ease !important;
-    }
-
-    /* 提交按钮悬停交互动态 */
-    .submit-btn:hover {
-      opacity: 0.95;
-      transform: translateY(-2px);
-      box-shadow: 0 8px 24px rgba(0, 150, 136, 0.6) !important;
-    }
-
-    /* 提交按钮按下触感 */
-    .submit-btn:active {
-      transform: translateY(0);
-    }
-
-    /* 次级透明描边按钮 */
-    .secondary-btn {
-      width: 100%;
-      height: 40px !important;
-      border-radius: 10px !important;
-      font-size: 13px !important;
-      margin-top: 10px !important;
-      margin-left: 0 !important;
-      background: rgba(0, 150, 136, 0.1) !important;
-      border: 1px solid rgba(0, 150, 136, 0.35) !important;
-      color: #80cbc4 !important;
-      transition: all 0.2s ease !important;
-    }
-
-    /* 次级按钮悬停效果 */
-    .secondary-btn:hover {
-      background: rgba(0, 150, 136, 0.22) !important;
-      color: #ffffff !important;
-      border-color: #009688 !important;
-    }
-
-    /* 提示信息排版 */
-    .alert-notice {
-      margin-bottom: 18px;
-      border-radius: 8px !important;
-    }
-
-    /* 已登录状态卡片精致化 */
-    .logged-info-box {
-      background: rgba(5, 24, 23, 0.65);
-      border: 1px solid rgba(0, 150, 136, 0.3);
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 20px;
-    }
-
-    /* 会话信息行 */
-    .logged-info-row {
+    .kv-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 12px;
-      font-size: 13px;
+      padding: 6px 8px;
+      background: #f8fafc;
+      border-radius: 4px;
+      border: 1px solid #e5e7eb;
+      gap: 8px;
     }
 
-    /* 会话属性标题标签 */
-    .logged-info-label {
-      color: #80cbc4;
+    .kv-key {
+      color: #6b7280;
+      font-size: 11px;
+      flex-shrink: 0;
     }
 
-    /* 会话属性高亮数值 */
-    .logged-info-val {
-      color: #48cae4;
-      font-weight: 600;
+    .kv-val {
+      color: #111827;
+      font-weight: 500;
+      font-size: 11px;
+      text-align: right;
+      word-break: break-all;
+    }
+
+    /* 底部本机硬件指纹虚线盒 */
+    .device-box {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 4px;
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: auto;
+    }
+
+    /* 底部操作按钮栏 */
+    .footer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-shrink: 0;
     }
   </style>
 </head>
 <body>
-  <!-- Vue 挂载根节点 -->
-  <div id="app"></div>
-
-  <!-- 组件模板块定义 -->
-  <script type="text/x-template" id="login-template">
-    <el-card class="login-card" :body-style="{ padding: '24px' }">
-      <!-- 头部 LOGO 与标题 -->
-      <div class="header-title">
-        <div class="logo">
-          <el-icon :size="26" color="#ffffff"><UserFilled /></el-icon>
+  <div id="app" v-cloak>
+    <div class="auth-root">
+      <!-- 顶部标题与授权状态胶囊 -->
+      <div class="auth-header">
+        <div>
+          <div class="auth-title">鑫壬报价 在线授权中心</div>
+          <div class="auth-subtitle">插件编码：{{ authStatus.pluginCode || 'EXCEL_CT' }}</div>
         </div>
-        <h2>DrawCode 云端接入</h2>
-        <p>{{ stepTitle }}</p>
+        <span class="status-pill">
+          {{ authStatus.isAuthorized ? '已授权' : '未授权' }}
+        </span>
       </div>
 
-      <!-- 反馈提示信息 -->
-      <el-alert
-        v-if="alertMessage"
-        :title="alertMessage"
-        :type="alertType"
-        show-icon
-        :closable="false"
-        class="alert-notice"
-      />
-
-      <!-- 视图 1：已登录状态展示卡片 -->
-      <div v-if="currentStep === 'logged'">
-        <div class="logged-info-box">
-          <div class="logged-info-row">
-            <span class="logged-info-label">当前登录用户</span>
-            <span class="logged-info-val">{{ sessionInfo.displayName }}</span>
-          </div>
-          <div class="logged-info-row" style="margin-bottom: 0;">
-            <span class="logged-info-label">接入工作组</span>
-            <span class="logged-info-val">{{ sessionInfo.groupName }} (ID: {{ sessionInfo.groupId }})</span>
-          </div>
-        </div>
-
-        <el-button type="primary" class="submit-btn" @click="handleRelogin">
-          切换账号重新登录
-        </el-button>
-        <el-button class="secondary-btn" @click="handleLogout">
-          安全退出登录
-        </el-button>
-      </div>
-
-      <!-- 视图 2：输入账号密码表单 -->
-      <el-form
-        v-else-if="currentStep === 'login'"
-        ref="loginFormRef"
-        :model="formData"
-        :rules="formRules"
-        label-position="top"
-        @submit.prevent="handleLogin"
+      <!-- 提示横幅（错误/成功/未授权提示） -->
+      <div
+        v-if="bannerText"
+        class="prompt-banner"
+        :class="bannerType"
       >
-        <el-form-item label="登录账号 / 手机号" prop="username">
+        {{ bannerText }}
+      </div>
+
+      <!-- 视图 1：输入账号密码登录 -->
+      <div v-if="currentStep === 'login'" class="auth-card">
+        <div class="field-group">
+          <div class="field-label">手机账号</div>
           <el-input
             v-model="formData.username"
-            placeholder="请输入手机号或账号"
-            :prefix-icon="User"
-            size="large"
+            size="small"
+            placeholder="请输入注册手机号"
+            clearable
             :disabled="loading"
-          />
-        </el-form-item>
+            @keyup.enter="handleLogin"></el-input>
+        </div>
 
-        <el-form-item label="登录密码" prop="password">
+        <div class="field-group">
+          <div class="field-label">登录密码</div>
           <el-input
             v-model="formData.password"
             type="password"
-            placeholder="请输入登录密码"
-            :prefix-icon="Lock"
             show-password
-            size="large"
+            size="small"
+            placeholder="请输入账号密码"
             :disabled="loading"
-          />
-        </el-form-item>
-
-        <el-form-item>
-          <el-checkbox v-model="formData.rememberMe" :disabled="loading">
-            记住登录配置与工作组 (15天内免登)
-          </el-checkbox>
-        </el-form-item>
-
-        <el-form-item>
-          <el-button
-            type="primary"
-            class="submit-btn"
-            :loading="loading"
-            @click="handleLogin"
-          >
-            {{ loading ? '正在验证身份...' : '立即登录' }}
-          </el-button>
-        </el-form-item>
-      </el-form>
-
-      <!-- 视图 3：多工作组让用户手动选择 -->
-      <div v-else-if="currentStep === 'selectGroup'">
-        <div style="margin-bottom: 14px; font-size: 13px; color: #cbd5e1;">
-          检测到账号拥有 <strong>{{ availableGroups.length }}</strong> 个工作组，请选择：
+            @keyup.enter="handleLogin"></el-input>
         </div>
 
-        <el-form label-position="top">
-          <el-form-item label="选择目标工作组">
-            <el-select
-              v-model="selectedGroupId"
-              placeholder="请下拉选择工作组"
-              size="large"
-              style="width: 100%;"
-              :disabled="loading"
-            >
-              <el-option
-                v-for="g in availableGroups"
-                :key="g.id"
-                :label="g.groupName"
-                :value="g.id"
-              >
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span>{{ g.groupName }}</span>
-                  <span style="color: #94a3b8; font-size: 12px;">ID: {{ g.id }}</span>
-                </div>
-              </el-option>
-            </el-select>
-          </el-form-item>
+        <div style="margin-top: 2px;">
+          <el-checkbox v-model="formData.rememberMe" size="small" :disabled="loading">
+            记住登录配置与工作组（15天内免登）
+          </el-checkbox>
+        </div>
 
-          <el-form-item>
-            <el-button
-              type="primary"
-              class="submit-btn"
-              :loading="loading"
-              @click="handleConfirmGroup"
-            >
-              {{ loading ? '正在接入中...' : '确认进入该工作组' }}
-            </el-button>
-            <el-button class="secondary-btn" :disabled="loading" @click="currentStep = 'login'">
-              返回上一步
-            </el-button>
-          </el-form-item>
-        </el-form>
+        <div class="device-box">
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 11px; color: #6b7280;">本机硬件指纹（{{ authStatus.deviceName || 'PC' }}）</div>
+            <div style="font-size: 11px; font-family: monospace; color: #374151; overflow: hidden; text-overflow: ellipsis;">
+              {{ authStatus.maskedHwid || '-' }}
+            </div>
+          </div>
+          <el-button size="small" link type="primary" @click="copyHwid">复制完整指纹</el-button>
+        </div>
       </div>
-    </el-card>
-  </script>
 
-  <!-- Vue 3 Setup 逻辑 -->
-  <script setup>
-    const { ref, reactive, computed, onMounted } = Vue;
-    const { User, Lock, UserFilled } = ElementPlusIconsVue;
+      <!-- 视图 2：多工作组选择 -->
+      <div v-else-if="currentStep === 'selectGroup'" class="auth-card">
+        <div style="font-size: 12px; color: #374151;">
+          检测到当前账号拥有 <strong>{{ availableGroups.length }}</strong> 个工作组，请选择：
+        </div>
+        <div class="field-group">
+          <div class="field-label">接入工作组</div>
+          <el-select
+            v-model="selectedGroupId"
+            placeholder="请选择工作组"
+            size="small"
+            style="width: 100%;"
+            :disabled="loading"
+          >
+            <el-option
+              v-for="g in availableGroups"
+              :key="g.id"
+              :label="g.groupName"
+              :value="g.id"
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span>{{ g.groupName }}</span>
+                <span style="color: #9ca3af; font-size: 11px;">ID: {{ g.id }}</span>
+              </div>
+            </el-option>
+          </el-select>
+        </div>
+      </div>
 
-    // 当前视图步骤：'logged' | 'login' | 'selectGroup'
-    const currentStep = ref('login');
-    const loginFormRef = ref(null);
+      <!-- 视图 3：已登录且已授权状态展示 -->
+      <div v-else class="auth-card">
+        <div class="kv-list">
+          <div class="kv-row">
+            <span class="kv-key">当前用户</span>
+            <span class="kv-val">{{ sessionInfo.displayName || authStatus.account }}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">接入工作组</span>
+            <span class="kv-val">{{ sessionInfo.groupName }} (ID: {{ sessionInfo.groupId }})</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">绑定计算机</span>
+            <span class="kv-val">{{ authStatus.deviceName }} ({{ authStatus.maskedHwid }})</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">授权有效期至</span>
+            <span class="kv-val" style="color: #00796b;">{{ authStatus.expireAtText }}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">离线租约截止</span>
+            <span class="kv-val">{{ authStatus.leaseExpireAtText }}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">同步状态</span>
+            <span class="kv-val">{{ authStatus.statusMessage }}</span>
+          </div>
+        </div>
+      </div>
 
-    // 登录表单数据
-    const formData = reactive({
-      username: '',
-      password: '',
-      rememberMe: true
-    });
+      <!-- 底部操作栏 -->
+      <div class="footer-bar">
+        <el-button size="small" :disabled="loading" @click="closeWindow">关闭</el-button>
+        <template v-if="currentStep === 'login'">
+          <el-button size="small" type="primary" :loading="loading" @click="handleLogin">登录并激活授权</el-button>
+        </template>
+        <template v-else-if="currentStep === 'selectGroup'">
+          <el-button size="small" :disabled="loading" @click="currentStep = 'login'">返回</el-button>
+          <el-button size="small" type="primary" :loading="loading" @click="handleConfirmGroup">确认进入工作组</el-button>
+        </template>
+        <template v-else>
+          <el-button size="small" :disabled="loading" @click="handleRelogin">切换账号</el-button>
+          <el-button size="small" :disabled="loading" @click="handleLogout">退出登录</el-button>
+          <el-button size="small" type="primary" :loading="loading" @click="handleHeartbeat">立即同步</el-button>
+        </template>
+      </div>
+    </div>
+  </div>
 
-    // 校验规则
-    const formRules = reactive({
-      username: [{ required: true, message: '请输入手机号或账号', trigger: 'blur' }],
-      password: [{ required: true, message: '请输入登录密码', trigger: 'blur' }]
-    });
+  <script>
+    const { createApp, ref, reactive, computed, onMounted } = Vue;
 
-    // 会话与工作组数据
-    const sessionInfo = reactive({
-      isLogged: false,
-      displayName: '',
-      groupName: '',
-      groupId: 0
-    });
+    const app = createApp({
+      setup() {
+        const currentStep = ref('login');
+        const loading = ref(false);
+        const alertMessage = ref('');
+        const alertType = ref('warn');
 
-    const pendingAuth = reactive({
-      token: '',
-      userId: '',
-      displayName: '',
-      userName: ''
-    });
+        const formData = reactive({
+          username: '',
+          password: '',
+          rememberMe: true
+        });
 
-    const availableGroups = ref([]);
-    const selectedGroupId = ref(null);
+        const sessionInfo = reactive({
+          isLogged: false,
+          displayName: '',
+          groupName: '',
+          groupId: 0
+        });
 
-    // 交互状态
-    const loading = ref(false);
-    const alertMessage = ref('');
-    const alertType = ref('error');
+        const authStatus = reactive({
+          isAuthorized: false,
+          account: '',
+          pluginCode: 'EXCEL_CT',
+          hwid: '',
+          maskedHwid: '',
+          deviceName: '',
+          expireAtText: '-',
+          leaseExpireAtText: '-',
+          statusMessage: ''
+        });
 
-    // 步骤标题计算
-    const stepTitle = computed(() => {
-      if (currentStep.value === 'logged') return '当前会话已激活';
-      if (currentStep.value === 'selectGroup') return '选择接入工作组';
-      return '账户身份认证与工作组接入';
-    });
+        const pendingAuth = reactive({
+          token: '',
+          userId: '',
+          displayName: '',
+          userName: ''
+        });
 
-    // 注册 WebView2 消息监听
-    onMounted(() => {
-      if (window.chrome && window.chrome.webview) {
-        window.chrome.webview.addEventListener('message', (event) => {
-          const res = event.data;
-          loading.value = false;
+        const availableGroups = ref([]);
+        const selectedGroupId = ref(null);
 
-          // 处理会话初始化结果
-          if (res.action === 'sessionInfo') {
-            const data = res.data;
-            if (data && data.IsLogged && data.GroupId > 0) {
-              sessionInfo.isLogged = true;
-              sessionInfo.displayName = data.DisplayName;
-              sessionInfo.groupName = data.GroupName;
-              sessionInfo.groupId = data.GroupId;
-              currentStep.value = 'logged';
-            } else {
-              currentStep.value = 'login';
-            }
+        // 统一横幅文案：优先展示操作反馈，其次在未授权时展示拦截原因
+        const bannerText = computed(() => {
+          if (alertMessage.value) return alertMessage.value;
+          if (!authStatus.isAuthorized && authStatus.statusMessage) return authStatus.statusMessage;
+          return '';
+        });
+
+        const bannerType = computed(() => {
+          if (alertMessage.value) return alertType.value;
+          return 'warn';
+        });
+
+        function applyAuthStatus(st) {
+          if (!st) return;
+          Object.assign(authStatus, st);
+        }
+
+        function postToHost(payload) {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(payload);
           }
-          // 处理登录返回
-          else if (res.action === 'loginResult') {
-            if (res.Success) {
-              if (res.NeedSelectGroup) {
-                // 多工作组：让用户选择
-                pendingAuth.token = res.Token;
-                pendingAuth.userId = res.UserId;
-                pendingAuth.displayName = res.DisplayName;
-                pendingAuth.userName = formData.username;
-                availableGroups.value = res.Groups || [];
-                selectedGroupId.value = res.Groups && res.Groups.length > 0 ? res.Groups[0].id : null;
-                alertType.value = 'success';
-                alertMessage.value = res.Message;
-                currentStep.value = 'selectGroup';
-              } else {
-                // 单工作组：自动进入成功
-                alertType.value = 'success';
-                alertMessage.value = res.Message || '登录成功，正在进入系统...';
+        }
+
+        onMounted(() => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.addEventListener('message', (event) => {
+              const res = event.data;
+              loading.value = false;
+
+              if (res.authStatus) {
+                applyAuthStatus(res.authStatus);
               }
-            } else {
-              alertType.value = 'error';
-              alertMessage.value = res.Message || '登录失败，请检查账号密码！';
-            }
-          }
-          // 处理选择工作组返回
-          else if (res.action === 'selectGroupResult') {
-            if (res.Success) {
-              alertType.value = 'success';
-              alertMessage.value = res.Message || '工作组接入成功！';
-            } else {
-              alertType.value = 'error';
-              alertMessage.value = res.Message || '工作组接入失败！';
-            }
-          }
-          // 处理注销
-          else if (res.action === 'logoutResult') {
-            sessionInfo.isLogged = false;
-            currentStep.value = 'login';
-            alertType.value = 'success';
-            alertMessage.value = '已成功退出登录！';
-          }
-          // 兜底异常
-          else if (res.action === 'error') {
-            alertType.value = 'error';
-            alertMessage.value = res.Message || '发生未知异常！';
+
+              if (res.action === 'sessionInfo') {
+                const data = res.data;
+                if (data && data.IsLogged && data.GroupId > 0 && authStatus.isAuthorized) {
+                  sessionInfo.isLogged = true;
+                  sessionInfo.displayName = data.DisplayName;
+                  sessionInfo.groupName = data.GroupName;
+                  sessionInfo.groupId = data.GroupId;
+                  currentStep.value = 'logged';
+                } else {
+                  currentStep.value = 'login';
+                }
+              } else if (res.action === 'loginResult') {
+                if (res.Success) {
+                  if (res.NeedSelectGroup) {
+                    pendingAuth.token = res.Token;
+                    pendingAuth.userId = res.UserId;
+                    pendingAuth.displayName = res.DisplayName;
+                    pendingAuth.userName = formData.username;
+                    availableGroups.value = res.Groups || [];
+                    selectedGroupId.value = res.Groups && res.Groups.length > 0 ? res.Groups[0].id : null;
+                    alertType.value = 'success';
+                    alertMessage.value = res.Message || '身份验证成功，请选择工作组';
+                    currentStep.value = 'selectGroup';
+                  } else {
+                    alertType.value = 'success';
+                    alertMessage.value = res.Message || '登录并授权成功！';
+                  }
+                } else {
+                  alertType.value = 'error';
+                  alertMessage.value = res.Message || '登录失败，请检查账号密码！';
+                }
+              } else if (res.action === 'selectGroupResult') {
+                if (res.Success) {
+                  alertType.value = 'success';
+                  alertMessage.value = res.Message || '工作组接入成功！';
+                } else {
+                  alertType.value = 'error';
+                  alertMessage.value = res.Message || '工作组接入失败！';
+                }
+              } else if (res.action === 'heartbeatResult') {
+                alertType.value = 'success';
+                alertMessage.value = '授权状态同步成功';
+              } else if (res.action === 'logoutResult') {
+                sessionInfo.isLogged = false;
+                currentStep.value = 'login';
+                alertType.value = 'success';
+                alertMessage.value = '已退出登录';
+              } else if (res.action === 'error') {
+                alertType.value = 'error';
+                alertMessage.value = res.Message || '处理异常！';
+              }
+            });
+
+            postToHost({ action: 'getSession' });
           }
         });
 
-        // 页面就绪后主动查询当前会话
-        window.chrome.webview.postMessage({ action: 'getSession' });
+        function handleLogin() {
+          if (!formData.username.trim() || !formData.password) {
+            ElementPlus.ElMessage.warning('请输入手机号和密码');
+            return;
+          }
+          alertMessage.value = '';
+          loading.value = true;
+          postToHost({
+            action: 'login',
+            username: formData.username.trim(),
+            password: formData.password,
+            rememberMe: formData.rememberMe
+          });
+        }
+
+        function handleConfirmGroup() {
+          if (!selectedGroupId.value) {
+            ElementPlus.ElMessage.warning('请先选择一个工作组');
+            return;
+          }
+          const group = availableGroups.value.find(g => g.id === selectedGroupId.value);
+          alertMessage.value = '';
+          loading.value = true;
+          postToHost({
+            action: 'selectGroup',
+            token: pendingAuth.token,
+            userId: pendingAuth.userId,
+            userName: pendingAuth.userName,
+            displayName: pendingAuth.displayName,
+            groupId: selectedGroupId.value,
+            groupName: group ? group.groupName : '',
+            rememberMe: formData.rememberMe
+          });
+        }
+
+        function handleHeartbeat() {
+          alertMessage.value = '';
+          loading.value = true;
+          postToHost({ action: 'heartbeatNow' });
+        }
+
+        function handleRelogin() {
+          currentStep.value = 'login';
+          alertMessage.value = '';
+        }
+
+        function handleLogout() {
+          loading.value = true;
+          postToHost({ action: 'logout' });
+        }
+
+        function copyHwid() {
+          if (!authStatus.hwid) return;
+          navigator.clipboard.writeText(authStatus.hwid).then(() => {
+            ElementPlus.ElMessage.success('已复制完整硬件指纹');
+          });
+        }
+
+        function closeWindow() {
+          postToHost({ action: 'closeWindow' });
+        }
+
+        return {
+          currentStep,
+          loading,
+          formData,
+          sessionInfo,
+          authStatus,
+          availableGroups,
+          selectedGroupId,
+          bannerText,
+          bannerType,
+          handleLogin,
+          handleConfirmGroup,
+          handleHeartbeat,
+          handleRelogin,
+          handleLogout,
+          copyHwid,
+          closeWindow
+        };
       }
     });
 
-    // 登录按钮事件
-    const handleLogin = () => {
-      if (!loginFormRef.value) return;
-      loginFormRef.value.validate((valid) => {
-        if (!valid) return;
-        alertMessage.value = '';
-        loading.value = true;
-        const payload = {
-          action: 'login',
-          username: formData.username,
-          password: formData.password,
-          rememberMe: formData.rememberMe
-        };
-        if (window.chrome && window.chrome.webview) {
-          window.chrome.webview.postMessage(payload);
-        }
-      });
-    };
-
-    // 确认选择工作组
-    const handleConfirmGroup = () => {
-      if (!selectedGroupId.value) {
-        alertType.value = 'warning';
-        alertMessage.value = '请先选择一个工作组！';
-        return;
-      }
-      const group = availableGroups.value.find(g => g.id === selectedGroupId.value);
-      alertMessage.value = '';
-      loading.value = true;
-      const payload = {
-        action: 'selectGroup',
-        token: pendingAuth.token,
-        userId: pendingAuth.userId,
-        userName: pendingAuth.userName,
-        displayName: pendingAuth.displayName,
-        groupId: selectedGroupId.value,
-        groupName: group ? group.groupName : '',
-        rememberMe: formData.rememberMe
-      };
-      if (window.chrome && window.chrome.webview) {
-        window.chrome.webview.postMessage(payload);
-      }
-    };
-
-    // 重新登录
-    const handleRelogin = () => {
-      currentStep.value = 'login';
-      alertMessage.value = '';
-    };
-
-    // 注销
-    const handleLogout = () => {
-      if (window.chrome && window.chrome.webview) {
-        window.chrome.webview.postMessage({ action: 'logout' });
-      }
-    };
-  </script>
-
-  <!-- 浏览器解析绑定 setup 逻辑与 Element Plus -->
-  <script>
-    (function() {
-      const templateText = document.getElementById('login-template').innerHTML;
-      const setupScriptText = document.querySelector('script[setup]').textContent;
-
-      const Component = {
-        template: templateText,
-        components: { UserFilled: ElementPlusIconsVue.UserFilled },
-        setup() {
-          const setupFunc = new Function('Vue', 'ElementPlusIconsVue', `
-            ${setupScriptText}
-            return {
-              currentStep, loginFormRef, formData, formRules, sessionInfo,
-              availableGroups, selectedGroupId, loading, alertMessage, alertType,
-              stepTitle, handleLogin, handleConfirmGroup, handleRelogin, handleLogout,
-              User, Lock, UserFilled
-            };
-          `);
-          return setupFunc(Vue, ElementPlusIconsVue);
-        }
-      };
-
-      const app = Vue.createApp(Component);
-      app.use(ElementPlus);
-      app.mount('#app');
-    })();
+    app.use(ElementPlus);
+    app.mount('#app');
   </script>
 </body>
 </html>

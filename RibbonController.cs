@@ -319,6 +319,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnSpotlightAction(IRibbonControl control, bool isPressed)
         {
+            // 统一授权守卫校验
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
             // 同步切换聚光灯状态
             if (isPressed)
             {
@@ -347,6 +349,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnLocalProjectToggleAction(IRibbonControl control, bool isPressed)
         {
+            // 统一授权守卫校验
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
             // 弹出基于 WebView2 + Vue 3 的“本地文件管理控制台”窗口
             ExcelServices.ShowLocalProjectDialog();
             // 点击后即时刷新 Ribbon 控件按压状态重绘
@@ -367,6 +371,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnCadSyncAction(IRibbonControl control, bool isPressed)
         {
+            // 统一授权守卫校验
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
             // 将用户最新切换的状态同步至 CadSyncClient
             Services.CadSyncClient.SyncToCadEnabled = isPressed;
         }
@@ -396,6 +402,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnInsertDataClicked(IRibbonControl control)
         {
+            // 统一授权守卫校验
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) return;
             // 执行业务层逻辑，在活动单元格填入时间数据
             ExcelServices.InsertTimestampAndData();
         }
@@ -405,6 +413,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnClearRangeClicked(IRibbonControl control)
         {
+            // 统一授权守卫校验
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) return;
             // 执行业务层逻辑，清除选中单元格的格式与内容
             ExcelServices.ClearActiveRange();
         }
@@ -450,6 +460,9 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnMenuAction(IRibbonControl control)
         {
+            // 统一授权守卫校验：未授权时弹出登录激活弹窗并阻断功能执行
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) return;
+
             // 读取触发响应的控件唯一标识 ID
             string controlId = control.Id;
 

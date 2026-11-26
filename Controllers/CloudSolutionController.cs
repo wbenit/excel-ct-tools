@@ -538,12 +538,28 @@ namespace ExcelAddInDemo.Controllers
 
             try
             {
-                // 候选共享配置文件路径列表（优先公共报价设置目录，其次 CAD 插件本地输出目录）
-                string[] candidatePaths = new string[]
+                // 构建共享配置文件候选路径列表（避免硬编码个人磁盘路径）
+                var candidatePaths = new List<string>();
+                // 优先级 1：读取全局引导配置 global_config.json 中的用户自定义共享数据目录
+                string customDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
+                if (!string.IsNullOrWhiteSpace(customDataDir))
                 {
-                    @"E:\BaiduNetdiskWorkspace\BaseData\报价设置\ebox_export_config.json", // --硬编码: 公共共享配置路径--
-                    @"E:\Ace\cad-net_1\cad1\ClassLibrary3\bin\Debug\data\ebox_export_config.json" // --硬编码: CAD插件默认配置路径--
-                };
+                    // 拼接自定义共享目录下的配置路径 --硬编码: 共享配置文件名--
+                    candidatePaths.Add(System.IO.Path.Combine(customDataDir, "ebox_export_config.json"));
+                }
+                // 优先级 2：公共默认共享目录（%APPDATA%\XingRen\Shared）--硬编码: 公共共享子目录--
+                string appDataSharedDir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "XingRen",
+                    "Shared");
+                // 加入默认公共共享目录下的配置路径 --硬编码: 共享配置文件名--
+                candidatePaths.Add(System.IO.Path.Combine(appDataSharedDir, "ebox_export_config.json"));
+                // 优先级 3：当前插件安装目录下的本地数据与出厂默认模板路径（兜底）
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                // 加入插件本地 data 目录配置路径 --硬编码: 本地data配置路径--
+                candidatePaths.Add(System.IO.Path.Combine(baseDir, "data", "ebox_export_config.json"));
+                // 加入插件出厂默认模板配置路径 --硬编码: 出厂默认模板路径--
+                candidatePaths.Add(System.IO.Path.Combine(baseDir, "data", "defaults", "ebox_export_config.json"));
 
                 // 依次探测物理文件
                 foreach (var cfgPath in candidatePaths)

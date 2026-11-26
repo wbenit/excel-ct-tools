@@ -43,11 +43,11 @@ namespace ExcelAddInDemo
         /// </summary>
         private void InitializeFormProperties()
         {
-            // 设置窗体标题文本
-            this.Text = "用户身份认证与系统配置";
+            // 设置窗体标题文本（与 CAD 授权中心风格保持一致）
+            this.Text = "鑫壬报价 账号登录与授权";
 
-            // 设置窗体尺寸固定大小为 420x540 像素
-            this.ClientSize = new Size(420, 540);
+            // 设置紧凑尺寸大小（390x480 像素，适配浅灰授权卡片布局）
+            this.ClientSize = new Size(390, 480);
 
             // 设置窗体在屏幕中央弹出显示
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -61,8 +61,8 @@ namespace ExcelAddInDemo
             // 允许显示最小化按钮
             this.MinimizeBox = true;
 
-            // 设置窗体背景颜色为绿蓝相间深翠暗夜底色，杜绝加载过程色差闪烁
-            this.BackColor = Color.FromArgb(5, 24, 23);
+            // 设置窗体背景颜色为浅灰 #F0F2F5，与 CAD 登录页一致，杜绝加载过程色差闪烁
+            this.BackColor = Color.FromArgb(240, 242, 245);
         }
 
         /// <summary>
@@ -88,7 +88,7 @@ namespace ExcelAddInDemo
             try
             {
                 // 计算用户可写的本地 AppData 数据目录路径，防止默认写入 Program Files 导致的 E_ACCESSDENIED 权限拒绝异常
-                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExcelAddInDemo", "WebView2Data");
+                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
 
                 // 创建包含完整读写权限的缓存文件夹目录
                 Directory.CreateDirectory(userDataFolder);
@@ -172,11 +172,28 @@ namespace ExcelAddInDemo
                 if (!root.TryGetProperty("action", out var actionProp)) return;
                 string action = actionProp.GetString() ?? string.Empty;
 
-                // 动作 1：获取当前会话状态
+                // 动作 1：获取当前会话状态与授权快照
                 if (action == "getSession")
                 {
                     var sessionInfo = _authController.GetCurrentSessionInfo();
-                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "sessionInfo", data = sessionInfo }));
+                    var authStatus = Auth.PluginAuthService.Instance.GetStatusSnapshot();
+                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "sessionInfo", data = sessionInfo, authStatus = authStatus }));
+                    return;
+                }
+
+                // 动作 1.1：立即发起后台心跳同步并返回最新授权快照
+                if (action == "heartbeatNow")
+                {
+                    await Auth.PluginAuthService.Instance.HeartbeatOnceAsync();
+                    var authStatus = Auth.PluginAuthService.Instance.GetStatusSnapshot();
+                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "heartbeatResult", success = true, authStatus = authStatus }));
+                    return;
+                }
+
+                // 动作 1.2：关闭登录窗口
+                if (action == "closeWindow")
+                {
+                    SafeInvoke(() => this.Close());
                     return;
                 }
 
@@ -184,7 +201,8 @@ namespace ExcelAddInDemo
                 if (action == "logout")
                 {
                     _authController.Logout();
-                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "logoutResult", success = true, message = "已安全退出当前账号！" }));
+                    var authStatus = Auth.PluginAuthService.Instance.GetStatusSnapshot();
+                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "logoutResult", success = true, message = "已安全退出当前账号！", authStatus = authStatus }));
                     return;
                 }
 
