@@ -494,6 +494,168 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 格式化子图纸展示标签（带目录时拼接为 目录/图纸名，便于精确告警定位）
+        /// </summary>
+        /// <param name="dir">子图所属目录</param>
+        /// <param name="name">子图名称</param>
+        /// <returns>格式化后的展示标签</returns>
+        private static string FormatDwgEntryLabel(string dir, string name)
+        {
+            // 清洗目录与图纸名空白
+            string cleanDir = dir?.Trim() ?? string.Empty;
+            string cleanName = name?.Trim() ?? string.Empty;
+            // 若目录非空则返回带目录格式，否则返回纯图纸名
+            return !string.IsNullOrWhiteSpace(cleanDir) ? $"{cleanDir}/{cleanName}" : cleanName;
+        }
+
+        /// <summary>
+        /// 尝试将 AA 列图纸名与 AB 列目录按 '+' 拆分为一一对应的子图清单
+        /// 规则约束：存在 '+' 时要求 AA/AB 段数严格一致且不允许空段，不合规则直接返回错误信息
+        /// </summary>
+        /// <param name="rawDwgName">AA 列原始图纸名</param>
+        /// <param name="rawDwgDir">AB 列原始目录名</param>
+        /// <param name="entries">拆分后的 (目录, 图纸名) 有序列表</param>
+        /// <param name="errorMessage">校验失败时的错误说明</param>
+        /// <returns>是否拆分及校验成功</returns>
+        private static bool TrySplitComponentDwgEntries(
+            string? rawDwgName,
+            string? rawDwgDir,
+            out List<(string Dir, string Name)> entries,
+            out string? errorMessage)
+        {
+            // 初始化输出参数
+            entries = new List<(string Dir, string Name)>();
+            errorMessage = null;
+
+            // 若 AA 列未配置图纸名，保持空列表直接放行（由调用方按空图纸规则处理）
+            if (string.IsNullOrWhiteSpace(rawDwgName))
+            {
+                return true;
+            }
+
+            // 去除 AA/AB 列首尾空白字符
+            string trimmedName = rawDwgName.Trim();
+            string trimmedDir = rawDwgDir?.Trim() ?? string.Empty;
+
+            // 单图模式：AA 与 AB 均不含 '+' 时直接作为单条记录返回
+            if (!trimmedName.Contains("+") && !trimmedDir.Contains("+"))
+            {
+                entries.Add((trimmedDir, trimmedName));
+                return true;
+            }
+
+            // 组合模式：保留空段拆分，严禁自动忽略空段以防止静默错位
+            string[] nameParts = trimmedName.Split(new[] { '+' }, StringSplitOptions.None);
+            string[] dirParts = string.IsNullOrWhiteSpace(trimmedDir)
+                ? Array.Empty<string>()
+                : trimmedDir.Split(new[] { '+' }, StringSplitOptions.None);
+
+            // 校验 1：AA 列拆分后不允许存在空图纸名段
+            if (nameParts.Any(p => string.IsNullOrWhiteSpace(p)))
+            {
+                errorMessage = $"AA列组合图纸【{trimmedName}】按 '+' 拆分后存在空图纸名，请修正后重试！";
+                return false;
+            }
+
+            // 校验 2：AA 列为组合图纸但 AB 列目录为空，直接拒绝推算
+            if (dirParts.Length == 0)
+            {
+                errorMessage = $"AA列组合图纸【{trimmedName}】包含 {nameParts.Length} 个子图，但AB列目录为空，无法一一对应，请补充以 '+' 分隔的目录！";
+                return false;
+            }
+
+            // 校验 3：AB 列拆分后不允许存在空目录段
+            if (dirParts.Any(p => string.IsNullOrWhiteSpace(p)))
+            {
+                errorMessage = $"AB列组合目录【{trimmedDir}】按 '+' 拆分后存在空目录段，请修正后重试！";
+                return false;
+            }
+
+            // 校验 4：AA 列图纸段数与 AB 列目录段数必须严格一致
+            if (nameParts.Length != dirParts.Length)
+            {
+                errorMessage = $"AA列图纸【{trimmedName}】({nameParts.Length} 项) 与AB列目录【{trimmedDir}】({dirParts.Length} 项) 数量不一致，已拒绝推算！";
+                return false;
+            }
+
+            // 全部校验通过，按索引一一配对组装子图列表
+            for (int k = 0; k < nameParts.Length; k++)
+            {
+                entries.Add((dirParts[k].Trim(), nameParts[k].Trim()));
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 仅从内存尺寸字典中按多通道键匹配单张子图的 DWG 尺寸（不触发 SQLite 单条查询）
+        /// </summary>
+        /// <param name="dwgDir">子图目录</param>
+        /// <param name="dwgName">子图名称</param>
+        /// <param name="dwgDimMap">内存尺寸字典</param>
+        /// <param name="dimItem">命中的尺寸实体</param>
+        /// <returns>是否命中字典</returns>
+        private static bool TryGetDwgDimensionFromMap(
+            string dwgDir,
+            string dwgName,
+            Dictionary<string, DwgDimensionItem> dwgDimMap,
+            out DwgDimensionItem? dimItem)
+        {
+            // 初始化输出变量
+            dimItem = null;
+            if (string.IsNullOrWhiteSpace(dwgName) || dwgDimMap == null) return false;
+
+            // 规范化图纸名及有/无 .dwg 扩展名双重形式
+            string cleanDwg = dwgName.Trim();
+            string dwgWithExt = cleanDwg.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? cleanDwg : cleanDwg + ".dwg";
+            string dwgWithoutExt = Path.GetFileNameWithoutExtension(cleanDwg);
+
+            // 构造带目录的相对路径双重形式
+            string dir = dwgDir?.Trim() ?? string.Empty;
+            string relWithExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithExt}" : dwgWithExt;
+            string relWithoutExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithoutExt}" : dwgWithoutExt;
+
+            // 多维 Key 依次在内存字典中检索（带目录全名 -> 带目录无后缀 -> 纯图名带后缀 -> 纯图名无后缀）
+            return dwgDimMap.TryGetValue(PersonalComponentDbService.NormalizeDwgKey(relWithExt), out dimItem)
+                || dwgDimMap.TryGetValue(PersonalComponentDbService.NormalizeDwgKey(relWithoutExt), out dimItem)
+                || dwgDimMap.TryGetValue(dwgWithExt, out dimItem)
+                || dwgDimMap.TryGetValue(dwgWithoutExt, out dimItem);
+        }
+
+        /// <summary>
+        /// 检索单张子图的 DWG 三维尺寸（优先查内存字典，未命中时兜底查 SQLite）
+        /// </summary>
+        /// <param name="dwgDir">子图目录</param>
+        /// <param name="dwgName">子图名称</param>
+        /// <param name="dwgDimMap">内存尺寸字典</param>
+        /// <returns>命中的尺寸实体或 null</returns>
+        private static DwgDimensionItem? LookupDwgDimension(
+            string dwgDir,
+            string dwgName,
+            Dictionary<string, DwgDimensionItem> dwgDimMap)
+        {
+            // 先查内存预加载字典
+            if (TryGetDwgDimensionFromMap(dwgDir, dwgName, dwgDimMap, out var dimItem) && dimItem != null)
+            {
+                return dimItem;
+            }
+
+            // 校验图纸名有效性
+            if (string.IsNullOrWhiteSpace(dwgName)) return null;
+
+            // 构造带目录与不带目录的查询路径用于 SQLite 单条查库
+            string cleanDwg = dwgName.Trim();
+            string dwgWithExt = cleanDwg.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? cleanDwg : cleanDwg + ".dwg";
+            string dwgWithoutExt = Path.GetFileNameWithoutExtension(cleanDwg);
+            string dir = dwgDir?.Trim() ?? string.Empty;
+            string relWithExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithExt}" : dwgWithExt;
+            string relWithoutExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithoutExt}" : dwgWithoutExt;
+
+            // 从 SQLite 按带目录路径双重形式检索
+            return PersonalComponentDbService.GetDwgDimension(relWithExt)
+                ?? PersonalComponentDbService.GetDwgDimension(relWithoutExt);
+        }
+
+        /// <summary>
         /// 纯 CAD 图块真实宽度驱动的模数计算方法：
         /// 判定整柜元器件是否 100% 全为模数化元器件；
         /// 依次提取 AA/AB 列对应图纸在 AutoCAD/SQLite 中的真实物理宽度，除以 18 得到模数位数并累加；
@@ -563,51 +725,54 @@ namespace ExcelAddInDemo
                     continue;
                 }
 
-                // 从 CAD/SQLite 尺寸字典中多维度检索物理尺寸
-                DwgDimensionItem? dimItem = null;
-                // 清洗图纸名
-                string cleanDwg = comp.DwgName.Trim();
-                // 构造带后缀文件名
-                string dwgWithExt = cleanDwg.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? cleanDwg : cleanDwg + ".dwg";
-                // 提取无后缀图名
-                string dwgWithoutExt = Path.GetFileNameWithoutExtension(cleanDwg);
-                // 提取目录路径
-                string dir = comp.DwgDir?.Trim() ?? string.Empty;
-                // 构造带目录相对路径
-                string relWithExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithExt}" : dwgWithExt;
-                // 构造带目录无后缀相对路径
-                string relWithoutExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithoutExt}" : dwgWithoutExt;
-
-                // 检索字典命中
-                if (!dwgDimMap.TryGetValue(PersonalComponentDbService.NormalizeDwgKey(relWithExt), out dimItem) &&
-                    !dwgDimMap.TryGetValue(PersonalComponentDbService.NormalizeDwgKey(relWithoutExt), out dimItem) &&
-                    !dwgDimMap.TryGetValue(dwgWithExt, out dimItem) &&
-                    !dwgDimMap.TryGetValue(dwgWithoutExt, out dimItem))
+                // 尝试按 '+' 拆分组合图纸与目录，不合规则直接报错
+                if (!TrySplitComponentDwgEntries(comp.DwgName, comp.DwgDir, out var dwgEntries, out string? splitErr))
                 {
-                    // 字典未命中时尝试单条查库
-                    dimItem = PersonalComponentDbService.GetDwgDimension(relWithExt)
-                           ?? PersonalComponentDbService.GetDwgDimension(relWithoutExt);
-                }
-
-                // 校验 CAD 测算的物理宽度有效性
-                if (dimItem == null || dimItem.Width <= 0)
-                {
-                    // 规则 9 约束：尺寸未获取到，严禁私自瞎猜尺寸
-                    calcWarnings.Add($"【PZ30优先阻断】第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】图纸【{comp.DwgName}】未能从CAD提取到确定宽度，无法计算模数！");
-                    // 标记尺寸缺失
+                    // 记录组合图纸/目录格式阻断告警
+                    calcWarnings.Add($"【PZ30优先阻断】第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】{splitErr}");
                     hasMissingDimension = true;
                     continue;
                 }
 
-                // 核心换算：CAD真实物理宽度除以 18mm 四舍五入取整得出单台模数位
-                int singleMod = (int)Math.Round(dimItem.Width / 18.0);
-                // 保底单台至少为 1 位
-                if (singleMod <= 0) singleMod = 1;
-
-                // 单项占用模数 = 单台模数位 * 数量
+                // 记录当前元件缺失确定宽度的子图展示名集合
+                var missingSubLabels = new List<string>();
                 int qty = comp.Quantity > 0 ? comp.Quantity : 1;
-                // 累加单项模数
-                accumulatedDigits += singleMod * qty;
+
+                // 逐个子图独立查库计算模数并累加
+                foreach (var entry in dwgEntries)
+                {
+                    // 从字典或 SQLite 检索该子图物理尺寸
+                    DwgDimensionItem? dimItem = LookupDwgDimension(entry.Dir, entry.Name, dwgDimMap);
+
+                    // 校验 CAD 测算的物理宽度有效性
+                    if (dimItem == null || dimItem.Width <= 0)
+                    {
+                        // 登记缺失宽度的具体子图纸名
+                        missingSubLabels.Add(FormatDwgEntryLabel(entry.Dir, entry.Name));
+                        hasMissingDimension = true;
+                        continue;
+                    }
+
+                    // 核心换算：单张子图 CAD 真实物理宽度除以 18mm 四舍五入取整得出模数位
+                    int singleMod = (int)Math.Round(dimItem.Width / 18.0);
+                    // 保底单子图至少为 1 位
+                    if (singleMod <= 0) singleMod = 1;
+                    // 累加该子图模数（模数位 * 数量）
+                    accumulatedDigits += singleMod * qty;
+                }
+
+                // 若存在未获取宽度的子图，按单图或组合图分别输出精准告警
+                if (missingSubLabels.Count > 0)
+                {
+                    if (dwgEntries.Count == 1)
+                    {
+                        calcWarnings.Add($"【PZ30优先阻断】第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列图纸【{missingSubLabels[0]}】未能从CAD提取到确定宽度，无法计算模数！");
+                    }
+                    else
+                    {
+                        calcWarnings.Add($"【PZ30优先阻断】第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列组合图纸【{comp.DwgName}】中子图【{string.Join("、", missingSubLabels)}】未能从CAD提取到确定宽度，无法计算模数！");
+                    }
+                }
             }
 
             // 若存在未获取尺寸的图纸，按规则 9 拒绝兜底，推导失败
@@ -788,14 +953,27 @@ namespace ExcelAddInDemo
             // 元件名称 -> 数量汇总字典
             Dictionary<string, int> componentNameCountMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            // 批量提取整柜关联的 DWG 检索 Key (包含带目录与纯图名)
+            // 批量提取整柜关联的 DWG 检索 Key (按 '+' 拆分组合图纸与目录，同时覆盖带目录与纯图名、带/不带.dwg后缀)
             var dwgKeys = new List<string>();
             foreach (var c in scanData.Components)
             {
-                if (!string.IsNullOrWhiteSpace(c.DwgName))
+                // 跳过拆分失败或未配置图纸的条目（后续遍历阶段统一输出阻断告警）
+                if (!TrySplitComponentDwgEntries(c.DwgName, c.DwgDir, out var entries, out _)) continue;
+                foreach (var entry in entries)
                 {
-                    if (!string.IsNullOrWhiteSpace(c.DwgDir)) dwgKeys.Add($"{c.DwgDir}/{c.DwgName}");
-                    dwgKeys.Add(c.DwgName);
+                    // 规范化子图纸名及有无 .dwg 后缀形式
+                    string cleanSub = entry.Name.Trim();
+                    string subWithExt = cleanSub.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? cleanSub : cleanSub + ".dwg";
+                    string subWithoutExt = Path.GetFileNameWithoutExtension(cleanSub);
+
+                    // 登记带目录相对路径与纯图纸名候选键
+                    if (!string.IsNullOrWhiteSpace(entry.Dir))
+                    {
+                        dwgKeys.Add($"{entry.Dir}/{subWithExt}");
+                        dwgKeys.Add($"{entry.Dir}/{subWithoutExt}");
+                    }
+                    dwgKeys.Add(subWithExt);
+                    dwgKeys.Add(subWithoutExt);
                 }
             }
             // 批量从 SQLite 数据库获取已收录的 DWG 三维尺寸字典 (毫秒级零延迟查库)
@@ -810,36 +988,37 @@ namespace ExcelAddInDemo
             var missingDwgPaths = new List<string>();
             var checkedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 遍历当前箱柜元器件排查缺失尺寸的物理图纸
+            // 遍历当前箱柜元器件（按 '+' 拆分子图后）排查缺失尺寸的物理图纸
             foreach (var c in scanData.Components)
             {
-                // 若无图纸名称配置则跳过
-                if (string.IsNullOrWhiteSpace(c.DwgName)) continue;
+                // 尝试拆分子图，若拆分失败或为空则跳过物理探测
+                if (!TrySplitComponentDwgEntries(c.DwgName, c.DwgDir, out var entries, out _) || entries.Count == 0) continue;
 
-                // 构建带目录相对路径 Key 与规范化键
-                string keyWithDir = !string.IsNullOrWhiteSpace(c.DwgDir) ? $"{c.DwgDir}/{c.DwgName}" : c.DwgName;
-                string normKey = PersonalComponentDbService.NormalizeDwgKey(keyWithDir);
-
-                // 检查是否已经在 SQLite 缓存字典中存在有效长宽尺寸
-                bool hasDim = (dwgDimMap.TryGetValue(normKey, out var existingItem) && existingItem != null && existingItem.Width > 0 && existingItem.Height > 0)
-                           || (dwgDimMap.TryGetValue(c.DwgName, out existingItem) && existingItem != null && existingItem.Width > 0 && existingItem.Height > 0);
-
-                // 若未收录有效尺寸且图纸库根物理目录存在，探测磁盘物理文件是否存在
-                if (!hasDim && isDwgDirValid)
+                // 逐个子图检查 SQLite 缓存命中情况
+                foreach (var entry in entries)
                 {
-                    // 保证图纸文件名具备 .dwg 后缀
-                    string fileName = c.DwgName.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? c.DwgName : c.DwgName + ".dwg";
-                    // 拼接物理磁盘完整路径：baseDir / dwgDir / dwgName.dwg
-                    string fullPath = !string.IsNullOrWhiteSpace(c.DwgDir)
-                        ? Path.Combine(baseDwgDir, c.DwgDir, fileName)
-                        : Path.Combine(baseDwgDir, fileName);
+                    // 检查是否已经在 SQLite 缓存字典中存在有效长宽尺寸
+                    bool hasDim = TryGetDwgDimensionFromMap(entry.Dir, entry.Name, dwgDimMap, out var existingItem)
+                               && existingItem != null && existingItem.Width > 0 && existingItem.Height > 0;
 
-                    // 校验磁盘物理文件真实存在且未被重复记录 (优先从内存字典命中，杜绝网盘同步锁卡顿)
-                    bool isFileExists = _existingDwgFileCache.GetOrAdd(fullPath, p => File.Exists(p));
-                    if (isFileExists && checkedPaths.Add(fullPath))
+                    // 若未收录有效尺寸且图纸库根物理目录存在，探测磁盘物理文件是否存在
+                    if (!hasDim && isDwgDirValid)
                     {
-                        // 记录待向 AutoCAD 索取尺寸测算的物理路径
-                        missingDwgPaths.Add(fullPath);
+                        // 保证图纸文件名具备 .dwg 后缀并统一子目录路径分隔符
+                        string fileName = entry.Name.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? entry.Name : entry.Name + ".dwg";
+                        string normalizedSubDir = entry.Dir.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+                        // 拼接物理磁盘完整路径：baseDir / subDir / fileName.dwg
+                        string fullPath = !string.IsNullOrWhiteSpace(normalizedSubDir)
+                            ? Path.Combine(baseDwgDir, normalizedSubDir, fileName)
+                            : Path.Combine(baseDwgDir, fileName);
+
+                        // 校验磁盘物理文件真实存在且未被重复记录 (优先从内存字典命中，杜绝网盘同步锁卡顿)
+                        bool isFileExists = _existingDwgFileCache.GetOrAdd(fullPath, p => File.Exists(p));
+                        if (isFileExists && checkedPaths.Add(fullPath))
+                        {
+                            // 记录待向 AutoCAD 索取尺寸测算的物理路径
+                            missingDwgPaths.Add(fullPath);
+                        }
                     }
                 }
             }
@@ -1010,67 +1189,94 @@ namespace ExcelAddInDemo
                 // 计算元件占用面积与接线空间 (依据电流门限与规则梯度)
                 int wireSpace = GetWiringSpace(effectiveCurrent, comp.Name, rules.ShellRules.WiringSpaceGradients);
 
-                // 优先从 DWG 尺寸字典中检索该元器件真实外形尺寸与进深 (多通道带/不带.dwg精准匹配)
-                DwgDimensionItem? dimItem = null;
-                if (!string.IsNullOrWhiteSpace(comp.DwgName))
+                // 尝试按 '+' 拆分 AA 列图纸与 AB 列目录，严格校验一一对应
+                bool splitOk = TrySplitComponentDwgEntries(comp.DwgName, comp.DwgDir, out var dwgEntries, out string? splitErr);
+
+                // 初始化单元件各子图聚合指标（总宽、最大高、最大深、独立面积累加和）
+                double sumSubWidth = 0.0;
+                double maxSubHeight = 0.0;
+                double maxSubDepth = 0.0;
+                double compSubAreaSum = 0.0;
+                int matchedSubCount = 0;
+                var missingSubLabels = new List<string>();
+
+                // 分支 1：组合图纸或目录拆分格式不合规，直接报错阻断
+                if (!splitOk)
                 {
-                    // 规范化当前图纸名及其有无扩展名双重形式
-                    string cleanDwg = comp.DwgName.Trim();
-                    string dwgWithExt = cleanDwg.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? cleanDwg : cleanDwg + ".dwg";
-                    string dwgWithoutExt = Path.GetFileNameWithoutExtension(cleanDwg);
-
-                    // 构造带目录的相对路径双重形式
-                    string dir = comp.DwgDir?.Trim() ?? string.Empty;
-                    string relWithExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithExt}" : dwgWithExt;
-                    string relWithoutExt = !string.IsNullOrWhiteSpace(dir) ? $"{dir}/{dwgWithoutExt}" : dwgWithoutExt;
-
-                    // 多维 Key 容错检索（带目录全名、带目录无后缀、纯图名带后缀、纯图名无后缀）
-                    if (!dwgDimMap.TryGetValue(PersonalComponentDbService.NormalizeDwgKey(relWithExt), out dimItem) &&
-                        !dwgDimMap.TryGetValue(PersonalComponentDbService.NormalizeDwgKey(relWithoutExt), out dimItem) &&
-                        !dwgDimMap.TryGetValue(dwgWithExt, out dimItem) &&
-                        !dwgDimMap.TryGetValue(dwgWithoutExt, out dimItem))
-                    {
-                        // 字典均未命中时尝试单条兜底查库（双形式尝试）
-                        dimItem = PersonalComponentDbService.GetDwgDimension(relWithExt)
-                               ?? PersonalComponentDbService.GetDwgDimension(relWithoutExt);
-                    }
+                    // 标记尺寸无效并记录拆分错误提示
+                    comp.HasRealDimensions = false;
+                    calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】{splitErr}");
                 }
-
-                int compWidth = 0;
-                int compHeight = 0;
-                // 若成功获取到确定的 CAD 真实外形长宽
-                if (dimItem != null && dimItem.Width > 0 && dimItem.Height > 0)
+                // 分支 2：未配置图纸（AA 列为空），保持原有约定静默跳过不报错
+                else if (dwgEntries.Count == 0)
                 {
-                    // 采用确定的 CAD 真实长宽
-                    compWidth = (int)Math.Round(dimItem.Width);
-                    compHeight = (int)Math.Round(dimItem.Height);
-                    comp.RealWidth = dimItem.Width;
-                    comp.RealHeight = dimItem.Height;
-                    comp.RealDepth = dimItem.Depth;
-                    comp.HasRealDimensions = true;
-                    realDimsCount++;
+                    comp.HasRealDimensions = false;
                 }
+                // 分支 3：存在 1 个或多个子图，逐个独立查库提取三维尺寸并单独计算面积
                 else
                 {
-                    // 标记未获取到真实尺寸
-                    comp.HasRealDimensions = false;
-                    // 用户明确要求：若 AA列(图纸)与 AB列(目录)无内容，直接跳过不需要提示报错；仅在配置了图纸却未获取到尺寸时才记录错误
-                    if (!string.IsNullOrWhiteSpace(comp.DwgName))
+                    foreach (var entry in dwgEntries)
                     {
-                        calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】图纸【{comp.DwgName}】未能从 CAD 提取到确定的外形尺寸，已拒绝使用经验尺寸兜底！");
+                        // 检索当前子图的 CAD 真实外形尺寸
+                        var subDim = LookupDwgDimension(entry.Dir, entry.Name, dwgDimMap);
+                        if (subDim != null && subDim.Width > 0 && subDim.Height > 0)
+                        {
+                            // 各子图独立取整并单独累加占用面积
+                            int subW = (int)Math.Round(subDim.Width);
+                            int subH = (int)Math.Round(subDim.Height);
+                            compSubAreaSum += subW * (subH + wireSpace) * comp.Quantity;
+
+                            // 累加有效宽度并更新最大高度与最大进深
+                            sumSubWidth += subDim.Width;
+                            if (subDim.Height > maxSubHeight) maxSubHeight = subDim.Height;
+                            if (subDim.Depth > maxSubDepth) maxSubDepth = subDim.Depth;
+                            matchedSubCount++;
+                        }
+                        else
+                        {
+                            // 记录缺失确定尺寸的具体子图纸名
+                            missingSubLabels.Add(FormatDwgEntryLabel(entry.Dir, entry.Name));
+                        }
+                    }
+
+                    // 将已提取到的子图尺寸汇总回填至元器件模型（用于最大进深安全校验）
+                    if (matchedSubCount > 0)
+                    {
+                        comp.RealWidth = sumSubWidth;
+                        comp.RealHeight = maxSubHeight;
+                        comp.RealDepth = maxSubDepth;
+                    }
+
+                    // 仅当全部子图均成功提取到确定尺寸时才计入完整有效项
+                    if (missingSubLabels.Count == 0 && matchedSubCount > 0)
+                    {
+                        comp.HasRealDimensions = true;
+                        realDimsCount++;
+                    }
+                    else
+                    {
+                        // 存在任意缺失尺寸的子图，标记不完整并指明具体缺失的子图纸名
+                        comp.HasRealDimensions = false;
+                        if (dwgEntries.Count == 1)
+                        {
+                            calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列图纸【{missingSubLabels[0]}】未能从 CAD 提取到确定的外形尺寸，已拒绝使用经验尺寸兜底！");
+                        }
+                        else
+                        {
+                            calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列组合图纸【{comp.DwgName}】中子图【{string.Join("、", missingSubLabels)}】未能从 CAD 提取到确定的外形尺寸，已拒绝使用经验尺寸兜底！");
+                        }
                     }
                 }
 
-                // 首个总开关特殊处理
+                // 首个总开关特殊处理（取各子图最大高度叠加接线空间）
                 if (i == 0 && mainSwitchHeight == 0)
                 {
-                    mainSwitchHeight = compHeight + wireSpace;
+                    mainSwitchHeight = (int)Math.Round(maxSubHeight) + wireSpace;
                 }
                 else if (!comp.IsFireTransformer && !comp.IsCurrentTransformer)
                 {
-                    // 分支元件面积累加
-                    double singleArea = compWidth * (compHeight + wireSpace) * comp.Quantity;
-                    totalComponentArea += singleArea;
+                    // 分支元件面积累加（已按各子图独立尺寸与接线空间求和）
+                    totalComponentArea += compSubAreaSum;
                 }
             }
 
@@ -2737,20 +2943,45 @@ namespace ExcelAddInDemo
 
                 if (isCandidateCabinet)
                 {
-                    // 落地柜可用面积计算
-                    double availableArea = (w - 120) * (h - 250 - mainSwitchReserveHeight) - 20000;
-                    if (compArea <= 0) return sizeStr;
-                    if (availableArea / compArea >= shellConfig.CabinetAreaSafetyFactor && h >= shellConfig.CabinetMinHeight)
+                    // 落地柜必须首先满足配置中的最小高度门限，避免无分支元件时误选小箱体
+                    if (h < shellConfig.CabinetMinHeight) continue;
+
+                    // 计算扣除左右边距后的落地柜有效净宽
+                    int remainWidth = w - 120;
+                    // 计算扣除上下边距与总开关预留高度后的落地柜有效净高
+                    int remainHeight = h - 250 - mainSwitchReserveHeight;
+                    // 若净宽或净高不足以容纳总开关与基本边距，跳过当前规格
+                    if (remainWidth <= 0 || remainHeight < 0) continue;
+
+                    // 计算落地柜实际可用安装面积 (扣除固定预留区 20000 mm²)
+                    double availableArea = (double)remainWidth * remainHeight - 20000;
+                    // 无分支元件面积时，仅在可用面积非负时命中
+                    if (compArea <= 0)
+                    {
+                        if (availableArea >= 0) return sizeStr;
+                        continue;
+                    }
+                    // 存在分支元件时，校验可用面积与元件面积的安全容积率
+                    if (availableArea > 0 && availableArea / compArea >= shellConfig.CabinetAreaSafetyFactor)
                     {
                         return sizeStr;
                     }
                 }
                 else
                 {
-                    // 配电箱可用面积计算
-                    double availableArea = (w - 100) * (h - 80 - mainSwitchReserveHeight);
+                    // 计算扣除左右边距后的配电箱有效净宽
+                    int remainWidth = w - 100;
+                    // 计算扣除上下边距与总开关预留高度后的配电箱有效净高
+                    int remainHeight = h - 80 - mainSwitchReserveHeight;
+                    // 若净宽或净高不足以容纳总开关与基本边距，跳过当前规格
+                    if (remainWidth <= 0 || remainHeight < 0) continue;
+
+                    // 计算配电箱实际可用安装面积
+                    double availableArea = (double)remainWidth * remainHeight;
+                    // 无分支元件面积时，已确保净宽净高有效即可直接命中
                     if (compArea <= 0) return sizeStr;
-                    if (availableArea / compArea >= shellConfig.BoxAreaSafetyFactor)
+                    // 存在分支元件时，校验可用面积与元件面积的安全容积率
+                    if (availableArea > 0 && availableArea / compArea >= shellConfig.BoxAreaSafetyFactor)
                     {
                         return sizeStr;
                     }

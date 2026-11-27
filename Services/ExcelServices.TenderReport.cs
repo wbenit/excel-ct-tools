@@ -1818,6 +1818,11 @@ namespace ExcelAddInDemo
                     // 8. 批量套用模板格式：先用数据母版铺满全区底板，再按行分组批量覆盖样式
                     if (lastSumRow >= startSumRow)
                     {
+                        // 将数据行母版序号列设为常规格式，避免模板文本格式 "@" 导致 =HYPERLINK 公式被当纯文本显示
+                        if (colCabSeq > 0)
+                        {
+                            sumSheet.Cells[safeTplBaseRow + 2, colCabSeq].NumberFormat = "General";
+                        }
                         sumSheet.Rows[safeTplBaseRow + 2].Copy(sumSheet.Rows[$"{startSumRow}:{lastSumRow}"]);
                     }
                     BatchClearRows(sumSheet, blankGapRows);
@@ -2430,6 +2435,8 @@ namespace ExcelAddInDemo
                 detSheet.Range[$"A11:Z{Math.Max(10000, lastUsedRow + 20)}"].Clear();
                 templateDetSheet.Rows[13].Copy(detSheet.Rows[$"{startRow}:{lastUsedRow}"]);
                 BatchClearRows(detSheet, blankGapRows);
+                // 将箱柜信息行母版第 1 列设为常规格式，避免模板文本格式 "@" 导致反向跳转 =HYPERLINK 公式被当纯文本显示
+                templateDetSheet.Cells[11, 1].NumberFormat = "General";
                 BatchCopyTemplateRow(templateDetSheet.Rows[11], detSheet, cabInfoRows);
                 BatchCopyTemplateRow(templateDetSheet.Rows[12], detSheet, compHeaderRows);
                 BatchCopyTemplateRow(templateDetSheet.Rows[14], detSheet, cabTotalRows);

@@ -1,3 +1,16 @@
+- **【修复常规投标报表第一列 `=HYPERLINK` 公式显示为纯文本问题】([`Services/ExcelServices.TenderReport.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.TenderReport.cs))**：
+  1. **问题根因**：`Resources\TenderReport_Regular.xlsx` 中《屏柜汇总表》第 13 行 `A13` 与《屏柜分项表》第 11 行 `A11` 母版单元格数字格式为文本格式（`numFmtId=49`，即 `"@"`），导致整表矩阵写入 `=HYPERLINK(...)` 公式时被 Excel 视为纯文本字面量。
+  2. **修复落地**：在 `PopulateSummaryWorksheet` 复制箱柜数据行母版前将 `sumSheet.Cells[safeTplBaseRow + 2, colCabSeq].NumberFormat` 设为 `"General"`；在 `PopulateSingleDetailSheet` 复制箱柜信息行母版前将 `templateDetSheet.Cells[11, 1].NumberFormat` 设为 `"General"`（仅修改临时母版副本，不改动磁盘模板）。
+  3. **编译与产物同步**：`dotnet build E:\Ace\excel-ct-tools\ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore` 编译 **0 错误**，已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\` 并校验 SHA256 一致。
+
+- **【壳体推算与 PZ30 优先模数计算支持按 `+` 拆分 AA 列图纸与 AB 列目录】([`Services/ExcelServices.CabinetAuxCalc.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.CabinetAuxCalc.cs))**：
+  1. **严格拆分与一一对应校验 (`TrySplitComponentDwgEntries`)**：当 AA 列图纸或 AB 列目录包含 `+` 时，按 `+` 保留空段拆分；若存在空段、AB 列为空或两列段数不一致，直接输出明确阻断告警（含 `AA列`/`AB列` 关键词，前端看板自动定位至 `AA` 列），不做静默错位兜底。
+  2. **统一查库与 CAD 探测 (`LookupDwgDimension` / `TryGetDwgDimensionFromMap`)**：批量 SQLite 预查、本地磁盘 DWG 探测与 AutoCAD 管道静默提取同步按拆分后的各子图分别生成检索键与物理路径。
+  3. **各子图独立计算与精确缺图告警**：
+     - 普通壳体推算 (`CalculateCabinetAuxAndShell`)：各子图独立查库后分别计算 `子图宽 × (子图高 + wireSpace) × 数量` 再求和，总开关取各子图最大高度，最大进深取各子图最大值；任一子图无尺寸时精确提示缺失的子图纸名。
+     - PZ30 优先模数计算 (`TryCalculateModularCabinetDigitsFromCad`)：同步支持按 `+` 拆分后逐个子图取 CAD 真实宽度除以 18 累加模数，缺图时精确指明具体缺失的子图纸名。
+  4. **编译与产物同步**：`dotnet build E:\Ace\excel-ct-tools\ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore` 编译 **0 错误**，已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\` 并校验 SHA256 一致。
+
 - **【图纸参数匹配支持携带子文件夹完整相对路径写入 Excel（`接触器/良信`）】([`Resources/component_param_match.html`](file:///e:/Ace/excel-ct-tools/Resources/component_param_match.html), [`publish/Resources/component_param_match.html`](file:///e:/Ace/excel-ct-tools/publish/Resources/component_param_match.html))**：
   1. **前端相对路径计算 (`applyScanResult`)**：将 `currentFolderName` 从仅截取最后一级目录名，改造为基于 `baseDirectory` 计算完整相对路径（统一转为正斜杠 `/` 分隔，例如 `接触器/良信`、`接触器/良信/子系列`；根目录为空字符串 `""`）。
   2. **同步交付**：已同步更新 `publish/Resources/component_param_match.html`，编译 **0 错误**。
@@ -4485,5 +4498,17 @@
 - **异步调度与实时进度条 (`Controllers/TenderReportRegularController.cs`, `Forms/TenderReportRegularForm.cs`, `Resources/tender_report_regular.html`)**:
   - 控制器透传 `onProgress`；窗体在 `exportReport` 指令中通过 `ExcelAsyncUtil.QueueAsMacro` 异步执行，实时推送 `exportProgress` 消息并调用 `Application.DoEvents()` 刷新渲染。
   - 前端 `tender_report_regular.html` 新增主题色 `#009688` 全屏半透明进度遮罩卡片（含纯 CSS 旋转加载圆环、Element Plus 进度条与阶段提示文案）。
+- **Verification**:
+  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
+
+## 2026-11-27 【智能辅材与壳体计算】修复无分支元件面积时壳体尺寸误匹配 400*500 的问题
+
+- **问题根因**:
+  - `Services/ExcelServices.CabinetAuxCalc.cs` 中的 `MatchOptimalShellSize` 在 `compArea <= 0`（如仅含主开关、互感器/火灾探测器，无分支元件面积）时，在校验 `h >= shellConfig.CabinetMinHeight`（落地柜最小高度）以及净宽/净高是否足以容纳主开关预留高度之前直接 `return sizeStr;`，导致如 630A 落地柜（`mainSwitchHeight = 790mm`）直接命中标准库首项 `400*500`。
+- **Completed**:
+  - `Services/ExcelServices.CabinetAuxCalc.cs`:
+    - 重构 `MatchOptimalShellSize`：
+      - 落地柜分支先校验 `h >= shellConfig.CabinetMinHeight` 与净宽 `w - 120 > 0`、净高 `h - 250 - mainSwitchReserveHeight >= 0`，`compArea <= 0` 时需满足 `availableArea >= 0` 才命中；
+      - 配电箱分支先校验净宽 `w - 100 > 0`、净高 `h - 80 - mainSwitchReserveHeight >= 0`，确保箱体高度足以容纳主开关自身高度、接线空间及互感器预留高度后再在 `compArea <= 0` 时命中。
 - **Verification**:
   - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
