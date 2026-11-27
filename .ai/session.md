@@ -4459,3 +4459,18 @@
     - 在批量回写 `this.Invoke` 前增加 `!this.IsDisposed && this.IsHandleCreated` 保护。
 - **Verification**:
   - `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
+
+## 2026-11-27 【投标报表】修复导出报表未区分无明细箱柜的问题
+
+- **问题根因**:
+  - `TenderReportCabinetItem` 模型及 `CollectFullCategoryDetails` 未区分 `cabAnchor.Det == null` 的纯汇总无明细箱柜；
+  - `PopulateSingleDetailSheet` 无差别为无明细箱柜生成空分项明细块，导致 `cabPriceRefMap` 指向灰底元件表头行，`LinkSummaryCabinetPricesToDetail` 随后把《屏柜汇总表》中无明细箱柜单价覆写为错误跨表公式；
+  - `PopulateSummaryWorksheet` 在开启一键定位时也为无明细箱柜绑定了 `CabDetRef_*` 无效跳转超链接。
+- **Completed**:
+  - `Models/TenderReportModels.cs`: 为 `TenderReportCabinetItem` 新增 `IsNoDetail` 属性。
+  - `Services/ExcelServices.TenderReport.cs`:
+    - 在 `GetTenderReportInitialData` 与 `CollectFullCategoryDetails` 中依据 `Det == null` 标记 `IsNoDetail`；
+    - 在 `PopulateSummaryWorksheet` 中跳过为无明细箱柜绑定 `CabDetRef_*` 超链接；
+    - 在 `PopulateDetailWorksheets` 与 `PopulateSingleDetailSheet` 中跳过为无明细箱柜生成分项明细块与空分类分项表（同时保持 `globalCabIndex` 递增对齐，并将分页符改为写入下一台有明细箱柜前插入以避免末尾多余分页），从而保留无明细箱柜在汇总表中的原始固定单价。
+- **Verification**:
+  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过。

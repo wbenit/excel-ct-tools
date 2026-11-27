@@ -134,6 +134,9 @@ namespace ExcelAddInDemo.Models
         // 箱柜备注说明
         public string Remark { get; set; } = string.Empty;
 
+        // 是否为纯汇总无明细箱柜 (仅在顶部汇总表占 1 行，无明细行)
+        public bool IsNoDetail { get; set; } = false;
+
         // 原分类表中小计行的物理行号 (用于计费区域公式动态映射)
         public int OriginalSubsumRow { get; set; } = 0;
 

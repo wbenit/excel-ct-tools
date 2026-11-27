@@ -199,6 +199,8 @@ namespace ExcelAddInDemo
                                 Quantity = cabQty,
                                 UnitPrice = cabPrice,
                                 TotalPrice = cabPrice * cabQty,
+                                // 依据是否存在明细锚点标记是否为无明细箱柜
+                                IsNoDetail = (cab.Value.Det == null),
                                 Remark = cabRemark
                             });
                         }
@@ -503,7 +505,12 @@ namespace ExcelAddInDemo
                 for (int i = 0; i < validCabinets.Count; i++)
                 {
                     var cabAnchor = validCabinets[i].Value;
-                    var cabinetItem = new TenderReportCabinetItem { Index = i + 1 };
+                    // 依据是否存在明细锚点判定是否为无明细箱柜
+                    var cabinetItem = new TenderReportCabinetItem
+                    {
+                        Index = i + 1,
+                        IsNoDetail = (cabAnchor.Det == null)
+                    };
 
                     // 1. 提取箱柜基础汇总属性 (柜号、名称、型号、台数、单价、合价、备注)
                     if (cabAnchor.Sum != null)
@@ -1362,12 +1369,15 @@ namespace ExcelAddInDemo
                                 try { dataRange.WrapText = true; } catch { }
                             }
 
-                            // 若开启一键定位：为汇总表序号列绑定跳转到分项表对应箱柜定义名称的超链接
+                            // 若开启一键定位：仅对存在明细块的箱柜绑定跳转到分项表对应箱柜定义名称的超链接
                             if (settings.EnableOneKeyLocate)
                             {
                                 int tempStartGlobal = globalIndex - catItemCount;
                                 for (int k = 0; k < catItemCount; k++)
                                 {
+                                    // 无明细箱柜在分项表中无对应明细块，跳过超链接绑定避免无效跳转
+                                    if (cat.Cabinets[k].IsNoDetail) continue;
+
                                     int curGlobal = tempStartGlobal + k;
                                     int curRow = currentRow + k;
                                     try
@@ -1606,8 +1616,9 @@ namespace ExcelAddInDemo
             // 初始化返回的箱柜单价单元格引用字典
             var cabPriceRefMap = new Dictionary<int, (string SheetName, string CellRef)>();
 
-            // 若用户未勾选导出分项明细表，安全删除模板表后返回
-            if (!includeDetail)
+            // 若用户未勾选导出分项明细表，或所有分类均无有明细箱柜，安全删除模板表后返回
+            bool hasAnyDetailCab = categories != null && categories.Any(c => c.Cabinets != null && c.Cabinets.Any(cab => !cab.IsNoDetail));
+            if (!includeDetail || !hasAnyDetailCab)
             {
                 try { reportWb.Sheets["屏柜分项表"].Delete(); } catch { }
                 return cabPriceRefMap;
@@ -1636,6 +1647,13 @@ namespace ExcelAddInDemo
                 for (int i = 0; i < validCats.Count; i++)
                 {
                     var cat = validCats[i];
+                    // 若该分类下全部为无明细箱柜，跳过生成分项 Sheet 并推进全局序号以保持与汇总表对齐
+                    if (cat.Cabinets == null || !cat.Cabinets.Any(cab => !cab.IsNoDetail))
+                    {
+                        runningGlobalCabIndex += (cat.Cabinets?.Count ?? 0);
+                        continue;
+                    }
+
                     // 从模板克隆工作表至末尾
                     templateDetSheet.Copy(After: reportWb.Sheets[reportWb.Sheets.Count]);
                     dynamic catSheet = reportWb.Sheets[reportWb.Sheets.Count];
@@ -1780,6 +1798,8 @@ namespace ExcelAddInDemo
 
                     // 当前行游标，从第 11 行开始自顶向下单向克隆
                     int currentRow = 11;
+                    // 标记当前工作表是否已写入至少一台有明细箱柜，用于控制分页符位置
+                    bool hasWrittenDetailCab = false;
 
                     // 循环每个分类中的每个箱柜进行展开
                     for (int cIdx = 0; cIdx < categories.Count; cIdx++)
@@ -1789,6 +1809,24 @@ namespace ExcelAddInDemo
                         for (int cabIdx = 0; cabIdx < cat.Cabinets.Count; cabIdx++)
                         {
                             var cab = cat.Cabinets[cabIdx];
+                            // 无明细箱柜不生成分项明细块，仅递增全局序号保持与汇总表 1:1 对齐
+                            if (cab.IsNoDetail)
+                            {
+                                globalCabIndex++;
+                                continue;
+                            }
+
+                            // 打印设置：每台箱柜分页打印 (在上一台有明细箱柜之后、当前箱柜起始行之前插入水平分页符)
+                            if (hasWrittenDetailCab && settings.PrintSetting == "Paginated")
+                            {
+                                try
+                                {
+                                    // 在当前箱柜的起始位置插入水平分页符
+                                    detSheet.HPageBreaks.Add(detSheet.Cells[currentRow, 1]);
+                                }
+                                catch { }
+                            }
+
                             int thisCabStartRow = currentRow;
 
                             // ① 克隆箱柜信息栏 (浅蓝底色与单元格合并)
@@ -2108,19 +2146,8 @@ namespace ExcelAddInDemo
 
                             currentRow++;
 
-                            // ⑤ 打印设置：每台箱柜分页打印 (插入水平分页符)
-                            bool isLastCabInSheet = (cIdx == categories.Count - 1) && (cabIdx == cat.Cabinets.Count - 1);
-                            if (settings.PrintSetting == "Paginated" && !isLastCabInSheet)
-                            {
-                                try
-                                {
-                                    // 在下一个箱柜的起始位置插入水平分页符
-                                    detSheet.HPageBreaks.Add(detSheet.Cells[currentRow + 1, 1]);
-                                }
-                                catch { }
-                            }
-
-                            // 箱柜块之间空一行保持美观间距
+                            // 标记本工作表已写入有明细箱柜，并空出一行保持美观间距
+                            hasWrittenDetailCab = true;
                             currentRow++;
 
                             // 当前箱柜整块数据（信息栏、表头栏、元器件、费用项及总计行）全部生成完毕后
