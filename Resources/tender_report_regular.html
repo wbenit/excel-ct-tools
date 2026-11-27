@@ -222,6 +222,65 @@
         font-size: 12px !important;
         padding-left: 6px !important;
       }
+
+      /* 导出进度全屏遮罩与卡片样式 (主色调 #009688，对齐项目规范) */
+      .progress-overlay {
+        position: fixed;
+        top: 38px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(2px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+      }
+      /* 进度卡片容器 */
+      .progress-card {
+        width: 420px;
+        max-width: calc(100% - 32px);
+        background: #ffffff;
+        border: 1px solid #b2dfdb;
+        border-radius: 8px;
+        padding: 22px 26px;
+        box-shadow: 0 8px 24px rgba(0, 150, 136, 0.15);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      /* 进度卡片标题栏 */
+      .progress-card-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #00796b;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      /* 纯 CSS 旋转圆环动画，免除外部图标库依赖 */
+      .progress-spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid #b2dfdb;
+        border-top-color: #009688;
+        border-radius: 50%;
+        animation: progressSpin 0.8s linear infinite;
+        flex-shrink: 0;
+      }
+      /* 阶段进度提示文字 */
+      .progress-card-tip {
+        font-size: 12px;
+        color: #64748b;
+        min-height: 18px;
+        line-height: 18px;
+      }
+      @keyframes progressSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
     </style>
   </head>
   <body>
@@ -626,6 +685,26 @@
           🚀 立即生成常规投标报表
         </el-button>
       </div>
+
+      <!-- 报表导出实时动态进度遮罩卡片 -->
+      <div v-if="isExporting" class="progress-overlay">
+        <div class="progress-card">
+          <div class="progress-card-title">
+            <!-- 纯 CSS 旋转圆环动画 -->
+            <span class="progress-spinner"></span>
+            <span>正在生成常规样式投标报表...</span>
+          </div>
+          <!-- Element Plus 进度条组件 (主色调 #009688) -->
+          <el-progress
+            :percentage="exportProgress"
+            :stroke-width="12"
+            color="#009688"
+            :status="exportProgress === 100 ? 'success' : ''"
+          ></el-progress>
+          <!-- 实时阶段提示文字 -->
+          <div class="progress-card-tip">{{ exportProgressText }}</div>
+        </div>
+      </div>
     </div>
 
     <script>
@@ -653,6 +732,10 @@
           const categories = ref([]);
           // 导出加载中状态
           const isExporting = ref(false);
+          // 导出实时百分比进度 (0~100)
+          const exportProgress = ref(0);
+          // 导出当前阶段状态提示文案
+          const exportProgressText = ref("正在准备导出报表...");
 
           // 导出选项
           const exportConfig = ref({
@@ -831,6 +914,9 @@
               return;
             }
 
+            // 重置并开启实时进度遮罩状态
+            exportProgress.value = 2;
+            exportProgressText.value = "正在初始化报表导出引擎...";
             isExporting.value = true;
             const payload = {
               projectInfo: projectInfo.value,
@@ -934,7 +1020,18 @@
                         Object.assign(reportSettings.value, rawSettings);
                       }
                     }
+                  } else if (data.action === "exportProgress") {
+                    // 实时更新导出进度百分比与当前阶段提示文案
+                    const pct = Number(data.percent);
+                    if (!isNaN(pct)) {
+                      exportProgress.value = Math.max(0, Math.min(100, pct));
+                    }
+                    if (data.message) {
+                      exportProgressText.value = data.message;
+                    }
                   } else if (data.action === "exportReportResult") {
+                    // 收到最终结果后拉满进度条并关闭遮罩
+                    exportProgress.value = 100;
                     isExporting.value = false;
                     const res = data.payload || {};
                     console.log("[TenderReport] 收到导出响应 payload:", res);
@@ -991,6 +1088,8 @@
             categories,
             exportConfig,
             isExporting,
+            exportProgress,
+            exportProgressText,
             selectedCount,
             selectedCabinetCount,
             selectedTotalAmount,

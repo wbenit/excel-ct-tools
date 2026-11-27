@@ -196,19 +196,61 @@ namespace ExcelAddInDemo.Forms
                         }
                         break;
 
-                    // 2. 执行常规报表导出
+                    // 2. 执行常规报表导出 (投递至 Excel 宏队列异步执行并实时推送进度)
                     case "exportReport":
                         {
                             if (root.TryGetProperty("config", out var configProp))
                             {
+                                // 提前提取原始 JSON 文本，防止异步执行时 JsonDocument 已被释放
                                 string configRaw = configProp.GetRawText();
-                                string resultJson = _controller.ExportReport(configRaw);
 
-                                PostWebMessageSafe(JsonSerializer.Serialize(new
+                                // 投递至 Excel 主线程宏队列执行，脱离 WebMessageReceived 同步栈防止重入阻塞
+                                ExcelDna.Integration.ExcelAsyncUtil.QueueAsMacro(() =>
                                 {
-                                    action = "exportReportResult",
-                                    payload = JsonDocument.Parse(resultJson).RootElement
-                                }, JsonOptions));
+                                    try
+                                    {
+                                        // 构造实时进度回调函数，将阶段百分比与状态文本回发前端
+                                        Action<int, string> onProgress = (percent, message) =>
+                                        {
+                                            // 序列化进度通知载荷
+                                            string progressJson = JsonSerializer.Serialize(new
+                                            {
+                                                action = "exportProgress",
+                                                percent = percent,
+                                                message = message
+                                            }, JsonOptions);
+
+                                            // 推送消息至 WebView2 并驱动消息泵刷新前端进度条动画
+                                            PostWebMessageSafe(progressJson);
+                                            Application.DoEvents();
+                                        };
+
+                                        // 调用控制器执行导出并注入进度回调
+                                        string resultJson = _controller.ExportReport(configRaw, onProgress);
+
+                                        // 解析导出结果并安全回发前端
+                                        using var resDoc = JsonDocument.Parse(resultJson);
+                                        PostWebMessageSafe(JsonSerializer.Serialize(new
+                                        {
+                                            action = "exportReportResult",
+                                            payload = resDoc.RootElement
+                                        }, JsonOptions));
+                                    }
+                                    catch (Exception exAsync)
+                                    {
+                                        // 异常时必须回传失败结果，防止前端导出进度遮罩长期阻塞
+                                        LogHelper.WriteLog($"[TenderReportForm] 异步导出报表异常: {exAsync.Message}");
+                                        PostWebMessageSafe(JsonSerializer.Serialize(new
+                                        {
+                                            action = "exportReportResult",
+                                            payload = new
+                                            {
+                                                success = false,
+                                                message = $"报表导出异常: {exAsync.Message}"
+                                            }
+                                        }, JsonOptions));
+                                    }
+                                });
                             }
                         }
                         break;

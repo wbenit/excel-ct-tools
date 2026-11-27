@@ -80,11 +80,12 @@ namespace ExcelAddInDemo.Controllers
         }
 
         /// <summary>
-        /// 执行常规样式投标报表导出生成
+        /// 执行常规样式投标报表导出生成，支持实时阶段进度回调
         /// </summary>
         /// <param name="configJson">前端提交的导出配置 JSON 字符串</param>
+        /// <param name="onProgress">可选的导出进度通知回调 (百分比, 阶段文案)</param>
         /// <returns>JSON 格式的导出结果</returns>
-        public string ExportReport(string configJson)
+        public string ExportReport(string configJson, Action<int, string>? onProgress = null)
         {
             try
             {
@@ -134,8 +135,8 @@ namespace ExcelAddInDemo.Controllers
                     }
                 }
 
-                // 调用服务层生成引擎执行导出
-                var result = ExcelServices.ExportTenderReportRegular(config);
+                // 调用服务层生成引擎执行导出，并透传实时进度回调
+                var result = ExcelServices.ExportTenderReportRegular(config, onProgress);
 
                 // 记录服务层导出结果指标
                 LogHelper.WriteLog($"[TenderReport] 服务层导出完成: Success={result.Success}, Msg=[{result.Message}], File=[{result.OutputFilePath}]");

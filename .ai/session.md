@@ -4474,3 +4474,16 @@
     - 在 `PopulateDetailWorksheets` 与 `PopulateSingleDetailSheet` 中跳过为无明细箱柜生成分项明细块与空分类分项表（同时保持 `globalCabIndex` 递增对齐，并将分页符改为写入下一台有明细箱柜前插入以避免末尾多余分页），从而保留无明细箱柜在汇总表中的原始固定单价。
 - **Verification**:
   - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过。
+
+## 2026-11-27 【投标报表】全链路导出性能优化与 WebView2 实时动态进度条接入
+
+- **优化方案实施 (`Services/ExcelServices.TenderReport.cs`)**:
+  - **全局开关前置与进度回调**：将 `ScreenUpdating = false`、`EnableEvents = false`、`Calculation = -4135`（手动重算）提前至源工作簿采集前开启并在 `finally` 中安全恢复；主入口 `ExportTenderReportRegular` 新增 `Action<int, string>? onProgress` 进度回调（覆盖 5%~100% 各关键阶段）。
+  - **源表采集整表 2 次 COM 读取**：在 `CollectFullCategoryDetails` 中优先复用 `Tool.GetSheetValidCabinets` 缓存并仅在异常/残缺时触发自愈；每张分类表仅一次性读取 `A1:AB{maxSheetRow}` 值矩阵与 `H1:H{maxSheetRow}` 公式矩阵，消灭箱柜循环内的全部零散 COM 读取。
+  - **预计算行号与消除逐格回填/定义名称**：新增 `PrecalculateSummaryRowMap` 纯内存预计算《屏柜汇总表》箱柜行号；调整为先生成分项表、后生成汇总表，在《屏柜汇总表》矩阵构建时直接写入跨表联动单价公式与 `=HYPERLINK(...)` 跳转公式，彻底移除 `reportWb.Names.Add`、`Hyperlinks.Add` 与 `LinkSummaryCabinetPricesToDetail` 二次逐格回填；保留无明细箱柜在汇总表中的固定单价且不生成分项块。
+  - **分项表与汇总表整表 1 次矩阵落盘 + 批量样式套用**：关闭各表 `DisplayPageBreaks`；前置模板阶段同步企业 Logo 避免分 Sheet 重复插图；取消新建/删除临时工作表 `tempWs`；新增 `BatchCopyTemplateRow` / `BatchClearRows`（按 220 字符分批）批量套用母版样式与合并单元格，消灭循环 `Rows.Copy` 与剪贴板 `PasteSpecial(-4104)`；整表内容与公式分别通过 1 次 `.Formula = matrix` 落盘，分页符在数据与样式完成后批量后置添加。
+- **异步调度与实时进度条 (`Controllers/TenderReportRegularController.cs`, `Forms/TenderReportRegularForm.cs`, `Resources/tender_report_regular.html`)**:
+  - 控制器透传 `onProgress`；窗体在 `exportReport` 指令中通过 `ExcelAsyncUtil.QueueAsMacro` 异步执行，实时推送 `exportProgress` 消息并调用 `Application.DoEvents()` 刷新渲染。
+  - 前端 `tender_report_regular.html` 新增主题色 `#009688` 全屏半透明进度遮罩卡片（含纯 CSS 旋转加载圆环、Element Plus 进度条与阶段提示文案）。
+- **Verification**:
+  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
