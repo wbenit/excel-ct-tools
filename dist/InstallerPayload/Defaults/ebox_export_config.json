@@ -1,4 +1,4 @@
-{
+﻿{
   "HoleDiameter": 23.0,
   "HolePitch": 70.0,
   "RowPitch": 70.0,
@@ -18,7 +18,7 @@
   "ModelTextLayerName": "壳体",
   "IdTextLayerName": "1",
   "CustomHoleDwgDir": "D:\\CAD_Lib\\CustomHoles",
-  "SmFilePath": "",
+  "SmFilePath": "E:\\BaiduNetdiskWorkspace\\BaseData\\新库\\说明.dwg",
   "GroupDefinitions": {
     "圆2": [
       "2"

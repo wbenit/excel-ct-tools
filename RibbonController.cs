@@ -238,12 +238,12 @@ namespace ExcelAddInDemo
             <button id='btnMaterialStatSub' label='材料统计' imageMso='ChartInsert' onAction='OnMenuAction' />
             <!-- 领料清单项 (基于采购清单生成成套设备装配领料单) -->
             <button id='btnPickListSub' label='领料清单' imageMso='CreateForm' onAction='OnMenuAction' screentip='导出装配领料单' supertip='直接基于现有【采购清单】及其 J 列库存标记，快速生成成套设备装配领料单' />
-            <!-- 人工清单项 (基于各分类表明细生成成套设备装配人工清单，使用标准团队任务/人工图标) -->
-            <button id='btnLaborListSub' label='人工清单' imageMso='GroupTeamTasks' onAction='OnMenuAction' screentip='导出装配人工清单' supertip='基于各分类表明细中箱柜台套与人工费，一键导出成套设备制作与装配人工清单' />
+            <!-- 人工清单项 (基于各分类表明细生成成套设备装配人工清单，使用标准人员信息图标 GroupPersonalInfo) -->
+            <button id='btnLaborListSub' label='人工清单' imageMso='GroupPersonalInfo' onAction='OnMenuAction' screentip='导出装配人工清单' supertip='基于各分类表明细中箱柜台套与人工费，一键导出成套设备制作与装配人工清单' />
             <!-- 成品交接单项 (基于各分类表明细中箱柜台套、型号、主进线电流及防护等级生成成品交接单，使用标准交付图标) -->
             <button id='btnFinishedHandoverSub' label='成品交接单' imageMso='FileSendMenu' onAction='OnMenuAction' screentip='生成成品交接单' supertip='基于各分类表明细中的箱柜台套、型号、主进线开关整定电流及防护等级，一键生成成品出厂交接单' />
-            <!-- 尺寸安装方式项 (基于各分类表明细中箱柜台套、外形尺寸与安装方式生成尺寸安装方式表) -->
-            <button id='btnDimensionsInstallModeSub' label='尺寸安装方式' imageMso='Dimensions' onAction='OnMenuAction' screentip='生成尺寸安装方式表' supertip='基于各分类表明细中的箱柜台套、外形尺寸(宽高深)与安装方式，一键生成尺寸安装方式表' />
+            <!-- 尺寸安装方式项 (基于各分类表明细中箱柜台套、外形尺寸与安装方式生成尺寸安装方式表，使用标准标尺测量图标 ShowRuler) -->
+            <button id='btnDimensionsInstallModeSub' label='尺寸安装方式' imageMso='ShowRuler' onAction='OnMenuAction' screentip='生成尺寸安装方式表' supertip='基于各分类表明细中的箱柜台套、外形尺寸(宽高深)与安装方式，一键生成尺寸安装方式表' />
           </menu>
         </group>
         <!-- 辅助项 功能分组 -->
@@ -289,8 +289,8 @@ namespace ExcelAddInDemo
             <button id='btnCopperBusbarCalc' label='母排铜排计算' imageMso='ChartInsert' screentip='母排铜排智能计算' supertip='根据W列电流与X列级数智能计算各箱柜主母排与分支排用量，一键安全插入元器件明细行' onAction='OnMenuAction' />
             <!-- 智能输入按钮 -->
             <button id='btnSmartInput' label='智能输入' imageMso='SmartArtInsert' screentip='智能输入' supertip='配置元器件去重词库与C列输入智能联动选项' onAction='OnMenuAction' />
-            <!-- 三箱型号添写按钮 (使用标准列/表格图标 TableProperties) -->
-            <button id='btnCabinetModelPipeline' label='三箱型号添写' imageMso='TableProperties' screentip='三箱型号添写' supertip='根据箱体高度、深度及内部元器件特征，在管道中智能推导并批量添写三箱型号(PZ30/JXF/XL-21/ATS等)' onAction='OnMenuAction' />
+            <!-- 三箱型号添写按钮 (使用标准属性规则图标 ControlProperties) -->
+            <button id='btnCabinetModelPipeline' label='三箱型号添写' imageMso='ControlProperties' screentip='三箱型号添写' supertip='根据箱体高度、深度及内部元器件特征，在管道中智能推导并批量添写三箱型号(PZ30/JXF/XL-21/ATS等)' onAction='OnMenuAction' />
             <!-- 报价智能核验按钮 -->
             <button id='btnQuotationCheckTools' label='报价智能核验' imageMso='ReviewAcceptChange' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
             <!-- 图纸参数匹配按钮 (元器件图纸参数匹配 200x800 伴随式侧边浮窗) -->
