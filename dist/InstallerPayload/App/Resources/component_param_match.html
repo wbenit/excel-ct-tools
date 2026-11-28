@@ -6,14 +6,11 @@
     <title>元器件图纸参数匹配</title>
 
     <!-- 引入 Element Plus CSS 样式库 -->
-    <link
-      rel="stylesheet"
-      href="https://unpkg.com/element-plus/dist/index.css"
-    />
+    <link rel="stylesheet" href="./lib/index.css" />
     <!-- 引入 Vue 3 核心构建库 -->
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="./lib/vue.global.prod.js"></script>
     <!-- 引入 Element Plus 组件库 -->
-    <script src="https://unpkg.com/element-plus"></script>
+    <script src="./lib/index.full.min.js"></script>
     <!-- 引入公共主题样式 CSS (主色调 #009688) -->
     <link rel="stylesheet" href="theme.css" />
 
@@ -858,16 +855,28 @@
               subDirectories.value = scanData.subDirectories || [];
               dwgFiles.value = scanData.dwgFiles || [];
 
-              // 截取当前文件夹物理名称
+              // 计算当前目录相对于根目录的完整相对路径 (使用正斜杠分隔)
               if (currentFullPath.value) {
-                const clean = currentFullPath.value.replace(/[\\/]+$/, "");
-                const lastSlash = Math.max(
-                  clean.lastIndexOf("\\"),
-                  clean.lastIndexOf("/"),
-                );
-                currentFolderName.value =
-                  lastSlash >= 0 ? clean.substring(lastSlash + 1) : clean;
+                // 统一将路径分隔符转为正斜杠并去除末尾斜杠
+                const normCurrent = currentFullPath.value.replace(/\\/g, "/").replace(/\/+$/, "");
+                const normBase = (baseDirectory.value || "").replace(/\\/g, "/").replace(/\/+$/, "");
+                const lowerCurrent = normCurrent.toLowerCase();
+                const lowerBase = normBase.toLowerCase();
+
+                // 若当前正好位于根目录，则相对分类路径为空
+                if (normBase && lowerCurrent === lowerBase) {
+                  currentFolderName.value = "";
+                } else if (normBase && lowerCurrent.startsWith(lowerBase + "/")) {
+                  // 位于根目录下的子级分类或更深层子目录时，截取完整相对路径 (如: 接触器/良信)
+                  currentFolderName.value = normCurrent.substring(normBase.length + 1);
+                } else {
+                  // 兜底：不在已知根目录下时，截取最后一级目录名
+                  const lastSlash = normCurrent.lastIndexOf("/");
+                  currentFolderName.value =
+                    lastSlash >= 0 ? normCurrent.substring(lastSlash + 1) : normCurrent;
+                }
               } else {
+                // 无有效当前路径时清空目录名
                 currentFolderName.value = "";
               }
             }

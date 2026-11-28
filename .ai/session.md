@@ -1,3 +1,50 @@
+- **【按方案 A 根治混淆破坏 `dynamic` 动态调用并集成 `Mono.Cecil` DLR 零断裂打包门禁】([`obfuscar.xml`](file:///e:/Ace/excel-ct-tools/obfuscar.xml), [`build_release_installer.ps1`](file:///e:/Ace/excel-ct-tools/build_release_installer.ps1))**：
+  1. **问题根因**：原 `KeepPublicApi="false"` 且未跳过 `ExcelServices`/`Tool` 等类的方法，导致 `FixAndFillCabinetNamesForSheet`、`IsProjectWorkbook` 等上百个被 C# `dynamic` 实参触发 DLR `Binder.InvokeMember` 按字符串调用的方法被 Obfuscar 改名，运行时抛出 `RuntimeBinderException`。
+  2. **修复落地**：
+     - 在 `obfuscar.xml` 开启 `KeepPublicApi="true"`（保留公共 API 名称，同时维持 `HidePrivateApi="true"` 与 `HideStrings="true"` 混淆内部逻辑与字符串常量）；
+     - 为 `ExcelServices` 与 `Tool` 补齐 `skipMethods="true" skipProperties="true"`（覆盖 53 个 + 1 个内部 `dynamic` 私有方法及全部公共/导出方法）；
+     - 为其余同类内部 `dynamic` 私有方法补充 `<SkipMethod>`：`ExcelEventManager.ResolveAnchorLiveRow`、`RangeDeltaCommand.ApplyColorsToRange`、`SmartInputOverlayForm.GetCellScreenRectangle`、`MarchingAntsManager.CalculateRangeScreenRect`、`ComponentMatchOverlayForm.CalculateCellScreenRect`；
+     - 在 `build_release_installer.ps1` 的 `[Step 2.1]` 门禁中集成基于 `Mono.Cecil` 的全量 IL DLR 零断裂对比审计，自动拦截任何被混淆破坏的 `dynamic` 动态方法调用。
+  3. **构建与验证结果**：
+     - 执行 `powershell -NoProfile -ExecutionPolicy Bypass -File "E:\Ace\excel-ct-tools\build_release_installer.ps1" -Version "1.0.1"` 退出码 **0**；
+     - 五道门禁全部通过：`CA ERROR: 0`、`Excel 导出方法数: 14`、`141 个匿名类型 0 处参数名为 null`、`GetStatusSnapshot() JSON 序列化校验通过`、`DLR dynamic 动态方法调用零断裂校验通过（共审计 478 个动态调用点，0 处断裂）`；
+     - 成功生成 `E:\Ace\excel-ct-tools\dist\XingRenQuote_Setup_v1.0.1_x64.exe`（10.9 MB）。
+
+- **【修复安装版混淆擦除匿名类型构造参数名导致无法获取设备指纹与登录卡死问题】([`obfuscar.xml`](file:///e:/Ace/excel-ct-tools/obfuscar.xml), [`build_release_installer.ps1`](file:///e:/Ace/excel-ct-tools/build_release_installer.ps1))**：
+  1. **问题根因**：Obfuscar 默认重命名参数，将项目内 141 个 C# 匿名类型（`<>f__AnonymousType*`）的构造函数参数名擦除为 `null`；`System.Text.Json` 8.0.5 在序列化无无参构造函数的类型时检测到构造参数名为 `null`，直接抛出 `NotSupportedException`（`The deserialization constructor for type '...' contains parameters with null names`）。导致 `LoginForm` 序列化 `sessionInfo`、`GetStatusSnapshot()`、`verifyBody`、`resObj` 及 `errResponse` 全链路崩溃，前端收不到消息，硬件指纹显示 `-` 且登录按钮无限转圈。
+  2. **修复落地**：
+     - 在 `obfuscar.xml` 新增 `<SkipType name="*AnonymousType*" skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true" />`，完整保留全部 141 个匿名类型及其构造函数参数名；
+     - 在 `build_release_installer.ps1` 的 `[Step 2.1]` 门禁中增加两项必过校验：全量 `*AnonymousType*` 构造参数非空校验 + 调用混淆后 `PluginAuthService.Instance.GetStatusSnapshot()` 并用 `System.Text.Json.JsonSerializer.Serialize` 端到端校验产出含 `hwid`/`maskedHwid`/`deviceName`。
+  3. **构建与验证结果**：
+     - 执行 `powershell -NoProfile -ExecutionPolicy Bypass -File "E:\Ace\excel-ct-tools\build_release_installer.ps1" -Version "1.0.1"` 退出码 **0**；
+     - 门禁通过：`CA ERROR: 0`、`Excel 导出方法数: 14`、`141 个匿名类型 0 处参数名为 null`、`GetStatusSnapshot() JSON 序列化校验通过`；
+     - 成功生成 `E:\Ace\excel-ct-tools\dist\XingRenQuote_Setup_v1.0.1_x64.exe`（10.88 MB）。
+
+- **【修复打包 `-Version` 被 `.iss` 硬编码覆盖及 PowerShell 无 BOM 解析异常】([`installer/XingRenQuoteSetup.iss`](file:///e:/Ace/excel-ct-tools/installer/XingRenQuoteSetup.iss), [`build_release_installer.ps1`](file:///e:/Ace/excel-ct-tools/build_release_installer.ps1))**：
+  1. **问题根因**：`XingRenQuoteSetup.iss` 第 11 行无条件定义 `#define MyAppVersion "1.0.0"`，覆盖了命令行传入的 `/DMyAppVersion=1.0.1`，导致实际生成 `v1.0.0` 安装包而脚本按 `v1.0.1` 校验路径失败；同时 `build_release_installer.ps1` 缺少 UTF-8 BOM 在 Windows PowerShell 5.1 `-NoProfile` 下按 CP936 解析中文字符串易出现引号吞字语法错。
+  2. **修复与验证**：将 `MyAppVersion` 改为 `#ifndef MyAppVersion` 条件默认定义，并为两份脚本写入 UTF-8 BOM；执行 `powershell -NoProfile -ExecutionPolicy Bypass -File "E:\Ace\excel-ct-tools\build_release_installer.ps1" -Version "1.0.1"` 退出码 **0**，成功生成 `E:\Ace\excel-ct-tools\dist\XingRenQuote_Setup_v1.0.1_x64.exe`（10.86 MB）。
+
+- **【修复安装版混淆后 Excel-DNA 启动报错 `typeName@4` 与 `xlfRegister call failed`】([`obfuscar.xml`](file:///e:/Ace/excel-ct-tools/obfuscar.xml), [`build_release_installer.ps1`](file:///e:/Ace/excel-ct-tools/build_release_installer.ps1))**：
+  1. **问题根因**：
+     - `obfuscar.xml` 开启 `UseUnicodeNames="true"`，将命名空间与状态机类型重命名为 Unicode 空白/格式控制字符（如 ` `），导致 CLR 解析 `async` 方法上的 `AsyncStateMachineAttribute` 时触发 `ArgumentException (typeName@4)` 或 `TypeLoadException`（共 85 处元数据异常），Excel-DNA 初始化扫描报错 `Type  .⁉ could not be processed`；
+     - `obfuscar.xml` 未保留 `ExcelEventManager` 的 13 个 `[ExcelCommand]` `Macro*` 方法及 `ExcelServices.ToggleSpotlightCommand`（`<SkipType>` 默认只保留类名而不跳过方法），导致 14 个 Excel 宏全部被混淆并触发 `xlfRegister call failed`。
+  2. **修复落地**：
+     - 在 `obfuscar.xml` 将 `UseUnicodeNames` 改为 `false`（采用合法 ASCII 标识符混淆）；
+     - 为 `AddInMain`、`RibbonController`、`AppConfig`、`ConfigManager` 的 `<SkipType>` 补齐 `skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true"`；
+     - 为 `ExcelEventManager` 增加 `<SkipMethod type="ExcelAddInDemo.ExcelEventManager" name="Macro*" />`，为 `ExcelServices` 增加 `<SkipMethod ... name="ToggleSpotlightCommand" />` 与 `InvalidateActiveCabinetCache`；
+     - 在 `build_release_installer.ps1` 增加 `[Step 2.1]` 混淆产物反射自检门禁（独立子进程加载 `Obfuscated\XingRenQuote.dll` 并带 `AssemblyResolve` 防重入保护），强制校验特性元数据零异常及至少 14 个合法可读的 Excel 导出方法名。
+  3. **构建与验证结果**：
+     - 执行 `powershell -ExecutionPolicy Bypass -File "e:\Ace\excel-ct-tools\build_release_installer.ps1"` 完整流水线退出码 **0**（0 警告、0 错误）；
+     - 反射自检门禁输出 `CA ERROR: 0`，14 个 `[ExcelCommand]` 方法（13 个 `Macro*` + `ToggleSpotlightCommand`）名称全部保留完整；
+     - 已重新生成安装包 `E:\Ace\excel-ct-tools\dist\XingRenQuote_Setup_v1.0.0_x64.exe`（10.86 MB）。
+
+- **【修复 Excel 登录第 1 步 `DrawCodeApiClient.LoginAsync` 15 秒超时报错“已取消一个任务”问题】([`Services/DrawCodeApiClient.cs`](file:///e:/Ace/excel-ct-tools/Services/DrawCodeApiClient.cs))**：
+  1. **问题根因**：登录第 1 步调用 `https://code.xingren.online/api/User/Login` 时，服务端串行拉取用户信息导致耗时可能超过客户端默认 15 秒 `GetTimeout()`，触发 `TaskCanceledException`（`已取消一个任务。`）阻断登录流程（未能进入第 2 步授权状态校验）。
+  2. **修复落地**：
+     - 在 `LoginAsync` 与 `GetUserGroupsAsync` 中，将请求超时放宽为 `Math.Max(30, ConfigManager.Instance.Current?.Api?.TimeoutSeconds ?? 30)`（标注 `--硬编码: 登录请求最小超时秒数 30 秒--`）；
+     - 在 `LoginAsync` 中单独捕获 `TaskCanceledException`，返回友好提示 `"连接登录服务器超时，请检查网络或稍后重试！"`。
+  3. **编译状态**：由于运行中 Excel 占用 `XingRenQuote64.xll` 触发 `DNA227134120`，使用 `/p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore` 编译 **0 错误**（需关闭 Excel 后重新完整编译打包生效）。
+
 - **【修复常规投标报表第一列 `=HYPERLINK` 公式显示为纯文本问题】([`Services/ExcelServices.TenderReport.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.TenderReport.cs))**：
   1. **问题根因**：`Resources\TenderReport_Regular.xlsx` 中《屏柜汇总表》第 13 行 `A13` 与《屏柜分项表》第 11 行 `A11` 母版单元格数字格式为文本格式（`numFmtId=49`，即 `"@"`），导致整表矩阵写入 `=HYPERLINK(...)` 公式时被 Excel 视为纯文本字面量。
   2. **修复落地**：在 `PopulateSummaryWorksheet` 复制箱柜数据行母版前将 `sumSheet.Cells[safeTplBaseRow + 2, colCabSeq].NumberFormat` 设为 `"General"`；在 `PopulateSingleDetailSheet` 复制箱柜信息行母版前将 `templateDetSheet.Cells[11, 1].NumberFormat` 设为 `"General"`（仅修改临时母版副本，不改动磁盘模板）。
@@ -4040,475 +4087,4 @@
 经对 ExWinner (leadsoft.superwinner.BLL.dll, BusCalculate.dll, ExWinnerPages, leadsoft.common.Dq123ProductControl.dll) 全面探查，各功能对标定义如下：
 
 1. **总价一键调整** (
-1. **总价一键调整** (rmProjectFeeFormula.html)：
-   - **业务作用**：在投标或商务谈判时，客户要求将项目总价调整到目标值（例如 100 万调至 95 万），或按调幅（如整体下浮 5%）。
-   - **交互与算法**：用户输入目标总价或调幅后，系统自动计算差额；界面提供【元器件、母排、辅材、箱体、成套费/其他费用】等多维分摊项与分摊权重比例（比例和等于 1.0）；点击确定后，按比例倒推反算对应分项的调价系数或单价并实时更新全表。
-1. **一键匹配价格** (rmAdjustBomAllPrice.html)：
-   - **业务作用**：快速为项目中未定价的元器件、母排、辅材或箱体批量从库中匹配价格。
-   - **交互与算法**：弹出分类勾选列表；支持选择数据源（企业物料库、个人物料库、云端智能库、全网搜）；支持过滤匹配对象（全部项、仅无价格缺价项、指定型号/品牌元件）；自动依据“型号/名称/品牌/规格”执行多级模糊与精确匹对，一键将匹配到的单价、面价、折扣率与物料编码回填到 Excel。
-1. **在线查价 (电气天下/天工)** (Dq123ProductControl / online_price_search.html)：
-   - **业务作用**：针对物料库中未收录的新型、特殊或合资元器件，直接联网从电气天下 (dq123.com) 或天工工控平台拉取实时市场行情与厂家指导价。
-   - **交互与算法**：自动带入当前选中单元格或选区的元件型号、品牌、名称；展示多商家比价、参数图片与面价；支持点击“一键回填/更新”静默写入当前活动行或批量框选回写。
-1. **母排用量一键预估** (BusCalculate.dll / BusCalculateWindow)：
-   - **业务作用**：根据箱柜主进线额定电流与断路器配置，一键推导主母排与分支排的截面规格、敷设米数及理论重量。
-   - **交互与算法**：依据额定电流（例如 630A、1250A、2500A）匹配母排载流量速查表（如 TMY-3*(80*8)+1*(80*8)），结合柜体宽度、进出线方式与分支回路数量，自动估算出母排用量，折算为铜/铝重量（公斤）并自动追加到箱柜材料明细中。
-1. **箱体尺寸一键预估** (CabinetSizeAnalyse / cabinet_aux_calc.html)：
-   - **业务作用**：根据成套柜型（GGD、GCK、MNS、动力箱、照明箱）及断路器主回路/分支回路数量与极数，一键自动推荐合理的柜体外形尺寸（高×宽×深，如 2200×800×600）。
-   - **交互与算法**：通过断路器安装模数与安装空间规则管道，自动推导合适柜体尺寸并一键回填至箱柜属性或报表。
-1. **母排一键改价** (CopperPriceWindow / CopperPriceModel)：
-   - **业务作用**：母排价格高度敏感于当期铜价/铝价市场行情波动。在铜价大幅波动时，快速全项目重新计价。
-   - **交互与算法**：弹窗输入【当期基准铜价（元/kg）】+【铜排加工费（元/kg）】（以及铝价与铝加工费）；系统自动扫描全项目所有箱柜明细中的母排物料，按公式 新单价 = (基准铜价 + 加工费) \* 理论单重 或直接更新铜排单价，瞬间完成全项目母排价格重算。
-1. **箱体一键改价** (FrmCabietPrice / rmCabinetPriceClass)：
-   - **业务作用**：在壳体钢材市场价格变化或需要按外协加工价格调整时，统一修改所有箱柜的壳体单价。
-   - **交互与算法**：汇总全项目所有箱柜的柜号、柜型、尺寸（宽×高×深）、台数；提供【按表面积/展开公式计价】、【按标准柜型价格库匹配】或【按比例统一上浮/下浮】，一键将调整后的箱体价格覆盖回写到各箱柜的箱体行中。
-1. **多方案报价** (rmMultiProposalQuotationsSet.html)：
-   - **业务作用**：针对招标方“多品牌对比报价”或“高中低端选配方案”需求（例如高端合资施耐德/ABB方案 vs 国产优质正泰/德力西方案）。
-   - **交互与算法**：选择被替换的元件/品牌，选择目标替换品牌与系列；系统基于壳架电流、额定电流、极数自动完成同档位跨品牌元器件型号与价格替换；支持导出方案对比表或快速生成平行方案工作簿。
-1. **报价智能核验** (rmCheckAndProofread.html / CheckAndProofreadResultControl.html)：
-   - **业务作用**：成套报价交付前的“终极防错体检”，防止漏报、错报导致工程亏损。
-   - **交互与算法**：排查价格为0/空、公式被破坏、台数/数量为空或异常、元件配比不合理（如互感器与表头配比、避雷器配比）；弹出可视化核验报告，支持高亮标注并双击“一键定位”到 Excel 异常单元格，支持一键自愈。
-
-### 3. 当前项目现状与下一步规划
-
-- 已具备基础或已有工作台：总价一键调整、在线查价、报价智能核验、母排用量预估/辅材壳体计算。
-- 待开发或完善：一键匹配价格、母排一键改价、箱体一键改价、多方案报价。
-- 现已梳理完毕，停止直接写代码，与用户进行专业沟通、明确实施优先级与交互规范。
-
-### 4. 2026-11-08: 完成【母排一键改价】架构方案设计
-
-- **状态**：方案已制定，生成 implementation_plan.md 交付用户审核。
-- **方案核心要点**：
-  1. 前端采用 Vue 3 (<script setup>) + Element-Plus，配色为绿蓝相间，主色调 #009688；
-  2. 包含铜排/铝排基准价与加工费联动、当前表/全项目所有分类表多选、全表母排快速扫描；
-  3. 支持 kg 模式与米数单位截面自适应换算单价；
-  4. 具备改价前后数据实时对比与差额明细预览；
-  5. 后端采用规则 7 内存批量读写与公式保护，精准改写 M 列并触发 Excel 公式级联重算。
-- **下一步**：等待用户确认方案后，立即着手编写 C# 与前端代码。
-
-### 5. 2026-11-08: 【母排一键改价】代码实施与构建全量通过
-
-- **完成工作**：
-  1. 新建 Models/BusbarBatchPriceModels.cs，定义母排改价相关的强类型传输模型与扫描统计对象；
-  2. 新建 Services/ExcelServices.BusbarBatchPrice.cs，实现母排正负向特征过滤、复合拼数截面积解析与米重算法、M列极速回写与公式级联自愈计算；
-  3. 新建 Resources/busbar_batch_price.html，基于 Vue 3 <script setup> + Element-Plus，采用绿蓝相间主题（#009688），实现铜/铝价格动态联动、范围切换与实时差额预览；
-  4. 新建 Forms/BusbarBatchPriceForm.cs，提供 STA 线程安全与 WebView2 宿主交互；
-  5. 在 RibbonController.cs 中挂接 tnBusbarBatchPrice 按钮；
-  6. 静态资源全量同步，执行 dotnet build 恢复 **0 警告、0 错误**，顺利打包 packed xll；下游 CAD 项目编译同样 0 错误通过。
-- **状态**：已交付，待用户进一步指示红框内其它功能（如箱体一键改价、一键匹配价格、多方案报价等）。
-
-### 6. 2026-11-08: 修复【母排一键改价】中 CabinetAnchorModel 属性大小写异常
-
-- **根因定位**：在 ExcelServices.BusbarBatchPrice.cs 中，CabinetAnchorModel 的明细行号与小计行号属性为 Pascal 命名 DetRow / SubsumRow，代码中因 dynamic 调用误写为 detRow / subsumRow，导致 DLR 在运行时抛出未包含属性异常。
-- **最小变动修复**：
-  1. 采用 int detRow = cabInfo.Det != null ? Convert.ToInt32(cabInfo.Det.Row) : cabInfo.DetRow; 与 subsumRow，安全兼顾对象属性与行号缓存，并加入 detRow <= 0 || subsumRow <= 0 安全阻断；
-  2. 扩展母排别名识别集合，增加 母线、矩形母线、零排、地排 等常见行业写法；
-  3. 执行 dotnet build 验证 **0 错误**，并全量同步 HTML 至发布路径。
-
-### 7. 2026-11-10: 汇总调价中分类明细 Z 列 (配套附件) 与元件汇总表 W 列 (附件) 同步逻辑排查
-
-- **排查背景**：用户核实 Ribbon 中“汇总调价”是否未将分类明细中的 Z 列内容生成到元件汇总表的 W 列。
-- **排查结果确认**：**是的，确实没有生成到 W 列，存在逻辑遗漏**。
-- **详细代码定位**：
-  1. **提取阶段** (`ExcelServices.SummaryAdjustPrice.cs` L902-903)：
-     代码已正确读取了明细表的 Z 列（索引 26，Accessory）并存储到 `AggregatedComponent.Accessory`。
-  2. **聚合阶段** (`ExcelServices.SummaryAdjustPrice.cs` L1046)：
-     聚合逻辑中也保留了 `Accessory = g.Select(x => x.Accessory).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? string.Empty`。
-  3. **表头定义** (`ExcelServices.SummaryAdjustPrice.cs` L1199-1201)：
-     第 23 列（W 列）明确定义为“附件”。
-  4. **回写数据矩阵阶段 (遗漏根因)** (`ExcelServices.SummaryAdjustPrice.cs` L1290)：
-     `paramMatrix[i, 3] = string.Empty; // W 列: 附件 (默认留空供选附件时写入脱扣方式)`
-     直接硬编码留空，导致分类明细表提取到的 `comp.Accessory` 从未被写入汇总表 W 列。
-  5. **潜在连锁影响 (一键更新)** (`ExcelServices.SummaryAdjustPrice.cs` L1779 & L2095)：
-     一键更新时从汇总表 W 列读取 Accessory，并回写覆盖到分类明细表的 Z 列。若汇总表 W 列生成时为空，反向同步时可能导致分类明细表的原有 Z 列附件信息被覆盖清空。
-- **状态**：完成代码审计与精准定位，向用户清晰汇报结果与成因，等待用户指示后续修复操作。
-- **修复实施 (2026-11-10)**：
-  - 文件：`Services/ExcelServices.SummaryAdjustPrice.cs`
-  - 修改位置：第 1290 行
-  - 改动说明：将 `paramMatrix[i, 3] = string.Empty;` 替换为 `paramMatrix[i, 3] = comp.Accessory;`，确保分类明细表 Z 列提取的配套附件正确输出至元件汇总表的 W 列，打通生成与一键更新的完整数据链路。
-  - 编译验证：执行 `dotnet build` 编译成功，**0 警告、0 错误**（当前用户的 Excel 进程正持有 xll，用户重启 Excel 或重新加载插件即可生效）。
-
-### 8. 2026-11-10: 【智能辅材与壳体计算中心】全柜报警监控看板实施 (方案 B: 居中弹窗)
-
-- **需求背景**：用户反映黄色告警提醒条幅（如 W 列电流为空、CAD 真实尺寸未提取拒用经验兜底等）原先只有定位到特定箱柜才能看到，缺乏全局掌控能力。用户要求在界面增加按钮/Tag，有报警与无报警状态清晰区分，点击后展开居中弹窗查看所有箱柜报警汇总，并支持一键定位切换到对应箱柜。
-- **实施架构与代码变动**：
-  1. **数据模型层 (`Models/CabinetAuxCalcModels.cs`)**：
-     - 新增 `CabinetWarningSummaryItem`（包含 sheetName, detName, cabinetName, seqNo, displayName, detRow, warnings）；
-     - 新增 `CabinetWarningReportDto`（汇总当前工作表总箱柜台数、异常箱柜台数、总警报项数及各柜明细列表）；
-     - 严格遵循每 3 行包含一行中文注释规范。
-  2. **业务服务层 (`Services/ExcelServices.CabinetAuxCalc.cs`)**：
-     - 新增 `ScanCategoryAllCabinetWarnings(Worksheet ws, QuotationRules rules)` 静态服务方法；
-     - 内存纯只读扫描当前工作表所有已注册有效箱柜（自上而下物理排序），执行推导计算并提取警告列表，不产生任何 Excel 单元格回写与物理变动，耗时极短。
-  3. **控制器层 (`Controllers/CabinetAuxCalcController.cs`)**：
-     - 新增 `ScanAllCabinetWarnings(string sheetName, QuotationRules rules)` 方法，调度只读扫描服务。
-  4. **窗口宿主层 (`Forms/CabinetAuxCalcForm.cs`)**：
-     - 在 `OnWebMessageReceived` 挂载 `scanAllCabinetWarnings` 动作路由，通过 `ExcelAsyncUtil.QueueAsMacro` 异步调度，保障 WinForms/WebView2 UI 消息泵流畅无卡顿，回传 `scanAllCabinetWarningsResult`。
-  5. **前端界面 (`Resources/cabinet_aux_calc.html`)**：
-     - **状态 Tag 与入口按钮**：在【智能推导分析预览】标题栏新增全局报警 Tag 与【📋 全柜报警监控】按钮：
-       - **有报警**：显示红/橙色 `type="danger"` 标签与闪烁呼吸动画，文案呈现 `⚠️ 存在 N 项报警 (M台箱柜) 🔍点击展开`；入口按钮呈现红白警示风格 `🚨 全柜报警监控 (N)`；
-       - **无报警**：显示绿色 `type="success"` 标签，文案呈现 `✓ 全柜无报警 (共 N 台正常) 🔍点击查看`；
-       - **扫描中**：显示 `⏳ 正在全检各箱柜报警...`；
-     - **居中弹窗 (方案 B)**：采用 Element-Plus `el-dialog` 垂直水平绝对居中：
-       - 顶部指标卡片：清晰统计当前工作表、箱柜总数、异常箱柜、报警总数；
-       - 过滤模式切换：支持“仅看报警箱柜”与“全部箱柜”单选切换；
-       - 【🔄 重新全检】按钮：支持 Excel 补齐数据后一键重新扫描；
-       - 箱柜卡片明细列表：左侧状态边框（红/绿），罗列具体警告条目与物理行号；
-       - 【📍 定位并切换至此柜】按钮：点击自动切换主界面选中的箱柜并在 Excel 中滚动高亮至该行；
-       - 弹性伸缩布局，杜绝水平滚动条，主色调严格遵循绿蓝相间（#009688）；
-     - **联动机制**：在 `initContext` 上下文加载、分类表切换 `onSheetChange` 以及弹窗点击全检时自动触发后台极速扫描。
-  6. **编译与产物同步**：
-     - 全量同步 HTML 至 `bin/Debug/net48/Resources/`、`publish/Resources/`、`bin/Debug/net48/publish/Resources/`；
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false` 验证 **0 警告、0 错误** 成功生成 `ExcelAddInDemo.dll`。
-
-### 9. 2026-11-11: 【智能辅材与壳体计算中心】定位让位极简悬浮胶囊工具条实施 (方案 2)
-
-- **需求背景**：用户反馈在全柜报警列表中点击定位按钮后，由于大窗体和遮罩层遮挡，且焦点被大窗口捕获，导致用户无法直接在 Excel 中打字编辑补齐 W 列电流或修改元件。用户明确指示采用【方案 2：定位让位，收缩为悬浮胶囊】。
-- **实施架构与代码变动**：
-  1. **公共服务层 (`Services/ExcelServices.CabinetAuxCalc.cs`)**：
-     - 升级 `LocateCabinetDetail(string sheetName, string detName, int targetRow = 0, string targetCol = "W")` 方法；
-     - 当传入 `targetRow > 0`（如第 1072 行）时，自动向上预留 3 行上下文视野，视口精准滚动并直接选中对应单元格（例如 `W1072`），让用户无需手动寻址；
-     - 至少每 3 行新增代码添加中文注释。
-  2. **窗体控制层 (`Forms/CabinetAuxCalcForm.cs`)**：
-     - 引入 Win32 `SetForegroundWindow` API，封装 `ActivateExcelWindow()` 方法，在定位时主动将键盘输入焦点交还 Excel 主程序；
-     - 新增 `SwitchToMiniBar(width, height)` 方法：记录 `_normalBounds`，窗体瞬时收缩至 580x52 像素极简小胶囊，开启 `TopMost = true`，自动停靠在屏幕顶部居中偏右（避开 Excel 工具栏与主体区域）；
-     - 新增 `RestoreFromMiniBar()` 方法：恢复大窗口正常 Bounds 并关闭强制置顶；
-     - 在 `OnWebMessageReceived` 中挂载 `shrinkToMiniBar` 与 `restoreFromMiniBar` 消息路由，并在 `locateCabinetDetail` 时联动处理 `targetRow`/`targetCol` 与键盘焦点。
-  3. **前端界面 (`Resources/cabinet_aux_calc.html`)**：
-     - **极简悬浮胶囊工具条 UI**：采用 `#0f172a ~ #1e293b` 深色高级质感配 `#009688` 顶边，包含：
-       - `⋮⋮` 可拖动把手（支持在屏幕任意位置无感拖动停靠）；
-       - `⚠️ 当前序号/总项数` 状态徽章；
-       - `【箱柜名】第 XXX 行 (W列)` 当前定位信息及警告内容；
-       - `【◀ 上一处】` 与 `【下一处 ▶】` 快捷步进按钮（带边界禁用保护，点击自动在 Excel 中跳转并高亮选中下一处单元格）；
-       - `【🔄 重检】` 快捷刷新按钮；
-       - `【📋 还原大窗】` 一键还原大界面并自动重新打开报警看板；
-       - `【✕】` 关闭窗口按钮；
-     - **报警看板弹窗升级**：
-       - 箱柜卡片头部新增 `【🚀 前往 Excel 编辑】` 按钮；
-       - 每个报警条目右侧新增 `【前往 Excel 编辑 ✍️】` 按钮；
-       - 点击立即优雅收起大看板、缩小为悬浮小胶囊并在 Excel 中高亮选中对应单元格，将舞台 100% 留给 Excel；
-     - **响应式计算**：新增 `flatWarningList` 扁平化报警集合，通过正则自动提取行号和目标列；提供 `startMiniBarEditing`、`prevWarning`、`nextWarning`、`restoreToNormalWindow` 等完整状态控制。
-  4. **编译与产物验证**：
-     - 全量同步静态文件至各构建目录；
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false` 验证 **0 警告、0 错误** 顺利生成 `ExcelAddInDemo.dll`。
-
-### 10. 2026-11-11: 【智能导入箱柜 BOM 工作台】动态添加扩展列(最多8列)及全链路AF列(32列)支持实施
-
-- **需求背景**：用户反馈智能导入箱柜 BOM 工作台原先固定写死 2 个扩展列（扩展1与扩展2），无法满足用户导入回路/位号、技术参数等自定义列的诉求；且源列和目标列受限于 15 列截断与 26 列 ASCII 算法，无法支持到 AF 列（第 32 列）。用户决策确认：初始无需默认保留扩展列（初始为空数组），支持动态添加，上限最多 8 列，且源列和目标列均完整支持到 AF 列。
-- **实施架构与代码变动**：
-  1. **数据模型层 (`Models/SmartImportModels.cs`)**：
-     - `SmartImportColumnMapping`：升级引入 `List<ExtraColumnMapping> ExtraColumns` 动态集合；保留 `ExtraCol1`/`ExtraCol2` 兼容字段，并提供 `GetEffectiveExtraColumns()` 保证老模板向动态列表无缝迁移；
-     - `ParsedComponentModel`：新增 `List<string> ExtraValues` 存储任意数量扩展列提取的字符串值，兼容保留 `ExtraValue1`/`ExtraValue2`；
-     - 每 3 行新增代码添加中文注释。
-  2. **后台解析与控制层 (`Services/SmartImportParserService.cs` & `Controllers/SmartImportController.cs`)**：
-     - `ReadPreviewGrid` / `LoadPreviewGrid`：突破原先 `maxCols = 15` 的截断硬编码，默认列数放宽至 40 列，彻底解决标书在 O 列（15列）之后内容被截断丢失的根本问题；
-     - `ScanCabinetsFromMatrix`：通过 `colMap.GetEffectiveExtraColumns()` 循环遍历所有已添加的扩展列，从二维矩阵批量提取文本存入 `ExtraValues`，并针对单位（第 5 列）与备注（第 9 列）保持联动校准。
-  3. **分类表批量写入层 (`Services/ExcelServices.SmartImport.cs`)**：
-     - 升级 `WriteExtraColumnIfConfigured` 方法：支持接收任意扩展列槽位索引（0~7），优先从 `ExtraValues[colSlotIndex]` 获取数据；
-     - 结合公共静态 `GetExcelColumnLetter` 方法，利用 26 进制双字母转换算法计算目标列英文字母（完整支持 1~32 列，如 27->AA, 32->AF）；
-     - 通过单列二维数组一次性批量写入 `newSheet.Range[$"{colLetter}{compStartRow}:{colLetter}{compEndRow}"].Value2`，严格符合规则 7 内存批量读写规范。
-  4. **前端界面与交互层 (`Resources/smart_import.html`)**：
-     - **快捷列映射条**：移除原先写死的扩展 1/2 静态 DOM，改为 `v-for="(ec, idx) in config.columnMapping.extraColumns"` 动态渲染，提供 `✕` 移除按钮与 `【➕ 扩展列】` 动态追加按钮（最多支持 8 列，达到 8 列自动隐藏并保护）；
-     - **AF 列全链路支持**：
-       - `toColLetter`：封装通用 26 进制转换函数，完美支持 1~32 列及以上；
-       - `availableColumns`：源列下拉集合保底生成至 AF 列（32 列），若原表数据列数更多则自适应扩展；
-       - `availableTargetColumns`：目标列完整扩充生成至 AF 列（1~32 列），并标注标准业务列名；
-       - `columnHeaders`：网格表头支持渲染多字母列标（A~Z, AA~AF）；
-     - **关键字弹窗动态联动**：根据当前动态扩展列表，动态渲染各扩展列的自定义标签与关键字配置表单；
-     - **卡片曲别针提示**：`hasExtraValues` 与 `formatExtraValuesTitle` 动态展示所有已提取扩展列标签与取值；
-     - **模板兼容迁移**：`normalizeConfig` 自动将历史模板中的 `extraCol1`/`extraCol2` 迁移至 `extraColumns` 动态数组。
-  5. **构建与产物同步**：
-     - 同步 `smart_import.html` 至所有输出目录；
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false` 验证 **0 警告、0 错误** 成功编译生成。
-
-### 11. 2026-11-11: 【智能导入箱柜 BOM 工作台】彻底清理历史模板兼容逻辑
-
-- **需求背景**：用户指示无需保留历史兼容逻辑，要求彻底移除针对旧版模板过渡处理的冗余字段与代码，保持架构极简与纯粹。
-- **实施架构与代码变动**：
-  1. **数据模型层 (`Models/SmartImportModels.cs`)**：
-     - `SmartImportColumnMapping`：彻底移除 `ExtraCol1`、`ExtraCol2` 属性以及 `GetEffectiveExtraColumns()` 过渡方法，扩展列唯一由 `ExtraColumns` 动态集合管理；
-     - `ParsedComponentModel`：彻底移除 `ExtraValue1` 与 `ExtraValue2` 属性，元件扩展数据唯一由 `ExtraValues` 列表管理。
-  2. **解析推导层 (`Services/SmartImportParserService.cs`)**：
-     - 去除对 `GetEffectiveExtraColumns()` 与旧版槽位 1/2 的赋值代码，直接根据 `colMap.ExtraColumns` 读取并将提取值存入 `ExtraValues`。
-  3. **控制器层 (`Controllers/SmartImportController.cs`)**：
-     - 去除在 `GetTemplates` 反序列化后向动态列表迁移老字段的逻辑，直接返回模板实体列表。
-  4. **Excel 批量写入服务 (`Services/ExcelServices.SmartImport.cs`)**：
-     - 直接读取 `request.Config?.ColumnMapping?.ExtraColumns`，并在 `WriteExtraColumnIfConfigured` 中彻底移除对 `ExtraValue1`/`ExtraValue2` 的回退逻辑，仅依据 `ExtraValues[colSlotIndex]` 批量赋值。
-  5. **前端界面层 (`Resources/smart_import.html`)**：
-     - 去除 `DEFAULT_KEYWORDS` 中关于 `extraCol1Keywords`、`extraCol2Keywords` 的旧常量；
-     - `normalizeConfig`：仅保留 `cfg.columnMapping.extraColumns = cfg.columnMapping.extraColumns || []` 数组兜底，移除所有从老字段迁移映射的代码；
-     - `hasExtraValues` 与 `formatExtraValuesTitle`：彻底移除对 `extraValue1` / `extraValue2` 的兼容回退；
-     - 全量同步更新后的静态 HTML 至各输出目录。
-  6. **编译验证**：
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false` 验证 **0 警告、0 错误** 顺利编译通过。
-
-### 12. 2026-11-11: 【智能导入箱柜 BOM 工作台】修复导入箱柜顺序倒置 Bug
-
-- **问题现象**：用户反馈智能导入箱柜后，第一台箱柜位置与内容正确，但后续第 2~N 台箱柜的顺序全部呈现倒序（后导入的排在前面，先导入的被一路向下挤）。
-- **根本原因**：
-  - `CopyCabinetDetailFromTemplate` 原本为右键“插入箱柜”设计，默认逻辑为“在当前光标选中箱柜的上方插入”；
-  - 在批处理循环导入中，上一台箱柜的明细块复制与数据写入导致 Excel 当前活动选区（`ActiveCell`）焦点自动停留在明细区域内部；
-  - 后续箱柜执行时，内部光标嗅探误将当前箱柜判定为“选中目标”，将新箱柜的汇总行与明细块依次插在“上方”，导致第 2~N 台箱柜整体倒置。
-- **实施架构与代码变动**：
-  1. **箱柜底层复制方法 (`Services/ExcelServices.Cabinet.cs`)**：
-     - 为 `CopyCabinetDetailFromTemplate` 新增显式布尔参数 `bool forceAppendToEnd = false`；
-     - 当 `forceAppendToEnd: true` 时，`isAppendToEnd` 强制为 `true`，彻底脱离对活动光标选区的误判；
-     - 汇总行强制追加至全表最后一个有效汇总行之后（`+1`），明细块强制紧随全表最后一个明细落款行之后（`+1`）。
-  2. **智能导入服务调度 (`Services/ExcelServices.SmartImport.cs`)**：
-     - 在第 2~N 柜循环调用 `CopyCabinetDetailFromTemplate` 时，显式传入 `forceAppendToEnd: true`，确保 100% 顺次追加至末尾。
-  3. **编译验证**：
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false`，**0 警告、0 错误** 编译通过。
-
-### 13. 2026-11-11: 【功能区 Ribbon 布局调整】移动“识别极数电流”与“生成二次元件”按钮至“元件批调”后
-
-- **需求背景**：用户要求将功能区中原“②录元件”组的红框内容（“识别极数电流”与“生成二次元件”大按钮）移动至“③调价格→”组的“元件批调”之后。
-- **实施架构与代码变动**：
-  1. **功能区控制层 (`RibbonController.cs`)**：
-     - 从 `grpInputComponents`（②录元件）组中移除 `btnModelParamParser`（识别极数电流）与 `btnComponentGroupRule`（生成二次元件）定义；
-     - 将上述两个按钮移动至 `grpAdjustPrice`（③调价格→）组中，放置在 `menuBatchAdjust`（元件批调）下拉菜单之后、`btnCabinetAuxCalc`（辅材壳体计算）之前。
-  2. **编译验证**：
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false`，验证 0 错误顺利编译通过。
-
-### 14. 2026-11-11: 【智能辅材与壳体计算中心】异常监控看板去除“全部箱柜”单选并直接外露展开故障明细
-
-- **需求背景**：用户要求在【全部分类箱柜异常与报警监控看板】弹窗中，去除“全部箱柜”单选切换功能，直接查看报警箱柜，并在列表各个箱柜卡片内部直接展示故障明细。
-- **实施架构与代码变动**：
-  1. **前端模板重构 (`Resources/cabinet_aux_calc.html`)**：
-     - **去除全部箱柜单选组**：移除原顶部的 `el-radio-group`（去除 `仅看报警箱柜` / `全部箱柜` 切换按钮），右侧仅保留 `[ 🔄 重新全检 ]` 刷新操作；
-     - **指标栏优化**：保留分类工作表、箱柜总数、异常箱柜与报警项数清晰统计；
-     - **故障明细平铺呈现**：重构箱柜卡片模板，去除原有卡片紧凑无内容问题，在每个报警箱柜卡片下方直接平铺外露其捕获到的全部告警列表；
-     - **报警项独立快捷编辑**：每个故障明细条目采用浅红高亮边框排版，文字清晰展示元器件行号与具体阻断原因（AA列CAD图纸缺失、W列电流缺失等），右侧配备 `[ 🚀 前往 Excel 编辑 ✍️ ]` 微型按钮，点击直接启动悬浮胶囊定位让位编辑；
-     - **纯弹性布局**：严格维持纵向弹性滚动，设置 `overflow-x: hidden`，坚决不出现水平滚动条。
-  2. **Vue 3 响应式逻辑简化 (`Resources/cabinet_aux_calc.html`)**：
-     - 彻底移除 `warningFilterMode` 状态与对应导出；
-     - `filteredCabinetWarnings` 计算属性直接过滤返回 `item.warnings && item.warnings.length > 0` 的异常箱柜；
-     - 接收到 `scanAllCabinetWarningsResult` 后直接驱动响应式渲染；
-     - 至少每 3 行新增代码添加中文注释。
-  3. **产物多目录同源同步与编译验证**：
-     - 全量同步更新后的 HTML 至 `publish/Resources`、`bin/Debug/net48/Resources` 及 `bin/Debug/net48/publish/Resources`；
-     - 验证各输出目录文件 SHA256 哈希值 100% 一致；
-     - 执行 `dotnet build /p:RunExcelDnaBuild=false` 验证 **0 警告、0 错误** 顺利编译通过。
-
-### 15. 2026-11-12: 【智能导入箱柜 BOM 工作台】全链路性能根因排查与深度提速优化
-
-- **卡顿根因诊断**：
-  1. **导入前/后各调用 1 次全工作簿 `RepairAllDefinedNames()`**：扫描所有已有分类表并弹出 2 次阻塞主线程的修复报告弹窗；
-  2. **未关闭 Excel 自动重算 (`xlCalculationManual`)**：每写入/插删行即触发全工作簿公式重算，耗时呈 $O(N^2)$ 增长；
-  3. **`CopyCabinetDetailFromTemplate` 破坏静默状态并循环开关磁盘文件**：每台箱柜都打开/关闭一次 `CabinetTemplate.xlsx`，且其 `finally` 块强制将 `ScreenUpdating`、`DisplayAlerts`、`EnableEvents` 恢复为 `true`，导致第 2 柜起全程实时重绘与触发事件；
-  4. **末尾全表逐单元格清洗公式**：`Tool.CleanRangeFormulas(newSheet.UsedRange)` 对全表数千公式逐格 COM 读写；
-  5. **外部标书读取未关闭重算与未裁剪 `UsedRange` 空白格式化尾行**，且前后端来回传输并深拷贝全量明细 JSON。
-- **实施架构与代码变动**：
-  1. **导入写入引擎重构 (`Services/ExcelServices.SmartImport.cs`)**：
-     - 全程压栈关闭 `ScreenUpdating`、`DisplayAlerts`、`EnableEvents`、`AskToUpdateLinks` 并锁定 `app.Calculation = -4135` (`xlCalculationManual`)，彻底移除两次 `RepairAllDefinedNames()` 与末尾逐格 `CleanRangeFormulas`；
-     - 顶部汇总区一次探测可复用空行并最多执行 1 次 `Rows.Insert` + 1 次 `Copy` + 1 次二维数组 `Formula = sumMatrix` 批量回写（同步修正台数写入 F 列第 6 列、单位 `"台"` 写入 E 列第 5 列）；若触发插行仅刷新新建表的 `UpdateProjectInfoCategorySummary`；
-     - 底部明细区采用“本表纯净模板接力棒复制”实现线性 $O(N)$ 写入（0 次循环打开模板文件），配合 `Tool.BuildFeeMatrix` 一次性批量刷新计费区公式、数组化 `CleanEmptyRowsInBillingZone`；
-     - 预加载名称字典 `BatchRegisterSheetDefinedNames` 零异常批量注册定义名称并重挂双向超链接，支持向前端实时推送导入进度。
-  2. **外部文件读取与缓存 (`Services/SmartImportParserService.cs`, `Controllers/SmartImportController.cs`, `Models/SmartImportModels.cs`)**：
-     - 提取公共静默读取引擎 `ReadSheetMatrixSilently`，打开外部工作簿期间同步禁用重算/刷新/事件，并通过 `GetEffectiveSheetBounds` (`Cells.Find`) 精准收敛有效边界避免 `UsedRange` 膨胀；
-     - 循环外预拆分表头关键字；控制器新增多 Sheet 矩阵缓存、全量解析结果缓存 `_cachedCabinets` 以及前端精简预览摘要（`TotalComponentCount` + 前 3 项元件）。
-  3. **窗体异步调度与前端轻量渲染 (`Forms/SmartImportForm.cs`, `Resources/smart_import.html`)**：
-     - 命中内存矩阵缓存的 `parsePreview` 移入后台线程池异步推导；导入时实时向前端推送 `importProgress` 并泵送绘制消息；
-     - 前端 `gridData` 与 `parsedCabinets` 改用 `shallowRef` 消除深层 Proxy 开销，`triggerAutoParse` 增加 `60ms` 防抖，导入请求不再回传海量明细 JSON。
-- **验证与同步**：
-  - 同步 `Resources/smart_import.html` 至 `publish/Resources/` 及 `bin/Debug/net48/` 下输出目录且校验 SHA256 一致；
-  - 执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 验证 **0 Error(s)**，修改文件 0 新增警告。
-
-### 16. 2026-11-12: 【智能导入箱柜 BOM 工作台】修复顶部汇总区 A 列边框被清除的问题
-
-- **问题原因**：在 Excel COM 中调用 `Range.Hyperlinks.Delete()` 会连带将单元格样式重置为常规样式并清除原有边框。此前在 `ExecuteSmartImportToNewCategory` 与 `EnsureTopSummaryCapacityAndStyle` 中对第 1 柜和复制后的汇总行 A 列调用了 `Hyperlinks.Delete()`，导致第 7 行（`A7`）边框被清除并随整行复制扩散至所有汇总行 `A8~AN`。
-- **修复措施 (`Services/ExcelServices.SmartImport.cs`)**：
-  - 移除 `ExecuteSmartImportToNewCategory` 与 `EnsureTopSummaryCapacityAndStyle` 中全部 `Hyperlinks.Delete()` 调用；
-  - 新增 `SetCellHyperlinkPreserveStyle` 辅助方法：当单元格已存在超链接时直接原地更新 `SubAddress`、`ScreenTip` 与 `TextToDisplay`，彻底保留 A 列原有边框样式。
-- **验证**：`dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 验证 `0 Error(s)` 编译通过。
-
-### 17. 2026-11-12: 【智能导入箱柜 BOM 工作台】新增箱柜名称、型号与备注可选双基线定位及双向回写
-
-- **需求内容**：在现有【柜号】【台数】双基线定位的基础上，新增【箱柜名称】【箱柜型号】【箱柜备注】3 个可选箱柜级定位锚点，同时写入顶部汇总行对应列与底部明细 `det` 行对应列，且保持老模板 100% 向后兼容：
-  - **箱柜名称**：顶部汇总 **C 列 (col 3)** + 底部明细 `detRow` **G 列 (col 7)**；
-  - **箱柜型号**：顶部汇总 **D 列 (col 4)** + 底部明细 `detRow` **D 列 (col 4)**；
-  - **箱柜备注**：顶部汇总 **I 列 (col 9)** + 底部明细 `detRow` **I 列 (col 9)**；
-  - 3 项均为可选（`TargetCol = 0` 时不覆写，保留模板原列或默认处理）。
-- **代码变动**：
-  1. **数据模型 (`Models/SmartImportModels.cs`)**：`SmartImportTemplateConfig` 新增 `CabinetNameAnchor`、`CabinetModelAnchor`、`CabinetRemarkAnchor`（默认 `TargetCol = 0`）；`ParsedCabinetModel` 新增 `CabinetDisplayName`、`CabinetModel`、`CabinetRemark`。
-  2. **解析引擎 (`Services/SmartImportParserService.cs`)**：新增 `ExtractAnchorText` 复用 `CleanCabinetName` 统一按可选锚点提取并剥离冒号/前缀，赋值至 `ParsedCabinetModel`。
-  3. **控制器 (`Controllers/SmartImportController.cs`)**：`ParsePreview` 预览摘要模型透传 `CabinetDisplayName`、`CabinetModel`、`CabinetRemark`。
-  4. **Excel 写入服务 (`Services/ExcelServices.SmartImport.cs`)**：提取私有记录类 `CabinetWriteRecord` 替代元组；明细循环按需向 `detRow` 的 G/D/I 列写入名称/型号/备注；`BatchWriteTopSummaryMatrix` 按 `HasName`/`HasModel`/`HasRemark` 选择性覆写汇总矩阵 C(idx 2)、D(idx 3)、I(idx 8) 列。
-  5. **前端交互 (`Resources/smart_import.html`)**：扩展 7 步向导标签（⑤ 锁名称格 / ⑥ 锁型号格 / ⑦ 锁备注格），`.step-pills` 支持 `flex-wrap: wrap` 防止水平溢出，支持 `×` 一键清除可选定位、单元格分色高亮、模板自动兼容补齐 `normalizeConfig` 以及右侧卡片元数据标签预览。
-- **验证与同步**：
-  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 通过（`0 Error(s)`，修改文件无新增警告）；
-  - 同步 `Resources/smart_import.html` 至 `publish/Resources/`、`bin/Debug/net48/Resources/` 及 `bin/Debug/net48/publish/Resources/`，4 处 SHA256 校验一致（`7060A92D0D17C1B457312B11141310C6AF3045820DEBF53F058CB621E52E57FA`）。
-
-### 18. 2026-11-13: 【智能导入箱柜 BOM 工作台】右侧全表解析面板宽度减半并支持 Excel 网格横向滑动点选
-
-- **问题根因分析**：
-  1. **右侧解析面板占比较宽**：原布局采用 `flex: 62` 与 `flex: 38` 分配，右侧全表解析卡片占了近 40% 视口，导致左侧 Excel 表格展示区受挤压；
-  2. **水平滚动条被全局隐藏**：在公共主题样式 `theme.css` 中配置了全局 `::-webkit-scrollbar { height: 0px !important; }`，导致仿真 Excel 表格视口（`.grid-container`）即便产生横向内容溢出，也无法显示水平滚动条，鼠标无法拖拽滑动；
-  3. **滚轮滑动仅纵向触发**：鼠标滚轮上下滚动默认只能驱动纵向滚动，用户在没有外接左右滚轮或不按住 Shift 的情况下无法自如滑动查看并点选右侧列。
-- **实施措施与代码变动 (`Resources/smart_import.html`)**：
-  1. **右侧面板宽度减半与弹性调整**：
-     - 将 `.right-panel` 的宽度占比从原有的 `flex: 38` 缩减为原来的一半 `flex: 19`；
-     - 左侧 Excel 预览区相应扩展至 `flex: 81`，直接释放出近 20% 的可用视口空间；
-     - 同步微调卡片标题、外边距、内边距与物料行弹性文本截断，确保在半宽下紧凑精致、不破裂。
-  2. **仿真网格横向滚动条定制显式开放**：
-     - 为 `.grid-container` 专属定制覆盖样式：`::-webkit-scrollbar { width: 8px !important; height: 10px !important; }`，滑块采用主题绿蓝过渡色 `#80cbc4`（悬停 `#009688`），使水平滚动条清晰可见、易拖拽。
-  3. **交互体验增强**：
-     - 在表头 `thead` 区域绑定智能滚轮监听 `onGridWheel`，当鼠标在表头 A、B、C 列标上滚动时，自动转换为横向平滑滚动；
-     - 支持用户随时点击右侧任意列单元格执行锚点点选与打标。
-- **验证与同步**：
-  - 同步 `Resources/smart_import.html` 至 `publish/Resources/`、`bin/Debug/net48/Resources/` 及 `bin/Debug/net48/publish/Resources/`，4 处 SHA256 校验完全一致（`E3F8858AD9A4ACDC4BCECB4FFDFFD9FFF2276C3E0AF26C22790189AFF51BBFBA`）；
-  - 执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 顺利编译通过（`0 Error(s)`）。
-
-### 19. 2026-11-13: 【智能导入箱柜 BOM 工作台】彻底解决未产生水平滚动条的根本原因（补齐 32 列与滚动条强制常驻）
-
-- **现象与深层根因定位**：
-  1. **表格列数受制于数据边界，总宽度未超出视口**：用户的标书 Excel 只有 8 列非空数据（A~H 列），后端静默探测仅读取了 8 列；前端原 `columnHeaders` 判定 `gridData[0].length` 导致只循环生成了 8 个表头列和 8 个单元格，表格总宽度仅约 700px。在右侧宽度减半后，左侧视口达 900px，表格在视口内未发生任何横向溢出（`scrollWidth <= clientWidth`），浏览器引擎因而不会渲染水平滚动条；
-  2. **缺少最小列宽约束**：空列未设定 `min-width`，即使扩展也可能收缩；
-  3. **滚动条未常驻**：缺少 `overflow-x: scroll !important`，未超出时系统自动收回滚动条；同时 Chromium 中类选择器伪元素权重易受父级影响。
-- **实施措施与代码变动 (`Resources/smart_import.html`)**：
-  1. **实体仿真 Excel 视口列数保底 32 列 (A~AF 列)**：
-     - 新增计算属性 `totalDisplayCols = Math.max(actualCols, 32)`，表头 `columnHeaders` 始终生成至少 32 列；
-     - 每一行 `tr` 遍历 `totalDisplayCols` 并通过 `getCellValue(rIndex, cIndex)` 安全提取单元格或补齐仿真 Excel 空格，单元格设定 `min-width: 80px`，总宽度达 2560px 以上，绝对产生平滑横向滚动空间；
-     - 用户可自如向右拖拽滑动，查看并点选 I、J、K... AF 列。
-  2. **水平滚动条强制常驻与高特异性渲染**：
-     - `.grid-container` 显式设置 `overflow-x: scroll !important; overflow-y: auto !important;`；
-     - `.left-panel` 增加 `min-height: 0; height: 100%;`，`.grid-container` 增加 `min-height: 0; min-width: 0;` 防止 flex 尺寸撑破；
-     - 双层特异性选择器覆盖滚动条：`div.grid-container::-webkit-scrollbar` 开启 `height: 12px !important; display: block !important;`，滑块颜色采用鲜明的 `#009688` 配合 `#e2e8f0` 轨道。
-- **验证与同步**：
-  - 同步 4 处 `smart_import.html`，SHA256 哈希值 100% 一致（`61AA5407F2D339746EAED4D6588CD5CB9C1DAE9E0CA687C8B3421F1FFD4A7E30`）；
-  - 执行 `dotnet build /p:RunExcelDnaBuild=false` 顺利编译通过（`0 Warning(s)`, `0 Error(s)`）。
-
-### 20. 2026-11-13: 【智能导入箱柜 BOM 工作台】修复大文件列边界收敛导致扩展列（AB列等）数据截断置空的深层 Bug
-
-- **问题现象**：
-  用户在智能导入中配置扩展列（源列 AB 列 ➜ 写入新表 AE 列），导入后新表 AE 列为空，未能成功写入。
-- **底层根因排查**：
-  在 `Services/SmartImportParserService.cs` 中，`GetEffectiveSheetBounds` 曾设有一段防卡死逻辑：当源表行数较多（`usedRows > 2000`）时，调用了 Excel COM 原生 `Cells.Find(SearchOrder: 2 /* xlByColumns */, SearchDirection: 2 /* xlPrevious */)` 逆向探测最大列数；但因未传 `After: Cells[1, 1]` 且局部表头影响，该方法直接误返回了 `lastCol = 8`（H列）！
-  这导致后台 `ReadSheetMatrixSilently` 只读取了 A~H（共 8 列）的数据矩阵存入内存；当推导元器件扩展列（AB列即第 28 列）时，由于 `28 > matrix.GetLength(1)` 直接触发越界安全防护返回空文本 `""`，导致整表无论有值还是为空，均提取为空值并写入空文本。
-- **实施措施与代码修复**：
-  1. **修正列边界探测与防卡死策略 (`Services/SmartImportParserService.cs`)**：
-     - 列数在 100 列以内属于绝对轻量级内存范围（实测 4949 行 x 28 列矩阵读取仅耗时 1.2 秒），彻底移除有缺陷的列级逆向 `Find` 截断，直接信任 `finalCols = Math.Max(1, Math.Min(usedCols, 100))`；
-     - 仅在行数大于 20000 行时才针对行数单独执行行级防膨胀探测；
-  2. **精确对齐用户意图“有值填入，为空则不填”**：
-     - 完整保留 AB 列所有数据；对原表元器件行有值的项目（如二次组、辅材、箱体等）准确提取并写入新表 AE 列；原表元器件行 AB 列为空的项目（如常规微断）保持为空不填，绝不乱填默认值。
-- **验证与测试**：
-  - 本地测试读取 `配电箱报价清单1.xlsx` 4949 x 28 矩阵：第 16 行（二次组）AB 列 `'27579'`、第 17 行（辅材）AB 列 `'27579'` 均准确读取，第 7 行（微断）AB 列准确为空；
-  - 执行 `dotnet build /p:RunExcelDnaBuild=false` 顺利编译通过（`0 Warning(s)`, `0 Error(s)`）。
-
-## 2026-11-13 二次回路方案 BOM 图块/标签绑定、门板预览调序与共享配置联动
-
-- **Completed**:
-  - `Models/SecondaryCircuitModels.cs`: `SecondaryBomItem` 新增 `Category`、`BlockName`、`DoorLabels`、`DoorSlotIndices`。
-  - `Services/PersonalComponentDbService.SecondaryCircuit.cs`: 升级 `SyncBomPricesFromMaterialDb` SQL 查询 `param1` / `param2` 并自动回填。
-  - `Controllers/CloudSolutionController.cs`、`Forms/CloudSolutionForm.cs`、`Forms/CabinetAuxCalcForm.cs`: 新增 `GetSharedEboxExportConfig()` 与 `getEboxExportConfig` 消息路由，读取共享 `ebox_export_config.json`。
-  - `Resources/cloud_solution.html` & `Resources/cabinet_aux_calc.html`: BOM 表新增分类/块名/门板标签 3 列，从物料库选型自动带入 `param1`/`param2`，新增【门板元器件排布预览与槽位调序】区；已同步至 `publish/Resources/`、`bin/Debug/net48/Resources/`、`bin/Debug/net48/publish/Resources/`。
-  - 验证 `dotnet build "E:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 通过（0 个错误）。
-
-## 2026-11-14 门板元器件 L/R/C 网格排布规则修复、分类下拉精简与详情 BOM 展示优化
-
-- **Completed**:
-  - `Resources/cabinet_aux_calc.html` & `Resources/cloud_solution.html`:
-    - 修正 `parseGroupPatternRows` 与门板排布预览渲染逻辑：解析 `L`（左对齐）、`R`（右对齐）、`C`/无前缀（居中）规则，并以组最大列数 `maxCols` 为网格基准宽锁定每张槽位卡 `100px` 宽度，确保如 `圆5 = ["L2", "3"]` 等跨行严格对齐；同步默认 `sharedEboxConfig` 为标准数组格式。
-    - 二次 BOM 编辑表分类下拉 `<el-select>` 仅保留 `门上元器件` 与 `二次` 选项，并保留 `allow-create` 允许手动输入自定义分类。
-    - 图三（`cloud_solution.html` 方案详情 `BOM 物料清单` Tab）：移除 `物料编码`、`产地` 列，将 `类别` 统一改名为 `分类`；收窄 `选择`、`序号`、`品牌`、`单位`、`表价`、`折扣`、`报出`、`单价`、`总价`、`备注` 列宽并取消 `.bom-grid-table` 的 `1560px` 强制最小宽度；复用共享函数 `computeDoorPreview` 在 BOM 表下方新增 `detailDoorPreviewData` 纯展示预览区（无调序按钮），并在 `openPrimaryDetail`/`openSecondaryDetail` 中同步请求 `getEboxExportConfig`。
-  - 同步更新 `publish/Resources/`、`bin/Debug/net48/Resources/`、`bin/Debug/net48/publish/Resources/`（SHA256 校验一致）。
-  - 验证 Node JS 语法检查全通过，且 `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 通过（0 个错误）。
-
-## 2026-11-16 二次元件组规则管道新增多智能匹配组（严格清零求解 + 失败回退顺序）
-
-- **Completed**:
-  - `Models/ComponentGroupRuleModels.cs`:
-    - 新增 `SmartMatchGroup`（`Id`、`Name`、`Priority`、`Enabled`），`ComponentGroupRule` 新增 `SmartGroupId`，`ComponentGroupConfig` 新增 `SmartMatchGroups` 支持多智能组。
-    - 升级 `PipelineEvaluator.EvaluateRulesWithResourcePool` 为双阶段评估：阶段 1 按智能组优先级依次试探组内规则（通过带剪枝的优先级优先 DFS 求解，满足涉及扣减元器件全部严格清零；多解按规则 `Priority` 优先），成功则提交扣减并跳过组内规则的顺序重跑；失败则保持资源池不变，组内全部规则回退至阶段 2 按全局 `Priority` 顺序评估。
-  - `Controllers/ComponentGroupBuilderController.cs`:
-    - `LoadConfig()` 对旧版 JSON 配置文件自动补齐 `SmartMatchGroups` 与规则 `SmartGroupId`。
-  - `Services/ExcelServices.ComponentGroup.cs`:
-    - `RunSandboxPipelineTest` 与 `ExecuteBatchComponentGroup` 调用 `EvaluateRulesWithResourcePool` 时传入 `config.SmartMatchGroups`。
-  - `Resources/component_group_builder.html`:
-    - 新增“多智能匹配组管理”弹窗（新建/删除/启停/调序智能组，勾选分配成员规则并联动沙盒重跑）、左侧规则卡片智能组徽标、以及“基本信息与生成策略”卡片所属智能组下拉选择；已同步至 `publish/Resources/`、`bin/Debug/net48/Resources/`、`bin/Debug/net48/publish/Resources/`（SHA256 一致）。
-  - 验证：`dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 通过（0 个错误）；Node JS 语法检查通过；使用真实 `ComponentGroupRules.json` 运行 6 组 PowerShell 集成用例验证（6/2、6/3、6/4 清零、4/2 回退、三规则多解优先级优先、多组串联）全部通过。
-
-## 2026-11-19 【右键菜单】新增【插入空元器件】功能与闭环支持
-
-- **Completed**:
-  - `Resources/custom_context_menu.html`:
-    - 在明细区专属元器件操作组中，紧随【插入复制/剪切的元件】下方新增【插入空元器件】菜单按钮（`data-action="insertEmptyComponent"`，拥有 `detail-only` 模式保护，附带专属插行图标与“插入空行”快捷提示）。
-    - 已同步更新至 `publish/Resources/`、`bin/Debug/net48/Resources/`、`bin/Debug/net48/publish/Resources/`、`bin/Release/net48/Resources/`、`bin/Release/net48/publish/Resources/`（SHA256 哈希值保持 100% 严格一致）。
-  - `Forms/CustomContextMenuForm.cs`:
-    - 在消息路由与核心业务动作 `ExecuteMenuAction` 分支中挂接 `insertEmptyComponent` 指令，调度 `ExcelServices.InsertEmptyComponentRow()`。
-  - `ExcelEventManager.cs`:
-    - 新增 `MacroInsertEmptyComponentAction` 宏入口方法。
-  - `Services/ExcelServices.ComponentRowOperations.cs`:
-    - 实现公共服务方法 `InsertEmptyComponentRow()`：
-      1. **合规前置校验**：通过 `FindCabinetByRow` 校验并定位当前活动行所属箱柜；未识别箱柜直接报错提示，绝不防御兜底；
-      2. **插入范围规范**：光标在小计行或下方计费区时规范在小计行上方插入；光标在表头时规范在首行元件插入；支持多选选区批量插入空行；
-      3. **批量数据与自适应公式**：严格遵循规则 7，调用 `Tool.BuildComponentRowsMatrix` 一次性构建二维公式矩阵，补齐 A 列动态序号、E 列单位、F 列数量、G 列单价、H 列总价、J/K 列成本、L/N 列系数与 Q 列类别自适应公式；
-      4. **格式对齐与自愈**：从相邻有效元件行精准复制单元格边框、底色及对齐格式；同步刷新计费区与小计行 SUM 求和范围；
-      5. **交互与撤销**：光标自动激活新插入行 B 列（元件名称）；构建 `ComponentRowInsertCommand` 压入撤销栈，支持 Ctrl+Z 一键撤销与重做。
-  - `Services/UndoRedoManager.cs`:
-    - 升级 `ComponentRowInsertCommand.Redo()`，优先通过 `Formula` 批量写入矩阵，确保重做恢复时空行公式完整生效。
-- **Verification**:
-  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 顺利编译通过（`0 Warning(s)`, `0 Error(s)`）。
-
-## 2026-11-20 【在线查价】电小二/电气天下增加 WAF 风控识别、自动熔断与请求降速防封保护
-
-- **问题根因**:
-  - 实测 `https://www.dq123.com/view/price/search/element` 在高频请求后返回 HTTP 405 阿里云 WAF 拦截页；
-  - 原 `QueryDq123RawListAsync` 静默吞掉了非 2xx 状态码，`ExecuteBatchSearchAsync` 日志仅输出“未查得”，且默认并发为 6、无请求间隔延时，电小二模式单条型号还会多轮重试放大请求数。
-- **Completed**:
-  - `Models/OnlinePriceModels.cs`: 将 `OnlinePriceConfig.MaxConcurrency` 默认并发由 `6` 下调至 `2`。
-  - `Services/OnlinePriceSearchClient.cs`:
-    - 新增 `ThrottleDq123Async`（350~750ms 随机抖动延时）与 `TryBuildDq123BlockMessage`（识别 HTTP 403/405/429 及阿里云 HTML 拦截页）；
-    - 升级 `SearchDq123Async`、`QueryDq123RawListAsync` 与 `SearchDx2Async`：支持 `CancellationToken`，一旦触发风控阻断立即返回明确风控提示，不再继续候选词重试或回退；
-    - 升级 `ExecuteBatchSearchAsync`：针对 `Dx2` / `Dq123` 强制将并发上限收敛至 `2`；引入联动 `CancellationTokenSource` 在检测到风控阻断时自动熔断停止后续请求（已查得条目仍正常回写），并在实时日志中透传真实失败原因与风控熔断告警。
-- **Verification**:
-  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 Error(s)`，修改行无新增警告）。
-
-## 2026-11-23 【在线查价】修复电小二/批量查价分批触发后一直停在“任务启动中...”的问题
-
-- **问题根因**:
-  - `Forms/OnlinePriceSearchForm.cs` 中的 `PostWebMessageSafe` 在执行 `this.InvokeRequired` 线程切换之前，直接读取了 `_webView.CoreWebView2 == null`。
-  - 批量查价（含电小二严格串行与分批触发）全部在 `Task.Run` 后台线程推送 `progressUpdate`、`batchPaused` 与 `batchComplete`；在非 UI 线程访问 `_webView.CoreWebView2` 会立即抛出 `InvalidOperationException: CoreWebView2 can only be accessed from the UI thread.`，并被外层空 `catch {}` 静默吞掉，导致前端始终收不到任何进度或结束通知，界面停留在“任务启动中... 0%”。
-- **Completed**:
-  - `Forms/OnlinePriceSearchForm.cs`:
-    - 重构 `PostWebMessageSafe`：先检查 `this.IsDisposed` 并完成 JSON 序列化，再通过 `this.InvokeRequired` / `this.BeginInvoke` 切回 UI 线程后校验 `_webView.CoreWebView2 != null` 并投递消息，同时将异常写入 `LogHelper.WriteLog` 不再静默吞掉。
-    - 在批量回写 `this.Invoke` 前增加 `!this.IsDisposed && this.IsHandleCreated` 保护。
-- **Verification**:
-  - `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
-
-## 2026-11-27 【投标报表】修复导出报表未区分无明细箱柜的问题
-
-- **问题根因**:
-  - `TenderReportCabinetItem` 模型及 `CollectFullCategoryDetails` 未区分 `cabAnchor.Det == null` 的纯汇总无明细箱柜；
-  - `PopulateSingleDetailSheet` 无差别为无明细箱柜生成空分项明细块，导致 `cabPriceRefMap` 指向灰底元件表头行，`LinkSummaryCabinetPricesToDetail` 随后把《屏柜汇总表》中无明细箱柜单价覆写为错误跨表公式；
-  - `PopulateSummaryWorksheet` 在开启一键定位时也为无明细箱柜绑定了 `CabDetRef_*` 无效跳转超链接。
-- **Completed**:
-  - `Models/TenderReportModels.cs`: 为 `TenderReportCabinetItem` 新增 `IsNoDetail` 属性。
-  - `Services/ExcelServices.TenderReport.cs`:
-    - 在 `GetTenderReportInitialData` 与 `CollectFullCategoryDetails` 中依据 `Det == null` 标记 `IsNoDetail`；
-    - 在 `PopulateSummaryWorksheet` 中跳过为无明细箱柜绑定 `CabDetRef_*` 超链接；
-    - 在 `PopulateDetailWorksheets` 与 `PopulateSingleDetailSheet` 中跳过为无明细箱柜生成分项明细块与空分类分项表（同时保持 `globalCabIndex` 递增对齐，并将分页符改为写入下一台有明细箱柜前插入以避免末尾多余分页），从而保留无明细箱柜在汇总表中的原始固定单价。
-- **Verification**:
-  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过。
-
-## 2026-11-27 【投标报表】全链路导出性能优化与 WebView2 实时动态进度条接入
-
-- **优化方案实施 (`Services/ExcelServices.TenderReport.cs`)**:
-  - **全局开关前置与进度回调**：将 `ScreenUpdating = false`、`EnableEvents = false`、`Calculation = -4135`（手动重算）提前至源工作簿采集前开启并在 `finally` 中安全恢复；主入口 `ExportTenderReportRegular` 新增 `Action<int, string>? onProgress` 进度回调（覆盖 5%~100% 各关键阶段）。
-  - **源表采集整表 2 次 COM 读取**：在 `CollectFullCategoryDetails` 中优先复用 `Tool.GetSheetValidCabinets` 缓存并仅在异常/残缺时触发自愈；每张分类表仅一次性读取 `A1:AB{maxSheetRow}` 值矩阵与 `H1:H{maxSheetRow}` 公式矩阵，消灭箱柜循环内的全部零散 COM 读取。
-  - **预计算行号与消除逐格回填/定义名称**：新增 `PrecalculateSummaryRowMap` 纯内存预计算《屏柜汇总表》箱柜行号；调整为先生成分项表、后生成汇总表，在《屏柜汇总表》矩阵构建时直接写入跨表联动单价公式与 `=HYPERLINK(...)` 跳转公式，彻底移除 `reportWb.Names.Add`、`Hyperlinks.Add` 与 `LinkSummaryCabinetPricesToDetail` 二次逐格回填；保留无明细箱柜在汇总表中的固定单价且不生成分项块。
-  - **分项表与汇总表整表 1 次矩阵落盘 + 批量样式套用**：关闭各表 `DisplayPageBreaks`；前置模板阶段同步企业 Logo 避免分 Sheet 重复插图；取消新建/删除临时工作表 `tempWs`；新增 `BatchCopyTemplateRow` / `BatchClearRows`（按 220 字符分批）批量套用母版样式与合并单元格，消灭循环 `Rows.Copy` 与剪贴板 `PasteSpecial(-4104)`；整表内容与公式分别通过 1 次 `.Formula = matrix` 落盘，分页符在数据与样式完成后批量后置添加。
-- **异步调度与实时进度条 (`Controllers/TenderReportRegularController.cs`, `Forms/TenderReportRegularForm.cs`, `Resources/tender_report_regular.html`)**:
-  - 控制器透传 `onProgress`；窗体在 `exportReport` 指令中通过 `ExcelAsyncUtil.QueueAsMacro` 异步执行，实时推送 `exportProgress` 消息并调用 `Application.DoEvents()` 刷新渲染。
-  - 前端 `tender_report_regular.html` 新增主题色 `#009688` 全屏半透明进度遮罩卡片（含纯 CSS 旋转加载圆环、Element Plus 进度条与阶段提示文案）。
-- **Verification**:
-  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
-
-## 2026-11-27 【智能辅材与壳体计算】修复无分支元件面积时壳体尺寸误匹配 400*500 的问题
-
-- **问题根因**:
-  - `Services/ExcelServices.CabinetAuxCalc.cs` 中的 `MatchOptimalShellSize` 在 `compArea <= 0`（如仅含主开关、互感器/火灾探测器，无分支元件面积）时，在校验 `h >= shellConfig.CabinetMinHeight`（落地柜最小高度）以及净宽/净高是否足以容纳主开关预留高度之前直接 `return sizeStr;`，导致如 630A 落地柜（`mainSwitchHeight = 790mm`）直接命中标准库首项 `400*500`。
-- **Completed**:
-  - `Services/ExcelServices.CabinetAuxCalc.cs`:
-    - 重构 `MatchOptimalShellSize`：
-      - 落地柜分支先校验 `h >= shellConfig.CabinetMinHeight` 与净宽 `w - 120 > 0`、净高 `h - 250 - mainSwitchReserveHeight >= 0`，`compArea <= 0` 时需满足 `availableArea >= 0` 才命中；
-      - 配电箱分支先校验净宽 `w - 100 > 0`、净高 `h - 80 - mainSwitchReserveHeight >= 0`，确保箱体高度足以容纳主开关自身高度、接线空间及互感器预留高度后再在 `compArea <= 0` 时命中。
-- **Verification**:
-  - `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false` 编译通过（`0 个错误`）。
+1. **总价一键调整** (

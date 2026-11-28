@@ -186,7 +186,9 @@ namespace ExcelAddInDemo.Services
                 string baseUrl = GetBaseUrl();
                 string loginUrl = $"{baseUrl}/User/Login?phone={Uri.EscapeDataString(phone)}&password={Uri.EscapeDataString(encryptedPwd)}";
 
-                using var cts = new CancellationTokenSource(GetTimeout());
+                // 登录流程涉及多次远程用户信息汇总，保证至少 30 秒超时 --硬编码: 登录请求最小超时秒数 30 秒--
+                int loginTimeoutSec = Math.Max(30, ConfigManager.Instance.Current?.Api?.TimeoutSeconds ?? 30);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(loginTimeoutSec));
                 // 发起异步 HTTP GET 请求
                 using var response = await _httpClient.GetAsync(loginUrl, cts.Token);
                 string responseBody = await response.Content.ReadAsStringAsync();
@@ -235,6 +237,12 @@ namespace ExcelAddInDemo.Services
 
                 return (true, "验证成功！", token, userId, displayName, groups);
             }
+            catch (TaskCanceledException ex)
+            {
+                // 登录请求超时单独提示，避免抛出底层“已取消一个任务”的生硬文本
+                LogHelper.WriteLog($"[DrawCodeApiClient] LoginAsync 超时: {ex.Message}");
+                return (false, "连接登录服务器超时，请检查网络或稍后重试！", "", "", "", new List<CompanyGroupDto>());
+            }
             catch (Exception ex)
             {
                 LogHelper.WriteLog($"[DrawCodeApiClient] LoginAsync 异常: {ex.Message}");
@@ -262,7 +270,9 @@ namespace ExcelAddInDemo.Services
                 using var request = new HttpRequestMessage(HttpMethod.Get, groupsUrl);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-                using var cts = new CancellationTokenSource(GetTimeout());
+                // 拉取工作组列表保证至少 30 秒超时 --硬编码: 登录请求最小超时秒数 30 秒--
+                int loginTimeoutSec = Math.Max(30, ConfigManager.Instance.Current?.Api?.TimeoutSeconds ?? 30);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(loginTimeoutSec));
                 // 执行请求
                 using var response = await _httpClient.SendAsync(request, cts.Token);
                 string responseBody = await response.Content.ReadAsStringAsync();

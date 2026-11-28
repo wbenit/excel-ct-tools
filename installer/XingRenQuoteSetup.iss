@@ -1,4 +1,4 @@
-﻿; ============================================================================
+; ============================================================================
 ; 鑫壬报价系统 (XingRenQuote) Inno Setup 6 安装脚本
 ; 特性：
 ;   1. 安装前检测 EXCEL.EXE 运行锁、.NET Framework 4.8 与 WebView2 Runtime
@@ -8,7 +8,10 @@
 ; ============================================================================
 
 #define MyAppName "鑫壬报价系统 (XingRen Quote)"
-#define MyAppVersion "1.0.0"
+; 仅在命令行未传入 /DMyAppVersion 时使用默认版本号
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "XingRen Project Team"
 #define MyAppURL "https://www.xingren.online"
 #define PayloadDir "..\dist\InstallerPayload"

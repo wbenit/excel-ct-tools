@@ -3,12 +3,14 @@
 <Obfuscator>
   <Var name="InPath" value=".\bin\Release\net48" />
   <Var name="OutPath" value=".\bin\Release\net48\Obfuscated" />
-  <Var name="KeepPublicApi" value="false" />
+  <!-- 开启 KeepPublicApi 保留公共类与公共方法名，防止跨类 dynamic (DLR) 动态调用在运行时找不到方法 -->
+  <Var name="KeepPublicApi" value="true" />
   <Var name="HidePrivateApi" value="true" />
   <Var name="HideStrings" value="true" />
   <Var name="RenameProperties" value="false" />
   <Var name="RenameEvents" value="false" />
-  <Var name="UseUnicodeNames" value="true" />
+  <!-- 禁用 Unicode 不可见字符混淆，改用纯 ASCII 标识符，避免 AsyncStateMachineAttribute 在 CLR 解析时触发 typeName@4 异常 -->
+  <Var name="UseUnicodeNames" value="false" />
 
   <!-- 依赖探测目录 -->
   <AssemblySearchPath path=".\bin\Release\net48" />
@@ -17,17 +19,30 @@
   <AssemblySearchPath path="C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF" />
 
   <Module file="$(InPath)\XingRenQuote.dll">
-    <!-- 保留 Excel-DNA 插件入口与 CustomUI Ribbon 全部回调方法名称 -->
-    <SkipType name="ExcelAddInDemo.AddInMain" />
-    <SkipType name="ExcelAddInDemo.RibbonController" />
-    <!-- 保留供 CAD 端跨程序集调用的公共门面与工具类 -->
-    <SkipType name="ExcelAddInDemo.ExcelServices" />
-    <SkipType name="ExcelAddInDemo.Tool" />
+    <!-- 保留 Excel-DNA 插件入口与 CustomUI Ribbon 全部成员名称，确保回调反射正常 -->
+    <SkipType name="ExcelAddInDemo.AddInMain" skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true" />
+    <SkipType name="ExcelAddInDemo.RibbonController" skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true" />
+    <!-- 保留事件管理器类名及其全部 ExcelCommand 宏方法与内部 dynamic 调用方法 -->
+    <SkipType name="ExcelAddInDemo.ExcelEventManager" />
+    <SkipMethod type="ExcelAddInDemo.ExcelEventManager" name="Macro*" />
+    <SkipMethod type="ExcelAddInDemo.ExcelEventManager" name="ResolveAnchorLiveRow" />
+    <!-- 保留公共门面类名及其全部方法与属性（含 53 个内部 dynamic 调用的私有方法及 ExcelCommand） -->
+    <SkipType name="ExcelAddInDemo.ExcelServices" skipMethods="true" skipProperties="true" />
+    <!-- 保留公共工具类名及其全部方法与属性（含 FixAndFillCabinetNamesForSheet、IsProjectWorkbook 等） -->
+    <SkipType name="ExcelAddInDemo.Tool" skipMethods="true" skipProperties="true" />
+    <!-- 保留其余在同类内部通过 dynamic 实参调用的私有方法，防止 DLR 运行时绑定断裂 -->
+    <SkipMethod type="ExcelAddInDemo.Services.RangeDeltaCommand" name="ApplyColorsToRange" />
+    <SkipMethod type="ExcelAddInDemo.SmartInputOverlayForm" name="GetCellScreenRectangle" />
+    <SkipMethod type="ExcelAddInDemo.Forms.MarchingAntsManager" name="CalculateRangeScreenRect" />
+    <SkipMethod type="ExcelAddInDemo.Forms.ComponentMatchOverlayForm" name="CalculateCellScreenRect" />
     <!-- 保留所有 JSON 配置、授权模型、IPC 模型与控制器类型 -->
     <SkipNamespace name="ExcelAddInDemo.Models" />
     <SkipNamespace name="ExcelAddInDemo.Controllers" />
     <SkipNamespace name="ExcelAddInDemo.Auth" />
-    <SkipType name="ExcelAddInDemo.AppConfig" />
-    <SkipType name="ExcelAddInDemo.ConfigManager" />
+    <!-- 保留配置主类及其全部属性与方法名称，确保 JSON 序列化与全局读取正常 -->
+    <SkipType name="ExcelAddInDemo.AppConfig" skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true" />
+    <SkipType name="ExcelAddInDemo.ConfigManager" skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true" />
+    <!-- 保留全部 C# 匿名类型及其构造函数参数名，避免 System.Text.Json 8 序列化抛出参数名为 null 的 NotSupportedException -->
+    <SkipType name="*AnonymousType*" skipMethods="true" skipProperties="true" skipFields="true" skipEvents="true" />
   </Module>
 </Obfuscator>
