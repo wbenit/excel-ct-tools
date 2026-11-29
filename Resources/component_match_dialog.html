@@ -37,7 +37,8 @@
     }
 
     body {
-      background-color: var(--bg-color);
+      /* 统一纯白画布背景，取消分块灰底反差 */
+      background-color: #ffffff;
       color: var(--text-main);
       overflow: hidden;
       font-size: 13px;
@@ -50,32 +51,37 @@
       width: 100vw;
     }
 
-    /* 顶部标题栏 (支持窗口拖拽) */
+    /* 顶部标题栏 (适配 280px 窄屏与平滑拖拽) */
     .title-bar {
-      height: 42px;
+      height: 38px;
       background: var(--primary-gradient);
       color: #ffffff;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px;
+      padding: 0 10px;
       cursor: move;
       flex-shrink: 0;
       box-shadow: 0 2px 8px rgba(0, 150, 136, 0.25);
       touch-action: none; /* 禁用系统手势干扰，保障平滑拖拽 */
+      gap: 6px;
     }
 
     .title-bar .title-text {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .title-bar .ctrl-btn {
-      width: 26px;
-      height: 26px;
+      width: 24px;
+      height: 24px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -83,6 +89,7 @@
       cursor: pointer;
       transition: all 0.2s ease;
       color: #ffffff;
+      flex-shrink: 0;
     }
 
     .title-bar .ctrl-btn:hover {
@@ -93,119 +100,92 @@
       background-color: #ef4444;
     }
 
-    /* 主内容滚动容器 */
+    /* 主内容单页纵向瀑布流容器 (无分块、自然撑开、禁止水平滚动条) */
     .content-container {
       flex: 1;
+      min-height: 0;
+      display: block;
       overflow-y: auto;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+      overflow-x: hidden;
+      padding: 10px 12px 14px;
+      background: #ffffff;
     }
 
-    /* 模块卡片 */
-    .section-card {
-      background: var(--card-bg);
-      border-radius: 8px;
-      padding: 14px 16px;
-      border: 1px solid var(--border-color);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    /* 流式条目自然间距 (无边框分块、严禁截断内部下拉框与按钮) */
+    .flow-item {
+      margin-bottom: 12px;
+      min-width: 0;
+    }
+
+    /* 末尾流式条目消除多余底部留白 */
+    .flow-item:last-child {
+      margin-bottom: 0;
     }
 
     .section-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #f1f5f9;
+      margin-bottom: 6px;
+      gap: 4px;
+      flex-wrap: wrap;
     }
 
     .section-title {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
       color: #0f172a;
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      min-width: 0;
     }
 
     .section-title i {
       color: var(--primary-color);
     }
 
-    /* 品牌多选按钮组网格 */
-    .brand-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-    }
-
-    .brand-pill {
-      position: relative;
-      border: 1px solid var(--border-color);
-      border-radius: 6px;
-      padding: 6px 8px;
-      text-align: center;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      background: #ffffff;
+    /* 数据源切换组：等宽占满整行 */
+    .datasource-group {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
+      width: 100%;
     }
 
-    .brand-pill:hover {
-      border-color: var(--primary-color);
-      background-color: var(--primary-light);
+    .datasource-group .el-radio-button {
+      flex: 1;
     }
 
-    .brand-pill.active {
-      border-color: var(--primary-color);
-      background-color: #009688;
-      color: #ffffff;
-      font-weight: 600;
-      box-shadow: 0 2px 6px rgba(0, 150, 136, 0.3);
-    }
-
-    /* 多选激活时右上角展示微型白色对勾 */
-    .brand-pill.active::after {
-      content: "✓";
-      position: absolute;
-      top: 1px;
-      right: 4px;
-      font-size: 9px;
-      line-height: 1;
-      color: rgba(255, 255, 255, 0.95);
-      font-weight: bold;
-    }
-
-    .brand-pill .brand-name {
+    .datasource-group .el-radio-button__inner {
+      width: 100%;
+      padding: 6px 4px;
       font-size: 12px;
     }
 
-    .brand-pill .brand-count {
-      font-size: 10px;
-      opacity: 0.85;
+    /* 自动保存轻量状态微标 */
+    .autosave-badge {
+      font-size: 11px;
+      color: #009688;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
     }
 
-    .brand-pill.active .brand-count {
-      color: #e0f2f1;
+    /* 品牌下拉选项双栏弹性排版 */
+    .brand-option-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 6px;
+      min-width: 0;
     }
 
-    /* 名称约束多选网格容器 (限高垂直滚动，严禁水平滚动条) */
-    .name-scroll-box {
-      max-height: 150px;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding-right: 2px;
-    }
-
-    /* 名称多选标签网格 */
+    /* 名称多选标签网格 (双列均分、随瀑布流自然展开，无嵌套滚动条) */
     .name-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
 
@@ -214,15 +194,16 @@
       position: relative;
       border: 1px solid var(--border-color);
       border-radius: 6px;
-      padding: 6px 8px;
+      padding: 5px 6px;
       text-align: center;
       cursor: pointer;
       transition: all 0.2s ease;
       background: #ffffff;
-      font-size: 12px;
+      font-size: 11px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-width: 0;
     }
 
     .name-pill:hover {
@@ -251,22 +232,14 @@
       font-weight: bold;
     }
 
-    /* 动态必含约束规则行 */
+    /* 动态必含约束规则行 (去框化紧凑流式行排布) */
     .rule-item-row {
       display: flex;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 8px;
-      padding: 6px 10px;
-      background: #f8fafc;
-      border-radius: 6px;
-      border: 1px solid #e2e8f0;
-      transition: all 0.2s;
-    }
-
-    .rule-item-row:hover {
-      border-color: #cbd5e1;
-      background: #f1f5f9;
+      gap: 6px;
+      margin-bottom: 6px;
+      min-width: 0;
+      transition: opacity 0.2s;
     }
 
     .rule-item-row.disabled {
@@ -278,42 +251,46 @@
       font-weight: 600;
       color: var(--primary-color);
       background: var(--primary-light);
-      padding: 2px 6px;
+      padding: 2px 5px;
       border-radius: 4px;
       flex-shrink: 0;
     }
 
-    /* 实时测试面板 */
+    /* 实时测试面板 (2x2 参数网格适配 280px 宽度) */
     .test-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr) auto;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
       align-items: center;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
 
     .test-result-box {
       background: #f1f5f9;
       border-radius: 6px;
-      padding: 8px 12px;
-      font-size: 12px;
+      padding: 8px;
+      font-size: 11px;
       border-left: 3px solid var(--primary-color);
+      word-break: break-all;
     }
 
-    /* 底部操作栏 */
+    /* 底部操作栏 (适配 280x52 折叠条与展开栏) */
     .footer-bar {
-      height: 52px;
+      height: 48px;
       background: #ffffff;
       border-top: 1px solid var(--border-color);
-      padding: 0 12px;
+      padding: 0 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-shrink: 0;
       transition: all 0.2s ease;
+      gap: 4px;
+      overflow: hidden;
     }
 
     .footer-bar.collapsed {
+      height: 52px;
       border: 1px solid var(--primary-color);
       box-shadow: 0 4px 16px rgba(0, 150, 136, 0.2);
       cursor: move;
@@ -329,13 +306,22 @@
       --el-button-active-border-color: #004d40;
     }
 
+    .el-radio-button__original-radio:checked + .el-radio-button__inner {
+      background-color: #009688 !important;
+      border-color: #009688 !important;
+      box-shadow: -1px 0 0 0 #009688 !important;
+    }
+
     .el-switch.is-checked .el-switch__core {
       border-color: #009688 !important;
       background-color: #009688 !important;
     }
 
-    .el-input:focus-within {
+    .el-input:focus-within,
+    .el-select .el-input.is-focus .el-input__wrapper,
+    .el-select__wrapper.is-focused {
       --el-input-focus-border-color: #009688;
+      --el-border-color-hover: #009688;
     }
   </style>
 </head>
@@ -346,195 +332,192 @@
     <div v-show="!isCollapsed" class="title-bar" @pointerdown="onTitleBarPointerDown">
       <div class="title-text">
         <i class="fa-solid fa-sliders"></i>
-        <span>元器件物料匹配与品牌规则设置</span>
+        <span style="overflow: hidden; text-overflow: ellipsis;">物料匹配与品牌规则设置</span>
       </div>
       <div class="ctrl-btn close-btn" title="关闭窗口" @click="onClose">
         <i class="fa-solid fa-xmark"></i>
       </div>
     </div>
 
-    <!-- 主滚动容器 -->
+    <!-- 主滚动容器 (单页纵向瀑布流直排) -->
     <div v-show="!isCollapsed" class="content-container">
-      <!-- 0. 物料数据源设置 (Data Source) -->
-      <div class="section-card" style="padding: 10px 14px;">
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <div style="font-size: 13px; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+      <!-- 0. 物料数据源设置 (流式条目 + 管理物料入口 + 自动保存微提示) -->
+      <div class="flow-item">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 4px;">
+          <div style="font-size: 12px; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 5px; min-width: 0;">
             <i class="fa-solid fa-database" style="color: #009688;"></i>
-            <span>物料数据源 (Data Source)</span>
+            <span>物料数据源</span>
+            <!-- 自动保存微状态提示 -->
+            <span v-if="autoSaveHint" class="autosave-badge">
+              <i class="fa-solid fa-circle-check"></i>{{ autoSaveHint }}
+            </span>
           </div>
-          <el-radio-group v-model="filterConfig.dataSource" size="small" @change="onDataSourceChange" class="datasource-group">
-            <el-radio-button label="cloud">
-              <i class="fa-solid fa-cloud" style="margin-right: 4px;"></i>云端公共库
-            </el-radio-button>
-            <el-radio-button label="personal">
-              <i class="fa-solid fa-laptop-file" style="margin-right: 4px;"></i>本地个人库
-            </el-radio-button>
-          </el-radio-group>
+          <!-- 管理物料快捷链接 -->
+          <el-button link size="small" @click="openComponentManage" title="打开元器件数据管理窗口" style="color: #00796b; padding: 0 2px; font-size: 12px;">
+            <i class="fa-solid fa-boxes-stacked" style="margin-right: 3px;"></i>管理物料
+          </el-button>
         </div>
+        <el-radio-group v-model="filterConfig.dataSource" size="small" @change="onDataSourceChange" class="datasource-group">
+          <el-radio-button label="cloud">
+            <i class="fa-solid fa-cloud" style="margin-right: 3px;"></i>云端公共库
+          </el-radio-button>
+          <el-radio-button label="personal">
+            <i class="fa-solid fa-laptop-file" style="margin-right: 3px;"></i>本地个人库
+          </el-radio-button>
+        </el-radio-group>
       </div>
 
-      <!-- 1. 目标品牌筛选模块 (支持多选品牌) -->
-      <div class="section-card">
+      <!-- 1. 目标品牌选择下拉框模块 (支持多选、关键字过滤及重选自动保存) -->
+      <div class="flow-item">
         <div class="section-header">
           <div class="section-title">
             <i class="fa-solid fa-tags"></i>
-            <span>1. 目标品牌偏好设置 ({{ filterConfig.dataSource === 'personal' ? '个人库' : '云端库' }})</span>
+            <span>1. 目标品牌 ({{ filterConfig.dataSource === 'personal' ? '个人库' : '云端库' }})</span>
           </div>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <!-- 已选品牌计数标签 (多选时醒目展示) -->
-            <el-tag v-if="filterConfig.selectedBrands.length > 0" size="small" type="success" effect="plain" style="font-weight: 500;">
-              已选 {{ filterConfig.selectedBrands.length }} 个品牌
-            </el-tag>
-            <el-tag size="small" type="info" effect="plain">{{ brands.length }} 个品牌可选</el-tag>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <el-tag size="small" type="info" effect="plain">{{ brands.length }} 品牌</el-tag>
             <!-- 一键清空已选品牌按钮 -->
-            <el-button v-if="filterConfig.selectedBrands.length > 0" type="primary" link size="small" @click="clearSelectedBrands" style="font-size: 11px; padding: 0 4px; color: #009688;">
+            <el-button v-if="filterConfig.selectedBrands.length > 0" type="primary" link size="small" @click="clearSelectedBrands" style="font-size: 11px; padding: 0 2px; color: #009688;">
               清空
             </el-button>
           </div>
         </div>
-        <div class="brand-grid">
-          <!-- 全部品牌选项 (未选中任何具体品牌时处于激活状态) -->
-          <div class="brand-pill" :class="{ active: filterConfig.selectedBrands.length === 0 }"
-            @click="selectAllBrands">
-            <span class="brand-name">全部品牌</span>
-            <span class="brand-count">(不限)</span>
-          </div>
-          <!-- 动态从当前数据源取得的各品牌 (支持点击切换多选状态) -->
-          <div v-for="b in brands" :key="b.brand" class="brand-pill"
-            :class="{ active: isBrandSelected(b.brand) }" @click="toggleBrand(b.brand)">
-            <span class="brand-name">{{ b.brand }}</span>
-            <span class="brand-count">({{ b.count }})</span>
-          </div>
-        </div>
+        <!-- 多选品牌下拉选择框 (禁止自闭合标签，保证原生 DOM 解析安全) -->
+        <el-select v-model="filterConfig.selectedBrands" multiple filterable clearable collapse-tags collapse-tags-tooltip :fit-input-width="true" size="small" placeholder="全部品牌 (不限)" style="width: 100%;" @change="onBrandsChange">
+          <el-option v-for="b in brands" :key="b.brand" :label="b.brand" :value="b.brand">
+            <div class="brand-option-row">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ b.brand }}</span>
+              <span style="font-size: 11px; color: #94a3b8; flex-shrink: 0;">({{ b.count }})</span>
+            </div>
+          </el-option>
+        </el-select>
       </div>
 
-      <!-- 2. 物料名称约束设置模块 (根据选中品牌自动联动名称列表，支持多选) -->
-      <div class="section-card">
+      <!-- 2. 物料名称约束设置模块 (随品牌联动刷新，支持双列多选并自动保存) -->
+      <div class="flow-item">
         <div class="section-header">
           <div class="section-title">
             <i class="fa-solid fa-list-check"></i>
-            <span>2. 物料名称约束设置 (Name Rules)</span>
+            <span>2. 物料名称约束</span>
           </div>
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 4px;">
             <!-- 已选名称计数标签 -->
             <el-tag v-if="filterConfig.selectedNames.length > 0" size="small" type="success" effect="plain" style="font-weight: 500;">
-              已选 {{ filterConfig.selectedNames.length }} 项
+              已选 {{ filterConfig.selectedNames.length }}
             </el-tag>
-            <el-tag size="small" type="info" effect="plain">{{ namesList.length }} 个名称可选</el-tag>
+            <el-tag size="small" type="info" effect="plain">{{ namesList.length }} 项</el-tag>
             <!-- 一键清空已选名称按钮 -->
-            <el-button v-if="filterConfig.selectedNames.length > 0" type="primary" link size="small" @click="clearSelectedNames" style="font-size: 11px; padding: 0 4px; color: #009688;">
+            <el-button v-if="filterConfig.selectedNames.length > 0" type="primary" link size="small" @click="clearSelectedNames" style="font-size: 11px; padding: 0 2px; color: #009688;">
               清空
             </el-button>
           </div>
         </div>
 
         <!-- 名称关键字快速筛选框 -->
-        <div style="margin-bottom: 8px;">
-          <el-input v-model="nameSearchKeyword" size="small" placeholder="输入关键字快速筛选名称(如: 断路器、接触器)" clearable>
+        <div style="margin-bottom: 6px;">
+          <el-input v-model="nameSearchKeyword" size="small" placeholder="筛选名称(如: 断路器、接触器)" clearable>
             <template #prefix>
               <i class="fa-solid fa-magnifying-glass" style="color: #94a3b8;"></i>
             </template>
           </el-input>
         </div>
 
-        <!-- 名称多选列表容器 -->
-        <div v-if="isLoadingNames" style="text-align: center; color: #94a3b8; padding: 12px 0; font-size: 12px;">
-          <i class="fa-solid fa-spinner fa-spin" style="margin-right: 4px; color: #009688;"></i>正在加载对应品牌的名称列表...
+        <!-- 名称多选网格 (直接按瀑布流向下排布，无内部局部滚动条) -->
+        <div v-if="isLoadingNames" style="text-align: center; color: #94a3b8; padding: 10px 0; font-size: 12px;">
+          <i class="fa-solid fa-spinner fa-spin" style="margin-right: 4px; color: #009688;"></i>正在加载名称列表...
         </div>
-        <div v-else class="name-scroll-box">
-          <div class="name-grid">
-            <!-- 全部名称选项 (未选中任何具体名称时激活) -->
-            <div class="name-pill" :class="{ active: filterConfig.selectedNames.length === 0 }"
-              @click="selectAllNames" title="全部名称 (不限)">
-              全部名称 (不限)
-            </div>
-            <!-- 过滤后的名称多选按钮 -->
-            <div v-for="n in filteredNamesList" :key="n" class="name-pill"
-              :class="{ active: isNameSelected(n) }" @click="toggleName(n)" :title="n">
-              {{ n }}
-            </div>
+        <div v-else class="name-grid">
+          <!-- 全部名称选项 (未选中任何具体名称时激活) -->
+          <div class="name-pill" :class="{ active: filterConfig.selectedNames.length === 0 }"
+            @click="selectAllNames" title="全部名称 (不限)">
+            全部名称 (不限)
+          </div>
+          <!-- 过滤后的名称多选按钮 -->
+          <div v-for="n in filteredNamesList" :key="n" class="name-pill"
+            :class="{ active: isNameSelected(n) }" @click="toggleName(n)" :title="n">
+            {{ n }}
           </div>
         </div>
 
         <!-- 名称约束规则说明 (方式 C + OR 关系) -->
-        <div style="font-size: 11px; color: #64748b; margin-top: 6px;">
-          💡 提示：多选名称为 <strong>OR（或）</strong> 关系；表格 B 列有名称时按该名称过滤，B 列为空时按所选名称逐一匹配。
+        <div style="font-size: 11px; color: #64748b; margin-top: 6px; line-height: 1.4;">
+          💡 多选为 <strong>OR</strong> 关系；B 列有值按该名称过滤，空时按所选逐一匹配。
         </div>
       </div>
 
-      <!-- 3. 动态必含字段约束模块 -->
-      <div class="section-card">
+      <!-- 3. 动态必含字段约束模块 (增删改及启停自动保存) -->
+      <div class="flow-item">
         <div class="section-header">
           <div class="section-title">
             <i class="fa-solid fa-filter-circle-dollar"></i>
-            <span>3. 型号必含字段约束 (Must-Contain Rules)</span>
+            <span>3. 型号必含约束</span>
           </div>
-          <el-button type="primary" size="small" plain @click="addRule">
-            <i class="fa-solid fa-plus" style="margin-right: 4px;"></i>添加必含约束
+          <el-button type="primary" size="small" plain @click="addRule" style="padding: 4px 8px;">
+            <i class="fa-solid fa-plus" style="margin-right: 3px;"></i>添加
           </el-button>
         </div>
 
         <div v-if="filterConfig.mustContainRules.length === 0"
-          style="text-align: center; color: #94a3b8; padding: 12px 0;">
-          <i class="fa-solid fa-inbox" style="font-size: 22px; margin-bottom: 4px; display: block;"></i>
-          <span>暂无必含约束，点击右上角“添加必含约束”自定义关键字</span>
+          style="text-align: center; color: #94a3b8; padding: 8px 0; font-size: 11px;">
+          <i class="fa-solid fa-inbox" style="font-size: 16px; margin-bottom: 4px; display: block;"></i>
+          <span>暂无必含约束，点击右上角“添加”自定义</span>
         </div>
 
         <!-- 动态多行必含字段列表 -->
         <div v-else>
           <div v-for="(rule, index) in filterConfig.mustContainRules" :key="rule.id" class="rule-item-row"
             :class="{ disabled: !rule.enabled }">
-            <el-switch v-model="rule.enabled" size="small" title="启用/停用此约束"></el-switch>
-            <span class="rule-tag-label">必含 #{{ index + 1 }}</span>
-            <el-input v-model="rule.keyword" size="small" placeholder="输入必须包含的字符(如: NDX, 12, CVS)" clearable
-              style="flex: 1;"></el-input>
-            <el-button type="danger" size="small" circle text title="删除此行约束" @click="removeRule(index)">
+            <!-- 开关切换即时触发自动保存 -->
+            <el-switch v-model="rule.enabled" size="small" title="启用/停用此约束" @change="onRuleChange"></el-switch>
+            <span class="rule-tag-label">#{{ index + 1 }}</span>
+            <!-- 输入关键字防抖自动保存 -->
+            <el-input v-model="rule.keyword" size="small" placeholder="必含字符(如CVS)" clearable
+              style="flex: 1; min-width: 0;" @input="onRuleKeywordInput" @change="onRuleChange"></el-input>
+            <el-button type="danger" size="small" circle text title="删除此行约束" @click="removeRule(index)" style="padding: 4px;">
               <i class="fa-solid fa-trash-can"></i>
             </el-button>
           </div>
-          <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
-            <!-- 提示文案明确多行约束为 OR（或）逻辑，满足任一关键字即可匹配 -->
-            💡 提示：多行约束之间为 <strong>OR（或）</strong> 关系，反查物料时型号<strong>只需包含任意一个</strong>启用的关键字。
+          <div style="font-size: 11px; color: #64748b; margin-top: 4px; line-height: 1.4;">
+            💡 多行约束为 <strong>OR</strong> 关系，型号包含任一启用关键字即可。
           </div>
         </div>
       </div>
 
       <!-- 4. 实时匹配预览与单条测试模块 -->
-      <div class="section-card">
+      <div class="flow-item">
         <div class="section-header">
           <div class="section-title">
             <i class="fa-solid fa-flask"></i>
-            <span>4. 实时匹配验证与测试</span>
+            <span>4. 实时匹配测试</span>
           </div>
-          <span style="font-size: 11px; color: #64748b;">即时验证当前规则过滤效果</span>
+          <span style="font-size: 11px; color: #64748b;">即时验证规则</span>
         </div>
 
         <div class="test-grid">
-          <el-input v-model="testForm.name" size="small" placeholder="名称(如微型断路器)"></el-input>
+          <el-input v-model="testForm.name" size="small" placeholder="名称(微型断路器)"></el-input>
           <el-input v-model="testForm.current" size="small" placeholder="电流(如16)"></el-input>
           <el-input v-model="testForm.pole" size="small" placeholder="极数(如3P)"></el-input>
           <el-input v-model="testForm.trip" size="small" placeholder="脱扣(如D)"></el-input>
-          <el-button type="primary" size="small" :loading="isTesting" @click="runTest">
-            <i class="fa-solid fa-magnifying-glass" style="margin-right: 2px;"></i>测试
-          </el-button>
         </div>
+        <el-button type="primary" size="small" :loading="isTesting" @click="runTest" style="width: 100%; margin-bottom: 8px;">
+          <i class="fa-solid fa-magnifying-glass" style="margin-right: 4px;"></i>测试匹配效果
+        </el-button>
 
-        <!-- 测试反馈结果 -->
+        <!-- 测试反馈结果 (自然展开，无嵌套滚动条) -->
         <div v-if="testResult" class="test-result-box">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-            <strong>匹配状态:
-              <span v-if="testResult.length === 1" style="color: #16a34a;">🟢 精准命中 1 条 (唯一匹配直接回填)</span>
-              <span v-else-if="testResult.length > 1" style="color: #ea580c;">🟡 命中 {{ testResult.length }} 条 (多候选:
-                点击查询({{ testResult.length }}))</span>
+          <div style="display: flex; justify-content: space-between; margin-bottom: 4px; gap: 4px;">
+            <strong>
+              <span v-if="testResult.length === 1" style="color: #16a34a;">🟢 精准命中 1 条</span>
+              <span v-else-if="testResult.length > 1" style="color: #ea580c;">🟡 命中 {{ testResult.length }} 条</span>
               <span v-else style="color: #dc2626;">🔴 未找到匹配</span>
             </strong>
-            <span style="color: #64748b;">耗时: {{ testDuration }}ms</span>
+            <span style="color: #64748b; flex-shrink: 0;">{{ testDuration }}ms</span>
           </div>
           <div v-if="testResult.length > 0"
-            style="max-height: 90px; overflow-y: auto; font-size: 11px; color: #334155;">
+            style="font-size: 11px; color: #334155;">
             <div v-for="(it, idx) in testResult.slice(0, 5)" :key="it.id"
               style="padding: 2px 0; border-bottom: 1px dashed #e2e8f0;">
-              [{{ it.brand }}] <strong>{{ it.model }}</strong> | 单价: ¥{{ it.price }} | {{ it.param1 }}
+              [{{ it.brand }}] <strong>{{ it.model }}</strong> | ¥{{ it.price }}
             </div>
             <div v-if="testResult.length > 5" style="color: #64748b; text-align: center; margin-top: 2px;">
               ... 其余 {{ testResult.length - 5 }} 条省略
@@ -544,38 +527,35 @@
       </div>
     </div>
 
-    <!-- 底部操作栏 (折叠后作为轻量悬浮条，支持平滑拖拽) -->
+    <!-- 底部操作栏 (折叠后作为 280x52 轻量悬浮条，支持平滑拖拽) -->
     <div class="footer-bar" :class="{ collapsed: isCollapsed }" @pointerdown="onFooterPointerDown">
       <!-- 左侧：折叠/展开按钮 + 搜索弹起开关 -->
-      <div style="display: flex; align-items: center; gap: 6px;">
+      <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
         <!-- 折叠/展开切换按钮 -->
         <el-tooltip :content="isCollapsed ? '展开完整设置面板' : '折叠为极简悬浮条'" placement="top" effect="dark">
-          <el-button size="small" circle text @click.stop="toggleCollapse" style="padding: 6px;">
+          <el-button size="small" circle text @click.stop="toggleCollapse" style="padding: 4px;">
             <i :class="isCollapsed ? 'fa-solid fa-angles-up' : 'fa-solid fa-angles-down'"
               style="color: #009688; font-size: 13px;"></i>
           </el-button>
         </el-tooltip>
 
-        <!-- 搜索弹起开关 (hover 显示气泡) -->
+        <!-- 搜索弹起开关 (变更同步自动保存) -->
         <el-tooltip :disabled="isCollapsed" content="勾选开启：点击或双击 Excel D 列单元格将弹起物料搜索下拉框" placement="top" effect="dark">
           <div style="display: flex; align-items: center; cursor: pointer;">
-            <el-checkbox v-model="filterConfig.enableSearchOverlay" size="small" style="margin-right: 0;">
-              <strong style="color: #0f172a;">搜索</strong>
+            <el-checkbox v-model="filterConfig.enableSearchOverlay" size="small" style="margin-right: 0;" @change="onSearchOverlayChange">
+              <strong style="color: #0f172a; font-size: 12px;">搜索</strong>
             </el-checkbox>
           </div>
         </el-tooltip>
       </div>
 
-      <!-- 右侧：操作按钮组 (管理物料、保存、立即匹配选区、折叠时关闭小按钮) -->
-      <div style="display: flex; gap: 6px; align-items: center;">
-        <el-button size="small" text @click="openComponentManage" title="打开元器件数据管理窗口" style="color: #00796b; padding: 4px 8px;">
-          <i class="fa-solid fa-boxes-stacked" style="margin-right: 4px;"></i>管理物料
+      <!-- 右侧：保存并关闭、立即匹配选区、折叠态关闭按钮 -->
+      <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
+        <el-button type="primary" size="small" plain @click="saveConfig" title="保存并关闭设置窗口" style="padding: 5px 8px;">
+          <i class="fa-solid fa-floppy-disk" style="margin-right: 3px;"></i>保存
         </el-button>
-        <el-button type="primary" size="small" plain @click="saveConfig">
-          <i class="fa-solid fa-floppy-disk" style="margin-right: 4px;"></i>保存
-        </el-button>
-        <el-button type="primary" size="small" :loading="isExecuting" @click="executeBatch">
-          <i class="fa-solid fa-bolt" style="margin-right: 4px;"></i>🚀 立即匹配选区
+        <el-button type="primary" size="small" :loading="isExecuting" @click="executeBatch" style="padding: 5px 8px;">
+          <i class="fa-solid fa-bolt" style="margin-right: 3px;"></i>匹配选区
         </el-button>
         <!-- 折叠状态下的快速关闭按钮 -->
         <el-button v-if="isCollapsed" size="small" circle text title="关闭" @click.stop="onClose"
@@ -603,6 +583,13 @@
         const nameSearchKeyword = ref('');
         // 名称列表加载状态
         const isLoadingNames = ref(false);
+        // 首次初始化加载标志，屏蔽回填配置期间的无效自动保存
+        const isInitializing = ref(true);
+        // 顶部自动保存轻量状态提示文案
+        const autoSaveHint = ref('');
+        // 输入框防抖与提示消失定时器句柄
+        let autoSaveTimer = null;
+        let hintTimer = null;
         // 过滤配置对象 (包含数据源、多选品牌、多选名称、必含规则及搜索弹起开关)
         const filterConfig = reactive({
           dataSource: 'cloud',
@@ -611,6 +598,30 @@
           mustContainRules: [],
           enableSearchOverlay: false
         });
+
+        // 立即执行静默自动保存 (向宿主发送 autoSaveConfig，持久化并热刷新浮窗但不关闭窗口)
+        const triggerAutoSave = () => {
+          if (isInitializing.value) return;
+          // 清理尚未执行的防抖定时器，避免重复落盘
+          if (autoSaveTimer) {
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = null;
+          }
+          postToHost('autoSaveConfig', {
+            config: JSON.parse(JSON.stringify(filterConfig))
+          });
+        };
+
+        // 防抖自动保存 (用于必含约束关键字连续输入场景)
+        const debouncedAutoSave = () => {
+          if (isInitializing.value) return;
+          if (autoSaveTimer) clearTimeout(autoSaveTimer);
+          // 300ms 停止输入后自动落盘保存
+          autoSaveTimer = setTimeout(() => {
+            autoSaveTimer = null;
+            triggerAutoSave();
+          }, 300);
+        };
 
         // 根据关键字过滤后的名称列表
         const filteredNamesList = computed(() => {
@@ -634,7 +645,7 @@
           return filterConfig.selectedNames.includes(nameVal);
         };
 
-        // 切换名称的多选状态
+        // 切换名称的多选状态并立即自动保存
         const toggleName = (nameVal) => {
           const idx = filterConfig.selectedNames.indexOf(nameVal);
           if (idx >= 0) {
@@ -644,47 +655,36 @@
             // 未选中则追加
             filterConfig.selectedNames.push(nameVal);
           }
+          // 物料名称更换后立即自动保存
+          triggerAutoSave();
         };
 
-        // 选择全部名称 (清空所有具体名称约束)
+        // 选择全部名称 (清空具体名称约束并自动保存)
         const selectAllNames = () => {
           filterConfig.selectedNames = [];
+          triggerAutoSave();
         };
 
-        // 清空多选名称约束
+        // 清空多选名称约束并自动保存
         const clearSelectedNames = () => {
           filterConfig.selectedNames = [];
+          triggerAutoSave();
         };
 
-        // 判断指定品牌是否已被多选
-        const isBrandSelected = (brandName) => {
-          return filterConfig.selectedBrands.includes(brandName);
-        };
-
-        // 切换品牌的选中状态 (多选切换并联动刷新名称列表)
-        const toggleBrand = (brandName) => {
-          const idx = filterConfig.selectedBrands.indexOf(brandName);
-          if (idx >= 0) {
-            // 已选中则取消
-            filterConfig.selectedBrands.splice(idx, 1);
-          } else {
-            // 未选中则追加
-            filterConfig.selectedBrands.push(brandName);
-          }
-          // 品牌变化后自动拉取最新名称列表
+        // 品牌下拉框变更回调 (刷新名称列表并立即自动保存)
+        const onBrandsChange = () => {
+          // 品牌变更后联动拉取对应品牌下的物料名称列表
           refreshNamesBySelectedBrands();
+          // 重选品牌后立即静默保存配置
+          triggerAutoSave();
         };
 
-        // 选择全部品牌 (清空所有具体品牌选择并刷新名称列表)
-        const selectAllBrands = () => {
-          filterConfig.selectedBrands = [];
-          refreshNamesBySelectedBrands();
-        };
-
-        // 清空多选品牌并刷新名称列表
+        // 清空多选品牌 (刷新名称列表并立即自动保存)
         const clearSelectedBrands = () => {
           filterConfig.selectedBrands = [];
           refreshNamesBySelectedBrands();
+          // 清空品牌后同步自动保存
+          triggerAutoSave();
         };
 
         // 单条测试表单
@@ -734,14 +734,17 @@
                 filterConfig.mustContainRules = msg.config.mustContainRules || [];
                 filterConfig.enableSearchOverlay = !!msg.config.enableSearchOverlay;
               }
+              // 初始数据回填完毕后开启自动保存监听
+              isInitializing.value = false;
               break;
 
             case 'brandsLoaded':
               if (msg.brands) brands.value = msg.brands;
               if (Array.isArray(msg.names)) namesList.value = msg.names;
-              // 切换数据源时清空已选品牌与已选名称
+              // 切换数据源时清空已选品牌与已选名称并自动保存
               filterConfig.selectedBrands = [];
               filterConfig.selectedNames = [];
+              triggerAutoSave();
               break;
 
             case 'namesLoaded':
@@ -750,8 +753,22 @@
                 namesList.value = msg.names;
                 // 自动剔除新品牌列表下已不存在的失效名称选项
                 const validSet = new Set(msg.names);
+                const prevLen = filterConfig.selectedNames.length;
                 filterConfig.selectedNames = filterConfig.selectedNames.filter(n => validSet.has(n));
+                // 若自动剔除了失效名称，同步更新本地持久化配置
+                if (filterConfig.selectedNames.length !== prevLen) {
+                  triggerAutoSave();
+                }
               }
+              break;
+
+            case 'autoSaveSuccess':
+              // 顶部展示轻量自动保存状态提示并于 1.8 秒后淡出
+              autoSaveHint.value = '已保存';
+              if (hintTimer) clearTimeout(hintTimer);
+              hintTimer = setTimeout(() => {
+                autoSaveHint.value = '';
+              }, 1800);
               break;
 
             case 'testResult':
@@ -790,18 +807,36 @@
           postToHost('openComponentManage');
         };
 
-        // 添加必含约束行
+        // 添加必含约束行并触发自动保存
         const addRule = () => {
           filterConfig.mustContainRules.push({
             id: Date.now().toString(36) + Math.random().toString(36).substring(2),
             enabled: true,
             keyword: ''
           });
+          // 新增约束行后立即自动保存
+          triggerAutoSave();
         };
 
-        // 删除指定约束行
+        // 删除指定约束行并触发自动保存
         const removeRule = (index) => {
           filterConfig.mustContainRules.splice(index, 1);
+          triggerAutoSave();
+        };
+
+        // 约束启用开关或失焦变更后立即自动保存
+        const onRuleChange = () => {
+          triggerAutoSave();
+        };
+
+        // 约束关键字输入防抖自动保存
+        const onRuleKeywordInput = () => {
+          debouncedAutoSave();
+        };
+
+        // 搜索浮窗开关变更后立即自动保存
+        const onSearchOverlayChange = () => {
+          triggerAutoSave();
         };
 
         // 保存配置
@@ -936,15 +971,14 @@
           namesList,
           nameSearchKeyword,
           isLoadingNames,
+          autoSaveHint,
           filteredNamesList,
           filterConfig,
           isNameSelected,
           toggleName,
           selectAllNames,
           clearSelectedNames,
-          isBrandSelected,
-          toggleBrand,
-          selectAllBrands,
+          onBrandsChange,
           clearSelectedBrands,
           testForm,
           isTesting,
@@ -959,13 +993,15 @@
           onFooterMouseDown,
           addRule,
           removeRule,
+          onRuleChange,
+          onRuleKeywordInput,
+          onSearchOverlayChange,
           saveConfig,
           runTest,
           executeBatch,
           onTitleBarPointerDown,
           onFooterPointerDown,
           onTitleBarMouseDown,
-          onFooterMouseDown,
           onClose
         };
       }

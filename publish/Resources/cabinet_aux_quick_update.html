@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>辅材壳体填写确认</title>
+    <!-- 引入本地离线样式与 Vue 3 / Element Plus 库 -->
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="./lib/index.css" />
+    <script src="./lib/vue.global.prod.js"></script>
+    <script src="./lib/index.full.min.js"></script>
+    <script src="./lib/zh-cn.js"></script>
+    <style>
+      /* 全局盒子与防横向滚动基准 */
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f8fafc;
+        color: #1e293b;
+      }
+
+      #app {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        overflow: hidden;
+      }
+
+      /* 顶部绿蓝主色拖拽标题栏 (#009688) */
+      .win-header {
+        height: 40px;
+        background: linear-gradient(135deg, #009688 0%, #0284c7 100%);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        cursor: move;
+        flex-shrink: 0;
+        touch-action: none;
+      }
+
+      .win-title {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 13.5px;
+        font-weight: 600;
+        min-width: 0;
+      }
+
+      .win-close-btn {
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+        transition: background-color 0.15s;
+      }
+
+      .win-close-btn:hover {
+        background: #ef4444;
+      }
+
+      /* 中部内容容器：严禁水平滚动 */
+      .body-wrap {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      /* 范围指示横幅 */
+      .scope-banner {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #009688;
+        border-radius: 4px;
+        padding: 8px 10px;
+        font-size: 12px;
+        color: #334155;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      /* 参数输入卡片 */
+      .form-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+
+      .form-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .row-label {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: #334155;
+        width: 88px;
+        flex-shrink: 0;
+      }
+
+      .row-ctrl {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .unit-text {
+        font-size: 12px;
+        color: #64748b;
+        flex-shrink: 0;
+      }
+
+      /* 进度与完成结果反馈卡 */
+      .status-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .status-card.success {
+        background: #f0fdfa;
+        border-color: #99f6e4;
+      }
+
+      .status-card.error {
+        background: #fef2f2;
+        border-color: #fecaca;
+      }
+
+      .progress-msg {
+        font-size: 11.5px;
+        color: #475569;
+        word-break: break-all;
+      }
+
+      .warn-tip {
+        font-size: 11.5px;
+        color: #b45309;
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-radius: 3px;
+        padding: 5px 8px;
+      }
+
+      /* 底部固定操作栏 */
+      .footer-bar {
+        height: 50px;
+        background: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      /* 统一主色调 #009688 按钮 */
+      .el-button--primary {
+        --el-button-bg-color: #009688;
+        --el-button-border-color: #009688;
+        --el-button-hover-bg-color: #00796b;
+        --el-button-hover-border-color: #00796b;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 顶部平滑拖拽标题栏 -->
+      <div class="win-header" @pointerdown="startWindowDrag">
+        <div class="win-title">
+          <span>⚡</span>
+          <span>{{ allCategories ? '更新所有分类 - 参数确认' : '更新当前分类 - 参数确认' }}</span>
+        </div>
+        <div class="win-close-btn" @click.stop="closeWindow" @pointerdown.stop title="关闭">✕</div>
+      </div>
+
+      <!-- 中部表单与进度区 -->
+      <div class="body-wrap">
+        <!-- 目标范围提示 -->
+        <div class="scope-banner">
+          <span v-if="allCategories">执行范围：<b>当前工作簿所有标准分类表</b></span>
+          <span v-else>当前目标分类：<b>{{ sheetName || '当前活动表' }}</b></span>
+          <el-tag size="small" :type="allCategories ? 'warning' : 'success'" effect="light">
+            {{ allCategories ? '全工程批量' : '单分类表' }}
+          </el-tag>
+        </div>
+
+        <!-- 参数核对卡片 -->
+        <div class="form-card">
+          <!-- 1. 加点系数 -->
+          <div class="form-row">
+            <span class="row-label">加点系数 (xishu)</span>
+            <div class="row-ctrl">
+              <el-input-number
+                v-model="elementMarkupRatio"
+                :min="0.1"
+                :max="10"
+                :step="0.05"
+                :precision="2"
+                size="small"
+                :disabled="isUpdating"
+                style="width: 130px"
+              ></el-input-number>
+              <span class="unit-text">倍</span>
+            </div>
+          </div>
+
+          <!-- 2. 铜排价格 + 实时大盘刷新 -->
+          <div class="form-row">
+            <span class="row-label">铜排价格</span>
+            <div class="row-ctrl">
+              <el-input-number
+                v-model="copperPricePerKg"
+                :min="1"
+                :max="500"
+                :step="1"
+                :precision="1"
+                size="small"
+                :disabled="isUpdating"
+                style="width: 130px"
+              ></el-input-number>
+              <span class="unit-text">元/KG</span>
+              <el-button
+                size="small"
+                plain
+                type="primary"
+                :loading="fetchingCopperPrice"
+                :disabled="isUpdating"
+                @click="fetchMarketCopperPrice"
+                title="拉取当日上期所大盘铜价"
+              >
+                刷新铜价
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 3. PZ30 优先开关 -->
+          <div class="form-row">
+            <span class="row-label">PZ30 优先</span>
+            <div class="row-ctrl">
+              <el-checkbox v-model="pz30Priority" :disabled="isUpdating" style="height: auto">
+                <span style="white-space: normal; line-height: 1.35; font-size: 12px">整柜为模数化元件时自动推荐 PZ30 模数箱</span>
+              </el-checkbox>
+            </div>
+          </div>
+
+          <!-- 4. 二次图纸对齐快捷入口 -->
+          <div class="form-row">
+            <span class="row-label">二次图纸对齐</span>
+            <div class="row-ctrl">
+              <el-button
+                size="small"
+                type="success"
+                plain
+                :disabled="isUpdating"
+                @click="openSecondaryBinding"
+              >
+                🔗 打开二次图纸对齐与绑定...
+              </el-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 实时更新进度区 -->
+        <div v-if="isUpdating" class="status-card">
+          <div style="font-size: 12px; font-weight: 600; color: #00796b">正在写入并计算公式，请稍候...</div>
+          <el-progress :percentage="progressPercent" :stroke-width="10" color="#009688"></el-progress>
+          <div class="progress-msg">{{ progressMessage || '准备执行更新...' }}</div>
+        </div>
+
+        <!-- 完成结果汇总区 -->
+        <div v-if="completedReport" class="status-card" :class="completedReport.success ? 'success' : 'error'">
+          <div style="font-size: 12.5px; font-weight: 600" :style="{ color: completedReport.success ? '#0f766e' : '#b91c1c' }">
+            {{ completedReport.success ? '✓ 更新完成' : '✕ 更新未完成' }}
+          </div>
+          <div class="progress-msg">{{ completedReport.message }}</div>
+          <div v-if="completedReport.success && completedReport.totalWarnings > 0" class="warn-tip">
+            ⚠️ 提示：本次共有 {{ completedReport.warnCabinetCount }} 台箱柜存在 {{ completedReport.totalWarnings }} 项计算报警（如缺电流/缺图），建议通过「当前箱柜填写」或「设置」核查明细。
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部固定按钮栏 -->
+      <div class="footer-bar">
+        <el-button size="small" :disabled="isUpdating" @click="closeWindow">
+          {{ completedReport ? '关闭' : '取消' }}
+        </el-button>
+        <el-button
+          size="small"
+          type="primary"
+          :loading="isUpdating"
+          @click="confirmUpdate"
+        >
+          {{ allCategories ? '确认更新所有分类' : '确认更新当前分类' }}
+        </el-button>
+      </div>
+    </div>
+
+    <script>
+      const { createApp, ref, onMounted, onUnmounted } = Vue;
+
+      const app = createApp({
+        setup() {
+          // 范围与工作表上下文状态
+          const allCategories = ref(false);
+          const sheetName = ref('');
+
+          // 核心可调参数状态
+          const elementMarkupRatio = ref(1.0);
+          const copperPricePerKg = ref(76.0);
+          const pz30Priority = ref(false);
+
+          // 加载、进度与完成结果状态
+          const fetchingCopperPrice = ref(false);
+          const isUpdating = ref(false);
+          const progressPercent = ref(0);
+          const progressMessage = ref('');
+          const completedReport = ref(null);
+
+          // 向 C# 宿主发送 IPC 消息
+          const postMessage = (payload) => {
+            if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.postMessage(JSON.stringify(payload));
+            }
+          };
+
+          // 标题栏平滑拖拽逻辑
+          const startWindowDrag = (e) => {
+            if (e.button !== 0) return;
+            let lastX = e.screenX;
+            let lastY = e.screenY;
+            const onMove = (ev) => {
+              const dx = Math.round(ev.screenX - lastX);
+              const dy = Math.round(ev.screenY - lastY);
+              if (dx !== 0 || dy !== 0) {
+                lastX = ev.screenX;
+                lastY = ev.screenY;
+                postMessage({ action: 'moveWindow', deltaX: dx, deltaY: dy });
+              }
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          };
+
+          // 关闭小窗
+          const closeWindow = () => postMessage({ action: 'close' });
+
+          // 拉取实时大盘铜价
+          const fetchMarketCopperPrice = () => {
+            fetchingCopperPrice.value = true;
+            postMessage({ action: 'getMarketPrice' });
+          };
+
+          // 打开独立二次图纸对齐/绑定工作台
+          const openSecondaryBinding = () => {
+            postMessage({ action: 'openSecondaryBinding' });
+          };
+
+          // 点击确认开始保存参数并更新
+          const confirmUpdate = () => {
+            completedReport.value = null;
+            isUpdating.value = true;
+            progressPercent.value = 0;
+            progressMessage.value = '正在保存参数并启动更新...';
+            postMessage({
+              action: 'confirmUpdate',
+              allCategories: allCategories.value,
+              sheetName: sheetName.value,
+              elementMarkupRatio: Number(elementMarkupRatio.value) || 1.0,
+              copperPricePerKg: Number(copperPricePerKg.value) || 76.0,
+              pz30Priority: Boolean(pz30Priority.value)
+            });
+          };
+
+          // 处理 C# 后端回传消息
+          const handleWebMessage = (event) => {
+            try {
+              const raw = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
+              const msg = JSON.parse(raw);
+
+              if (msg.action === 'initData') {
+                allCategories.value = Boolean(msg.allCategories);
+                sheetName.value = msg.sheetName || '';
+                elementMarkupRatio.value = Number(msg.elementMarkupRatio ?? 1.0);
+                copperPricePerKg.value = Number(msg.copperPricePerKg ?? 76.0);
+                pz30Priority.value = Boolean(msg.pz30Priority);
+                completedReport.value = null;
+                isUpdating.value = false;
+                progressPercent.value = 0;
+                progressMessage.value = '';
+              } else if (msg.action === 'marketPriceResponse') {
+                fetchingCopperPrice.value = false;
+                if (msg.success && msg.copperPricePerKg > 0) {
+                  copperPricePerKg.value = Number(msg.copperPricePerKg);
+                  ElementPlus.ElMessage.success(msg.message || '大盘铜价已刷新');
+                } else {
+                  ElementPlus.ElMessage.warning(msg.message || '获取大盘铜价失败');
+                }
+              } else if (msg.action === 'updateProgress') {
+                progressPercent.value = Number(msg.percent ?? 0);
+                progressMessage.value = msg.message || '';
+              } else if (msg.action === 'updateCompleted') {
+                isUpdating.value = false;
+                progressPercent.value = 100;
+                completedReport.value = msg.report || { success: false, message: '未收到有效返回结果' };
+              }
+            } catch (err) {
+              console.error('解析宿主消息失败:', err);
+            }
+          };
+
+          onMounted(() => {
+            if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.addEventListener('message', handleWebMessage);
+              postMessage({ action: 'getInitData' });
+            }
+          });
+
+          onUnmounted(() => {
+            if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.removeEventListener('message', handleWebMessage);
+            }
+          });
+
+          return {
+            allCategories,
+            sheetName,
+            elementMarkupRatio,
+            copperPricePerKg,
+            pz30Priority,
+            fetchingCopperPrice,
+            isUpdating,
+            progressPercent,
+            progressMessage,
+            completedReport,
+            startWindowDrag,
+            closeWindow,
+            fetchMarketCopperPrice,
+            openSecondaryBinding,
+            confirmUpdate
+          };
+        }
+      });
+
+      // 挂载 Element Plus 中文语言包
+      const epOpts = typeof ElementPlusLocaleZhCn !== 'undefined' ? { locale: ElementPlusLocaleZhCn } : {};
+      app.use(ElementPlus, epOpts);
+      app.mount('#app');
+    </script>
+  </body>
+</html>

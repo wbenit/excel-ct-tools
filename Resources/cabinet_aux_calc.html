@@ -205,6 +205,20 @@
         flex-shrink: 0 !important;
       }
 
+      /* 独立【绑定二次】窗口模式：铺满宿主无边框窗体并支持标题栏拖拽，消除外边距与阴影 */
+      .standalone-binding-dialog {
+        width: 100vw !important;
+        height: 100vh !important;
+        max-width: 100vw !important;
+        max-height: 100vh !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+      .standalone-binding-dialog .el-dialog__header {
+        cursor: move;
+      }
+
       /* 二次图绑定弹窗内表格滚动条定制美化：醒目柔和滑块，杜绝隐形不可见 */
       .circuit-binding-dialog .el-table__body-wrapper::-webkit-scrollbar {
         width: 7px;
@@ -1160,9 +1174,9 @@
         </div>
       </div>
 
-      <!-- 正常大视口工作中心视图容器 -->
+      <!-- 正常大视口工作中心视图容器 (独立绑定二次模式下隐藏主工作台防闪烁) -->
       <div
-        v-show="!isMiniBarMode"
+        v-show="!isMiniBarMode && !isStandaloneBindingWindow"
         style="display: flex; flex-direction: column; width: 100%; height: 100%"
       >
         <!-- 顶部标题栏 (采用 PointerEvents 平滑位移，绝无模态死锁) -->
@@ -2059,7 +2073,7 @@
                 📌 回写规则与定位依据:
               </div>
               <div>
-                • <b>壳体</b>: 计费区B列查找「{{ rules.shellRules.shellMatchName
+                • <b>壳体</b>: 优先计费区后元器件区B列查找「{{ rules.shellRules.shellMatchName
                 || '箱体' }}」，命中回写规格与价格；未命中则不填写。{{
                 calcResult.shellTargetLocation ?
                 `(${calcResult.shellTargetLocation})` : '' }}
@@ -2950,7 +2964,8 @@
                           size="small"
                           style="width: 105px"
                         ></el-input>
-                        <span class="param-unit">(计费区B列查找同名)</span>
+                        <!-- 同步展示先计费区后元件区的双区查找顺序提示 -->
+                        <span class="param-unit">(先计费区后元件区)</span>
                       </div>
                       <!-- 配电箱安全系数 -->
                       <div class="param-row-item">
@@ -4307,16 +4322,34 @@
           </div>
         </div>
 
-        <!-- 6. 二次回路图纸对齐与元件组绑定工作台 (三栏/折叠一体化工作台，屏幕正中央垂直水平居中) -->
+        <!-- 6. 二次回路图纸对齐与元件组绑定工作台 (三栏/折叠一体化工作台，通过 append-to-body 脱离主容器显隐限制) -->
         <el-dialog
           v-model="circuitDwgDialogVisible"
           title="📂 二次图绑定"
-          width="98.5%"
+          :width="isStandaloneBindingWindow ? '100%' : '98.5%'"
+          :modal="!isStandaloneBindingWindow"
           :close-on-click-modal="false"
+          append-to-body
           align-center
           @close="onCircuitDwgDialogClose"
-          class="circuit-binding-dialog"
+          :class="['circuit-binding-dialog', { 'standalone-binding-dialog': isStandaloneBindingWindow }]"
         >
+          <!-- 独立窗口模式下支持拖拽标题栏移动窗体 -->
+          <template #header>
+            <div
+              @pointerdown="onBindingHeaderPointerDown"
+              style="
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                width: 100%;
+              "
+            >
+              <span style="font-size: 15px; font-weight: 600; color: #1e293b">
+                📂 二次图绑定
+              </span>
+            </div>
+          </template>
           <!-- 弹窗内部根容器：纯纵向弹性布局，通过 flex: 1 1 0% 与 min-height: 0 严丝合缝撑满弹窗 body -->
           <div
             style="
@@ -4335,6 +4368,7 @@
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
+                gap: 8px;
                 background: #f8fafc;
                 border: 1px solid #e2e8f0;
                 border-radius: 4px;
@@ -4342,7 +4376,7 @@
                 flex-shrink: 0;
               "
             >
-              <!-- 面包屑与路径回溯 -->
+              <!-- 面包屑与路径回溯 (自适应收缩，绝不撑出水平滚动条) -->
               <div
                 style="
                   display: flex;
@@ -4353,7 +4387,8 @@
                   overflow: hidden;
                   text-overflow: ellipsis;
                   white-space: nowrap;
-                  max-width: 560px;
+                  flex: 1;
+                  min-width: 0;
                 "
               >
                 <!-- 返回上一级文件夹按钮 -->
@@ -4362,19 +4397,89 @@
                   :disabled="!currentParentDir"
                   @click="navigateBackParent"
                   title="返回上一级文件夹"
-                  style="padding: 3px 8px"
+                  style="padding: 3px 8px; flex-shrink: 0"
                 >
                   ⬆️ 返回上级
                 </el-button>
                 <!-- 动态当前物理路径展示 -->
                 <b
-                  style="color: #0f766e; font-size: 11.5px"
+                  style="
+                    color: #0f766e;
+                    font-size: 11.5px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                  "
                   :title="currentBrowseDir"
                   >{{ currentBrowseDir || '尚未设置目录' }}</b
                 >
               </div>
-              <!-- 右侧操作工具组 (折叠预览、刷新Excel元件组、刷新图纸) -->
-              <div style="display: flex; gap: 6px; align-items: center">
+              <!-- 右侧操作工具组 (分类明细多选框、折叠预览、刷新Excel元件组、刷新图纸) -->
+              <div
+                style="
+                  display: flex;
+                  gap: 6px;
+                  align-items: center;
+                  flex-shrink: 0;
+                "
+              >
+                <!-- 分类明细单选/多选下拉框 + 一键全选/清空切换按钮 -->
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    flex-shrink: 0;
+                  "
+                >
+                  <!-- 选择框前置标签 -->
+                  <span
+                    style="
+                      font-size: 11.5px;
+                      color: #475569;
+                      white-space: nowrap;
+                    "
+                    >分类明细:</span
+                  >
+                  <!-- 支持单选或多选的标准分类明细表选择器 (变动后自动扫描刷新) -->
+                  <el-select
+                    v-model="selectedBindingSheets"
+                    multiple
+                    collapse-tags
+                    collapse-tags-tooltip
+                    clearable
+                    filterable
+                    size="small"
+                    placeholder="请选择分类明细表"
+                    style="width: 210px"
+                    @change="onBindingSheetsChange"
+                  >
+                    <el-option
+                      v-for="sName in bindingCategorySheets"
+                      :key="sName"
+                      :label="sName"
+                      :value="sName"
+                    >
+                      <span>{{ sName }}</span>
+                      <span
+                        v-if="sName === bindingActiveSheetName"
+                        style="color: #009688; font-size: 11px; margin-left: 6px"
+                        >(当前)</span
+                      >
+                    </el-option>
+                  </el-select>
+                  <!-- 兼容全版本 Element Plus 的紧凑一键全选/清空按钮 -->
+                  <el-button
+                    size="small"
+                    plain
+                    :disabled="bindingCategorySheets.length === 0"
+                    @click="toggleSelectAllBindingSheets"
+                    :title="isAllBindingSheetsSelected ? '清空已选分类' : '全选全部项目分类表'"
+                    style="padding: 3px 7px"
+                  >
+                    {{ isAllBindingSheetsSelected ? '全清' : '全选' }}
+                  </el-button>
+                </div>
                 <!-- 一键折叠/展开中间矢量预览视口 -->
                 <el-button
                   size="small"
@@ -4384,13 +4489,13 @@
                 >
                   {{ previewCollapsed ? '🖥️ 展开CAD预览' : '◀ 折叠CAD预览' }}
                 </el-button>
-                <!-- 重新扫描当前工作表二次元件组 -->
+                <!-- 重新扫描所选分类表二次元件组 -->
                 <el-button
                   size="small"
                   type="success"
                   plain
                   @click="loadExcelComponentGroups"
-                  title="从当前活动 Excel 表格重新抓取二次元件组行"
+                  title="重新从已勾选的分类明细表抓取二次元件组行"
                 >
                   🔄 刷新Excel元件组
                 </el-button>
@@ -4910,8 +5015,8 @@
                           text-align: center;
                         "
                       >
-                        <!-- 空提示文字 -->
-                        <span>无元件组行</span>
+                        <!-- 空提示文字 (区分未选分类与所选分类无元件组) -->
+                        <span>{{ selectedBindingSheets.length === 0 ? '请先在顶部勾选分类明细表' : '无元件组行' }}</span>
                         <!-- 引导按钮容器 -->
                         <div style="margin-top: 3px">
                           <!-- 重新抓取按钮 -->
@@ -4944,7 +5049,7 @@
                             gap: 1px;
                             overflow: hidden;
                           "
-                          :title="`元件组型号: ${row.groupModel}\n涵盖箱柜: ${(row.cabinets || []).join(', ')}\n覆盖行号: ${(row.rowIndexes || []).join(', ')} (全表共 ${row.occurrenceCount} 处)`"
+                          :title="`元件组型号: ${row.groupModel}\n涵盖分类: ${(row.sheets || []).join(', ')}\n涵盖箱柜: ${(row.cabinets || []).join(', ')}\n共出现 ${row.occurrenceCount} 处`"
                         >
                           <!-- 型号文字 (精简字号，超出省略) -->
                           <span
@@ -5012,6 +5117,19 @@
                             :title="`已绑定图号: ${row.boundDwgCode} (点击联动看图并展示参数)`"
                           >
                             {{ row.boundDwgCode }}
+                          </span>
+                          <!-- 跨表或同表多行已有图号不一致时给出橙色冲突警告图标 -->
+                          <span
+                            v-if="row.hasBindingConflict"
+                            :title="`存在多处图号不一致 (${(row.existingBoundCodes || []).join(' / ')})，保存时将统一覆盖为当前绑定值`"
+                            style="
+                              color: #d97706;
+                              font-size: 10px;
+                              flex-shrink: 0;
+                              cursor: help;
+                            "
+                          >
+                            ⚠️
                           </span>
                           <!-- 单项解绑按钮 -->
                           <el-button
@@ -7387,6 +7505,24 @@
           const vectorCadLoading = ref(false);
 
           // ==================== 🔗 二次元件组与回路图号工作台映射状态 ====================
+          // 是否以独立的【绑定二次】全屏窗口模式启动 (通过 URL 参数 mode=secondaryBinding 判定)
+          const isStandaloneBindingWindow = ref(
+            new URLSearchParams(window.location.search).get("mode") ===
+              "secondaryBinding",
+          );
+          // 当前工程所有标准分类明细表名称清单
+          const bindingCategorySheets = ref([]);
+          // 二次图绑定当前已选中的分类明细表清单 (支持单选/多选)
+          const selectedBindingSheets = ref([]);
+          // 当前 Excel 活动工作表所属的分类表名 (非分类表时为空字符串)
+          const bindingActiveSheetName = ref("");
+          // 是否已全选全部标准分类明细表
+          const isAllBindingSheetsSelected = computed(
+            () =>
+              bindingCategorySheets.value.length > 0 &&
+              selectedBindingSheets.value.length ===
+                bindingCategorySheets.value.length,
+          );
           // 是否折叠中间 CAD 矢量预览视口 (折叠后最大化左右两侧列表)
           const previewCollapsed = ref(false);
           // 当前活动工作表扫描出的去重后二次元件组型号集合
@@ -9225,8 +9361,35 @@
                     );
                   }
                 }
+              } else if (msg.action === "secondaryBindingSheetsLoaded") {
+                // 接收当前工程全部标准分类表清单与当前活动分类表名
+                const sheets = Array.isArray(msg.categorySheets)
+                  ? msg.categorySheets
+                  : [];
+                const activeSheet = msg.activeCategorySheet || "";
+                bindingCategorySheets.value = sheets;
+                bindingActiveSheetName.value = activeSheet;
+
+                // 若当前活动表为有效分类表则默认选中该表并立即扫描；非分类表则保持空勾选，提示用户手动选择
+                if (activeSheet && sheets.includes(activeSheet)) {
+                  selectedBindingSheets.value = [activeSheet];
+                  loadExcelComponentGroups();
+                } else {
+                  selectedBindingSheets.value = [];
+                  excelComponentGroups.value = [];
+                  selectedExcelGroupRow.value = null;
+                  if (sheets.length > 0) {
+                    ElementPlus.ElMessage.info(
+                      "当前活动工作表不是分类明细表，请在顶部【分类明细】选择框中勾选目标分类表！",
+                    );
+                  } else {
+                    ElementPlus.ElMessage.warning(
+                      "当前工程未检测到标准分类明细表！",
+                    );
+                  }
+                }
               } else if (msg.action === "excelComponentGroupsScanned") {
-                // 接收活动工作表抓取的二次元件组
+                // 接收已选分类工作表聚合抓取的二次元件组
                 excelComponentGroups.value = msg.groups || [];
                 if (excelComponentGroups.value.length > 0) {
                   const firstRow = excelComponentGroups.value[0];
@@ -9236,9 +9399,14 @@
                       excelGroupTableRef.value.setCurrentRow(firstRow);
                     }
                   });
+                } else {
+                  selectedExcelGroupRow.value = null;
                 }
+                const sheetCount = Array.isArray(msg.sheetNames)
+                  ? msg.sheetNames.length
+                  : selectedBindingSheets.value.length;
                 ElementPlus.ElMessage.success(
-                  `成功从当前 Excel 表格读取到 ${excelComponentGroups.value.length} 项二次元件组！`,
+                  `已从 ${sheetCount || 1} 个分类表读取到 ${excelComponentGroups.value.length} 项二次元件组！`,
                 );
               } else if (msg.action === "excelComponentGroupBindingsSaved") {
                 // 持久化保存第 32 列结果
@@ -9878,6 +10046,14 @@
             }
           };
 
+          // 独立【二次图绑定】窗口标题栏拖拽移动处理 (排除关闭按钮区域)
+          const onBindingHeaderPointerDown = (e) => {
+            if (!isStandaloneBindingWindow.value) return;
+            if (e && e.target && e.target.closest(".el-dialog__headerbtn"))
+              return;
+            onHeaderPointerDown(e);
+          };
+
           // 打开独立的三栏二次图纸对齐与元件组绑定工作台
           const openBindingWorkbench = () => {
             try {
@@ -9888,8 +10064,8 @@
               // 3. 清空临时搜索与已勾选图纸状态
               circuitDwgSearchKw.value = "";
               circuitDwgSelectedFiles.value = [];
-              // 4. 立即向 C# 请求扫描当前活动 Excel 表格中的全部二次元件组
-              loadExcelComponentGroups();
+              // 4. 向 C# 请求当前工程标准分类表清单 (加载后自动按活动分类表选中并扫描元件组)
+              postToCSharp({ action: "getSecondaryBindingSheets" });
               // 5. 若回路图纸根目录已设置，立即加载当前目录层级
               if (circuitDwgDir.value) {
                 browseToDirectory(circuitDwgDir.value);
@@ -9916,10 +10092,48 @@
             }
           };
 
-          // 向 C# 发起扫描当前活动 Excel 表格二次元件组指令
+          // 分类明细选择变动时自动重新扫描并刷新右侧元件组列表
+          const onBindingSheetsChange = () => {
+            if (
+              !selectedBindingSheets.value ||
+              selectedBindingSheets.value.length === 0
+            ) {
+              // 未勾选任何分类表时直接清空右侧列表，避免发无意义请求
+              excelComponentGroups.value = [];
+              selectedExcelGroupRow.value = null;
+              return;
+            }
+            loadExcelComponentGroups();
+          };
+
+          // 一键全选或清空全部项目分类明细表
+          const toggleSelectAllBindingSheets = () => {
+            if (isAllBindingSheetsSelected.value) {
+              selectedBindingSheets.value = [];
+            } else {
+              selectedBindingSheets.value = [...bindingCategorySheets.value];
+            }
+            onBindingSheetsChange();
+          };
+
+          // 向 C# 发起扫描已选分类明细表二次元件组指令
           const loadExcelComponentGroups = () => {
-            // 发送 scanExcelComponentGroups 动作
-            postToCSharp({ action: "scanExcelComponentGroups" });
+            if (
+              !selectedBindingSheets.value ||
+              selectedBindingSheets.value.length === 0
+            ) {
+              excelComponentGroups.value = [];
+              selectedExcelGroupRow.value = null;
+              ElementPlus.ElMessage.warning(
+                "请先在顶部【分类明细】选择框中至少勾选一个分类表！",
+              );
+              return;
+            }
+            // 发送带分类表清单的 scanExcelComponentGroups 动作
+            postToCSharp({
+              action: "scanExcelComponentGroups",
+              sheetNames: selectedBindingSheets.value,
+            });
           };
 
           // 在左侧文件列表表格中精确反显定位并高亮某张图纸
@@ -9991,8 +10205,9 @@
           // 清空当前选中行的回路图号绑定
           const clearCurrentSelectedBinding = () => {
             if (selectedExcelGroupRow.value) {
-              // 清空选中行图号
+              // 清空选中行图号并消除冲突状态
               selectedExcelGroupRow.value.boundDwgCode = "";
+              selectedExcelGroupRow.value.hasBindingConflict = false;
               ElementPlus.ElMessage.info("已清除选中项的图号绑定");
             }
           };
@@ -10000,8 +10215,9 @@
           // 清除指定行的图号绑定
           const clearSingleGroupBinding = (row) => {
             if (row) {
-              // 重置该行绑定的图号
+              // 重置该行绑定的图号并消除冲突状态
               row.boundDwgCode = "";
+              row.hasBindingConflict = false;
             }
           };
 
@@ -10040,9 +10256,10 @@
               selectedExcelGroupRow.value = firstUnbound;
             }
 
-            // 赋值绑定
+            // 赋值绑定并消除历史跨表冲突警告
             const targetRow = selectedExcelGroupRow.value;
             targetRow.boundDwgCode = codeName;
+            targetRow.hasBindingConflict = false;
 
             // 弹出成功提示
             ElementPlus.ElMessage.success({
@@ -10098,22 +10315,26 @@
 
           // 一键清空所有元件组的图号绑定
           const clearAllGroupBindings = () => {
-            // 遍历重置图号
+            // 遍历重置图号与冲突状态
             (excelComponentGroups.value || []).forEach((g) => {
               g.boundDwgCode = "";
+              g.hasBindingConflict = false;
             });
             ElementPlus.ElMessage.info("已重置所有元件组的图号绑定");
           };
 
-          // 弹窗关闭清理回调：重置视口与未决加载状态，杜绝关闭卡顿
+          // 弹窗关闭清理回调：重置视口与未决加载状态；独立窗口模式下同步关闭宿主机窗体
           const onCircuitDwgDialogClose = () => {
             currentVectorDwg.value = null;
             vectorCadLoading.value = false;
             pendingHighlightCode.value = "";
             selectedExcelGroupRow.value = null;
+            if (isStandaloneBindingWindow.value) {
+              postToCSharp({ action: "close" });
+            }
           };
 
-          // 批量将二次元件组绑定映射持久化写回当前 Excel 工作表对应行的第 32 列 (AF 列)
+          // 批量将二次元件组绑定映射持久化写回已选各分类工作表对应行的第 32 列 (AF 列)
           const saveExcelBindingsToColumn32 = () => {
             if (
               !excelComponentGroups.value ||
@@ -10123,10 +10344,11 @@
               return;
             }
 
-            // 整理回写数据包
+            // 整理跨表回写数据包 (优先携带按表名归类的 sheetRowIndexes)
             const bindings = excelComponentGroups.value.map((g) => ({
               groupModel: g.groupModel,
               boundDwgCode: (g.boundDwgCode || "").trim(),
+              sheetRowIndexes: g.sheetRowIndexes || null,
               rowIndexes: g.rowIndexes || [],
             }));
 
@@ -10814,12 +11036,17 @@
           };
 
           onMounted(() => {
-            // 刷新页面上下文
-            onRefreshContext();
             // 初始获取已持久化的二次回路图纸目录
             postToCSharp({ action: "getDwgDirs" });
             // 初始获取全量二次方案数据 (用于视口顶部呈现二次方案胶囊)
             postToCSharp({ action: "getSchemes" });
+            if (isStandaloneBindingWindow.value) {
+              // 独立【绑定二次】窗口模式下直接打开二次图绑定工作台
+              openBindingWorkbench();
+            } else {
+              // 刷新辅材计算页面上下文
+              onRefreshContext();
+            }
           });
 
           return {
@@ -10890,6 +11117,14 @@
             currentVectorDwg,
             vectorCadLoading,
             previewCollapsed,
+            isStandaloneBindingWindow,
+            bindingCategorySheets,
+            selectedBindingSheets,
+            bindingActiveSheetName,
+            isAllBindingSheetsSelected,
+            onBindingHeaderPointerDown,
+            onBindingSheetsChange,
+            toggleSelectAllBindingSheets,
             excelComponentGroups,
             selectedExcelGroupRow,
             savingExcelBindings,

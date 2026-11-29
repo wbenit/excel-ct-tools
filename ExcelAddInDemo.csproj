@@ -130,6 +130,14 @@
     <None Include="Resources\cabinet_aux_calc.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 自动将辅材壳体更新参数确认小窗前端页面复制至构建输出路径中 -->
+    <None Include="Resources\cabinet_aux_quick_update.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 自动将当前箱柜填写 360x700 瀑布流小窗前端页面复制至构建输出路径中 -->
+    <None Include="Resources\cabinet_aux_quick_panel.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
 
     <!-- 自动将云方案中心前端 Vue 3 页面复制至构建输出路径中 -->
     <None Include="Resources\cloud_solution.html">

@@ -170,7 +170,7 @@ namespace ExcelAddInDemo.Controllers
         }
 
         /// <summary>
-        /// 执行批量二次元件组生成至 Excel
+        /// 执行批量二次元件组生成至 Excel (兼容旧版 bool 参数重载)
         /// </summary>
         /// <param name="config">二次元件组规则配置</param>
         /// <param name="activeCabinetOnly">是否仅处理当前选中的单个箱柜</param>
@@ -178,6 +178,22 @@ namespace ExcelAddInDemo.Controllers
         public BatchGroupResultDto ExecuteBatch(
             ComponentGroupConfig config, 
             bool activeCabinetOnly, 
+            Action<int, string>? progressCallback = null)
+        {
+            // 映射布尔作用域并转发至三态枚举重载
+            var scope = activeCabinetOnly ? ComponentGroupBatchScope.ActiveCabinet : ComponentGroupBatchScope.CurrentSheet;
+            return ExecuteBatch(config, scope, progressCallback);
+        }
+
+        /// <summary>
+        /// 执行批量二次元件组生成至 Excel (支持仅当前箱柜 / 当前分类全表 / 全部项目分类)
+        /// </summary>
+        /// <param name="config">二次元件组规则配置</param>
+        /// <param name="scope">批量生成作用域枚举</param>
+        /// <param name="progressCallback">执行进度与状态更新委托</param>
+        public BatchGroupResultDto ExecuteBatch(
+            ComponentGroupConfig config,
+            ComponentGroupBatchScope scope,
             Action<int, string>? progressCallback = null)
         {
             // 若传入配置，先保存配置
@@ -190,7 +206,7 @@ namespace ExcelAddInDemo.Controllers
             // 提取有效配置对象
             var activeConfig = config ?? LoadConfig();
             // 调用服务层核心执行逻辑并透传进度委托
-            return ExcelServices.ExecuteBatchComponentGroup(activeConfig, activeCabinetOnly, progressCallback);
+            return ExcelServices.ExecuteBatchComponentGroup(activeConfig, scope, progressCallback);
         }
     }
 }

@@ -205,7 +205,19 @@ namespace ExcelAddInDemo
                     ExcelServices.HideSmartInputOverlay();
                     // 隐藏物料联想覆盖下拉框
                     ExcelServices.HideComponentMatchOverlay();
+                    // 若 360×700 当前箱柜小窗打开，通知更新为空状态提示
+                    if (ExcelServices.IsCabinetAuxQuickPanelVisible)
+                    {
+                        ExcelServices.NotifyCabinetAuxQuickPanelSelectionChanged(string.Empty, 0);
+                    }
                     return;
+                }
+
+                // 0.5 若「当前箱柜填写」360×700 伴随小窗处于打开可见状态，仅派发轻量选区通知 (防抖异步重算)
+                if (ExcelServices.IsCabinetAuxQuickPanelVisible)
+                {
+                    string selSheetName = Convert.ToString(ws?.Name)?.Trim() ?? string.Empty;
+                    ExcelServices.NotifyCabinetAuxQuickPanelSelectionChanged(selSheetName, target.Row);
                 }
 
 
@@ -432,6 +444,13 @@ namespace ExcelAddInDemo
                     // 调用聚光灯公共服务更新浮窗高亮区域
                     ExcelServices.UpdateSpotlightPosition(null);
                 }
+
+                // 若「当前箱柜填写」360×700 伴随小窗打开可见，同步通知工作表切换事件
+                if (ExcelServices.IsCabinetAuxQuickPanelVisible)
+                {
+                    string actSheetName = (sh as Microsoft.Office.Interop.Excel.Worksheet)?.Name ?? string.Empty;
+                    ExcelServices.NotifyCabinetAuxQuickPanelSheetActivated(actSheetName);
+                }
             }
             catch { }
         }
@@ -649,6 +668,12 @@ namespace ExcelAddInDemo
 
                 // 核心感知：只要工作表发生单元格或行列变动，立即失效该表的元器件行缓存，防止删行插行后行号错位
                 ExcelServices.InvalidateCategoryRowCache(sh.Name);
+
+                // 若「当前箱柜填写」360×700 伴随小窗处于打开可见状态，通知当前箱柜单元格发生编辑 (防抖重算)
+                if (ExcelServices.IsCabinetAuxQuickPanelVisible)
+                {
+                    ExcelServices.NotifyCabinetAuxQuickPanelSheetChanged(sh.Name, target.Row);
+                }
 
                 // 1. 优先尝试处理箱柜关键行（Sum 汇总行、Det 明细行、Tolsum 总计行）之间的 8 组双向数据绑定联动
                 if (TryHandleCabinetBiDirectionalSync(wb, sh, target))
@@ -1759,32 +1784,41 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// Excel-DNA 宏入口：一键切换【业务专属右键菜单】与【Excel 原生右键菜单】模式
+        /// 静默设置右键菜单模式并持久化，不弹出提示且不写状态栏
+        /// </summary>
+        /// <param name="useCustom">true 为启用业务专属右键菜单，false 为 Excel 原生右键菜单</param>
+        public static void SetContextMenuModeSilent(bool useCustom)
+        {
+            try
+            {
+                // 更新并持久化右键菜单模式配置
+                ConfigManager.Instance.SetCustomContextMenuMode(useCustom);
+                // 彻底清理 CommandBars 残留，保证原生环境干净
+                RemoveContextMenuControls();
+            }
+            catch (Exception ex)
+            {
+                // 记录切换异常日志
+                LogHelper.WriteLog($"切换右键菜单模式异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Excel-DNA 宏入口：静默切换【业务专属右键菜单】与【Excel 原生右键菜单】模式
         /// </summary>
         [ExcelCommand]
         public static void MacroToggleContextMenuMode()
         {
             try
             {
-                // 执行切换并获取最新的模式布尔值
-                bool newMode = ConfigManager.Instance.ToggleCustomContextMenuMode();
+                // 执行切换并持久化最新模式布尔值
+                ConfigManager.Instance.ToggleCustomContextMenuMode();
 
                 // 彻底清理 CommandBars 遗留，保证原生环境无污染
                 RemoveContextMenuControls();
 
-                // 准备提示文本
-                string modeText = newMode ? "【业务专属右键菜单 (WebView2)】" : "【Excel 纯净原生右键菜单】";
-                string detailText = newMode
-                    ? "在工作表中右键将弹出极简现代化的业务菜单！"
-                    : "在工作表中右键将直接弹出 Excel 原厂自带的默认菜单！";
-
-                // 弹出切换成功提示
-                System.Windows.Forms.MessageBox.Show(
-                    $"已成功切换至：{modeText}\n\n{detailText}",
-                    "右键菜单模式切换",
-                    System.Windows.Forms.MessageBoxButtons.OK,
-                    System.Windows.Forms.MessageBoxIcon.Information
-                );
+                // 同步刷新 Ribbon 上的右键菜单模式按钮按压状态
+                RibbonController.InvalidateRibbon();
             }
             catch (Exception ex)
             {

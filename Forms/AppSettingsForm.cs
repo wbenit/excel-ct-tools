@@ -57,8 +57,8 @@ namespace ExcelAddInDemo.Forms
             // 设置窗体标题为“系统设置” --硬编码: 窗体标题--
             this.Text = "系统设置";
 
-            // 设置窗体初始客户区尺寸为 660x420 像素 --硬编码: 标准初始尺寸 660x420--
-            this.ClientSize = new Size(660, 420);
+            // 设置窗体初始客户区尺寸为 660x520 像素 --硬编码: 标准初始尺寸 660x520--
+            this.ClientSize = new Size(660, 520);
 
             // 设置窗体在屏幕居中显示
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -232,8 +232,25 @@ namespace ExcelAddInDemo.Forms
 
                         // 浏览选择共享数据目录
                         case "selectDataDirectory":
-                            // 启动独立 STA 线程弹出文件夹选择器
-                            SelectDirectoryFolder("选择 CAD 与 Excel 共享的数据与配置文件存储目录", "setDataDirectory");
+                            // 启动独立 STA 线程弹出文件夹选择器，并附带自动探测新库目录回调
+                            SelectDirectoryFolder("选择 CAD 与 Excel 共享的数据与配置文件存储目录", "setDataDirectory", chosenPath =>
+                            {
+                                // 自动探测该共享目录关联的“新库”目录
+                                string probedDwgDir = _controller.ProbeDwgLibraryFromDataDirectory(chosenPath);
+                                // 构造包含探测结果的回传载荷
+                                return new
+                                {
+                                    action = "setDataDirectory",
+                                    path = chosenPath,
+                                    probedDwgLibraryDirectory = probedDwgDir
+                                };
+                            });
+                            break;
+
+                        // 浏览选择元器件图纸库（新库）目录
+                        case "selectDwgLibraryDirectory":
+                            // 启动独立 STA 线程弹出新库文件夹选择器
+                            SelectDirectoryFolder("选择元器件图纸库（新库）根文件夹", "setDwgLibraryDirectory");
                             break;
 
                         // 浏览选择新建项目默认保存目录
@@ -290,8 +307,8 @@ namespace ExcelAddInDemo.Forms
                                 {
                                     // 四舍五入取整
                                     int domHeight = (int)Math.Round(dHeight);
-                                    // 设置安全高度范围约束
-                                    if (domHeight >= 320 && domHeight <= 650)
+                                    // 设置安全高度范围约束 --硬编码: 窗体自适应高度范围 320~720--
+                                    if (domHeight >= 320 && domHeight <= 720)
                                     {
                                         SafeInvoke(() =>
                                         {
@@ -331,7 +348,8 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         /// <param name="description">对话框描述文本</param>
         /// <param name="actionName">回送前端的动作标识</param>
-        private void SelectDirectoryFolder(string description, string actionName)
+        /// <param name="payloadFactory">可选自定义载荷构造委托</param>
+        private void SelectDirectoryFolder(string description, string actionName, Func<string, object>? payloadFactory = null)
         {
             // 启动独立的 STA 线程
             var dialogThread = new System.Threading.Thread(() =>
@@ -350,10 +368,13 @@ namespace ExcelAddInDemo.Forms
                     if (dialog.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.SelectedPath))
                     {
                         string chosenPath = dialog.SelectedPath;
+                        // 使用自定义委托或默认结构构造回传消息对象
+                        object msg = payloadFactory != null
+                            ? payloadFactory(chosenPath)
+                            : new { action = actionName, path = chosenPath };
                         // 线程安全切回主线程通知前端
                         SafeInvoke(() =>
                         {
-                            var msg = new { action = actionName, path = chosenPath };
                             PostWebMessageSafe(JsonSerializer.Serialize(msg, JsonOptions));
                         });
                     }

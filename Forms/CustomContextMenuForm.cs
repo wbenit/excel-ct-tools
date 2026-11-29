@@ -851,24 +851,10 @@ namespace ExcelAddInDemo.Forms
                         break;
 
                     case "switchToNativeMenu":
-                        // 1. 切换为 Excel 原生右键菜单模式并持久化
-                        ConfigManager.Instance.SetCustomContextMenuMode(false);
-                        // 2. 彻底安全清理 CommandBars 残留
-                        ExcelEventManager.RemoveContextMenuControls();
-                        // 3. 在 Excel 底部状态栏给出即时提示
-                        try
-                        {
-                            dynamic? app = ExcelDnaUtil.Application;
-                            if (app != null) app.StatusBar = "已切换为【Excel 原生右键菜单】模式";
-                        }
-                        catch { }
-                        // 4. 弹出友好提示告知用户已切回原生模式
-                        MessageBox.Show(
-                            "已成功切换为【Excel 原生右键菜单】！\n\n下次在工作表中右键将直接弹出 Excel 原生菜单。\n如需切回业务专属菜单，请点击 Excel 顶部功能区“右键菜单模式”按钮。",
-                            "右键菜单模式切换",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information
-                        );
+                        // 1. 静默切换为 Excel 原生右键菜单模式并清理 CommandBars 残留
+                        ExcelEventManager.SetContextMenuModeSilent(false);
+                        // 2. 联动刷新顶部 Ribbon“右键菜单模式”按钮为弹起状态
+                        RibbonController.InvalidateRibbon();
                         break;
                 }
             }

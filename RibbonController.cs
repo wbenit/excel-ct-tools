@@ -180,13 +180,53 @@ namespace ExcelAddInDemo
             <!-- 11. 报价智能核验项 (排查同型号价格冲突、公式破坏、AA/AB图纸参数缺失与价格倒挂) -->
             <button id='btnQuotationCheckSub' label='报价智能核验' imageMso='ReviewAcceptChange' onAction='OnMenuAction' screentip='报价智能核验' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' />
           </menu>
-          <!-- 型号识别(提取极数与电流) 按钮 (移动至元件批调之后) -->
-          <button id='btnModelParamParser' label='识别极数电流' imageMso='Filter' size='large' screentip='型号识别极数电流' supertip='自动从型号中识别并提取电流和极数，支持双通道顺位流水线与白名单过滤' onAction='OnMenuAction' />
-          <!-- 二次元件组规则管道(生成二次) 按钮 (移动至元件批调之后) -->
-          <button id='btnComponentGroupRule' label='生成二次元件' imageMso='TableFormulaDialog' size='large' screentip='二次元件组规则管道' supertip='基于可视化动态规则管道自动识别箱柜元件特征，生成二次元件组并自动写入套数' onAction='OnMenuAction' />
+          <!-- 型号识别(提取极数与电流) 拆分按钮 (主按钮一键直接识别回填，下拉菜单打开设置界面) -->
+          <splitButton id='splitModelParamParser' size='large'>
+            <!-- 主按钮：点击直接读取已保存规则识别当前选中单列并写回 Excel -->
+            <button id='btnModelParamParser' label='识别极数电流' imageMso='Filter' screentip='识别极数电流' supertip='读取已保存的识别规则，直接对 Excel 当前选中单列源型号执行识别并按工作表固定列写回结果' onAction='OnMenuAction' />
+            <!-- 下拉菜单：仅保留“设置”项弹出原配置界面 -->
+            <menu id='menuModelParamParser' label='识别极数电流' imageMso='Filter'>
+              <!-- 打开原元器件型号参数识别设置界面 -->
+              <button id='btnModelParamParserSettings' label='设置' imageMso='PropertySheet' screentip='型号参数识别设置' supertip='打开元器件型号参数识别设置窗口，配置分类词库、正则规则与白名单并进行沙盒测试' onAction='OnMenuAction' />
+            </menu>
+          </splitButton>
+          <!-- 二次元件组拆分按钮 (主按钮直接生成当前分类，下拉菜单提供绑定二次、当前箱柜、全部分类与生成设置) -->
+          <splitButton id='splitComponentGroupRule' size='large'>
+            <!-- 主按钮：直接对当前分类表全部箱柜生成二次元件 -->
+            <button id='btnComponentGroupRule' label='生成二次元件' imageMso='TableFormulaDialog' screentip='生成二次元件（当前分类）' supertip='按已保存的二次元件规则管道，立即为当前活动分类表的全部箱柜生成二次元件组并写入套数' onAction='OnMenuAction' />
+            <!-- 下拉菜单：绑定二次、范围直达与生成设置 -->
+            <menu id='menuComponentGroupRule' label='生成二次元件选项' imageMso='TableFormulaDialog'>
+              <!-- 1. 绑定二次：独立弹出二次图绑定工作台 (支持分类多选) -->
+              <button id='btnSecondaryDwgBinding' label='绑定二次' imageMso='Folder' screentip='二次图绑定' supertip='打开二次图绑定工作台，支持按分类明细单选或多选绑定二次回路图号到 Excel 第 32 列 (AF)' onAction='OnMenuAction' />
+              <!-- 2. 仅生成当前箱柜 -->
+              <button id='btnComponentGroupCurrentCabinet' label='仅生成当前箱柜' imageMso='ObjectsSelect' screentip='仅生成当前箱柜' supertip='按已保存的二次元件规则，仅对当前光标所在的单个箱柜生成二次元件组' onAction='OnMenuAction' />
+              <!-- 3. 生成全部项目分类 -->
+              <button id='btnComponentGroupAllCategories' label='生成全部项目分类' imageMso='GroupOutline' screentip='生成全部项目分类' supertip='按已保存的二次元件规则，遍历当前工程的全部标准分类明细表批量生成二次元件组（执行前弹窗确认）' onAction='OnMenuAction' />
+              <!-- 分割线 -->
+              <menuSeparator id='sepComponentGroupSetting' />
+              <!-- 4. 生成设置 (弹出原规则管道构建器窗口) -->
+              <button id='btnComponentGroupSetting' label='生成设置' imageMso='ControlProperties' screentip='二次元件生成设置' supertip='打开二次元件组规则管道构建器，配置匹配规则、智能匹配组、列映射及沙盒测试' onAction='OnMenuAction' />
+            </menu>
+          </splitButton>
 
-          <!-- 智能算料/辅材壳体计算 按钮 (大图标直达) -->
-          <button id='btnCabinetAuxCalc' label='辅材壳体计算' imageMso='CalculateNow' size='large' screentip='辅材壳体与配电智能计算' supertip='智能推导匹配壳体尺寸、计算铜排母线用量、一次及二次接线辅材与装配人工费，支持全参数动态配置' onAction='OnMenuAction' />
+          <!-- 智能算料/辅材壳体填写 拆分按钮 (主按钮打开更新当前分类确认小窗，下拉菜单含当前箱柜填写、更新当前/所有分类及设置) -->
+          <splitButton id='splitCabinetAuxCalc' size='large'>
+            <!-- 主按钮：打开「更新当前分类」参数确认小窗 -->
+            <button id='btnCabinetAuxCalc' label='辅材壳体填写' imageMso='CalculateNow' screentip='辅材壳体填写（更新当前分类）' supertip='打开参数确认小窗，快速核对加点系数、铜价与 PZ30 优先后一键更新当前分类表的全部箱柜' onAction='OnMenuAction' />
+            <!-- 下拉菜单：当前箱柜填写、更新范围直达及原设置界面 -->
+            <menu id='menuCabinetAuxCalc' label='辅材壳体填写选项' imageMso='CalculateNow'>
+              <!-- 1. 当前箱柜填写：弹出 360x700 伴随式瀑布流小窗 -->
+              <button id='btnCabinetAuxCurrentCabinet' label='当前箱柜填写' imageMso='ObjectsSelect' screentip='当前箱柜填写' supertip='打开 360×700 伴随式瀑布流小窗，随 Excel 鼠标选区联动刷新并一键写入当前箱柜的壳体、铜排、辅材与人工' onAction='OnMenuAction' />
+              <!-- 2. 更新当前分类 -->
+              <button id='btnCabinetAuxUpdateCurrent' label='更新当前分类' imageMso='CalculateNow' screentip='更新当前分类' supertip='核对加点系数、铜价与 PZ30 优先后，直接更新当前活动分类表的全部箱柜' onAction='OnMenuAction' />
+              <!-- 3. 更新所有分类 -->
+              <button id='btnCabinetAuxUpdateAll' label='更新所有分类' imageMso='GroupOutline' screentip='更新所有分类' supertip='核对加点系数、铜价与 PZ30 优先后，批量更新当前工程所有分类表的全部箱柜' onAction='OnMenuAction' />
+              <!-- 分割线 -->
+              <menuSeparator id='sepCabinetAuxSetting' />
+              <!-- 4. 设置 (弹出原辅材壳体计算中心大界面) -->
+              <button id='btnCabinetAuxSettings' label='设置' imageMso='PropertySheet' screentip='辅材壳体计算设置' supertip='打开完整的智能辅材与壳体计算中心，配置定额规则、铜排/导线参数与全柜报警监控' onAction='OnMenuAction' />
+            </menu>
+          </splitButton>
           <!-- 报价核验大图标直达按钮 (全面排查同型号价格冲突、公式破坏、AA/AB图纸参数缺失与价格倒挂) -->
           <button id='btnQuotationCheck' label='报价核验' imageMso='ReviewAcceptChange' size='large' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
           <!-- 费用设定下拉菜单 (使用 Office 经典会计货币标准图标 AccountingFormat，确保各版本大图标均能正常显现) -->
@@ -277,8 +317,8 @@ namespace ExcelAddInDemo
           <button id='btnToggleCadTaskPane' label='CAD分屏' imageMso='ViewSideBySide' size='large' screentip='AutoCAD 5:5 均等分屏' supertip='一键将当前 Excel 与 AutoCAD 在屏幕上 5:5 均等并排排列，再次点击还原 Excel 全屏最大化' onAction='OnMenuAction' />
           <!-- 联动CAD夹点显示切换按钮 -->
           <toggleButton id='btnToggleCadSync' label='联动CAD' imageMso='SelectionPane' size='large' getPressed='GetCadSyncPressed' onAction='OnCadSyncAction' screentip='联动AutoCAD夹点' supertip='选中行时自动读取AA列句柄，在AutoCAD中即时高亮并激活夹点显示' />
-          <!-- 右键菜单模式切换按钮 -->
-          <button id='btnToggleContextMenuMode' label='右键菜单模式' imageMso='ControlsGallery' size='large' screentip='切换右键菜单模式' supertip='在【业务专属菜单】与【Excel 原生右键菜单】之间彻底二选一切换' onAction='OnMenuAction' />
+          <!-- 右键菜单模式切换按钮 (按下高亮=业务专属右键菜单，弹起=Excel原生右键菜单) -->
+          <toggleButton id='btnToggleContextMenuMode' label='右键菜单模式' imageMso='ControlsGallery' size='large' getPressed='GetContextMenuModePressed' onAction='OnContextMenuModeAction' screentip='切换右键菜单模式' supertip='按下高亮启用【业务专属右键菜单】，弹起切换为【Excel 原生右键菜单】' />
           <!-- 项目工具下拉菜单 (使用标准工具箱图标 ControlToolboxOutlook，解决大图标空白问题) -->
           <menu id='menuProjectTools' label='项目工具' imageMso='ControlToolboxOutlook' size='large'>
             <!-- 修复当前分类表项 (在项目工具下拉菜单中同步提供快捷入口) -->
@@ -375,6 +415,28 @@ namespace ExcelAddInDemo
             if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
             // 将用户最新切换的状态同步至 CadSyncClient
             Services.CadSyncClient.SyncToCadEnabled = isPressed;
+        }
+
+        /// <summary>
+        /// 切换按钮状态获取回调：读取是否启用业务专属右键菜单
+        /// </summary>
+        public bool GetContextMenuModePressed(IRibbonControl control)
+        {
+            // 读取当前配置中的右键菜单模式（默认启用业务专属菜单）
+            return ConfigManager.Instance.Current?.Excel?.UseCustomContextMenu ?? true;
+        }
+
+        /// <summary>
+        /// 切换按钮点击回调：静默切换业务专属右键菜单与 Excel 原生右键菜单
+        /// </summary>
+        public void OnContextMenuModeAction(IRibbonControl control, bool isPressed)
+        {
+            // 统一授权守卫校验，未授权时还原按钮状态并阻断
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
+            // 静默更新并持久化右键菜单模式，同时清理 CommandBars 残留
+            ExcelEventManager.SetContextMenuModeSilent(isPressed);
+            // 立即重绘 Ribbon 确保按钮按压状态与配置保持同步
+            InvalidateRibbon();
         }
 
         /// <summary>
@@ -688,14 +750,44 @@ namespace ExcelAddInDemo
                 // 调度业务层服务执行全表定义名称自愈与项目信息主表全量双向对齐
                 ExcelServices.RepairAllCategoriesAndAlign();
             }
-            // 响应“识别极数电流”按钮指令
+            // 响应“识别极数电流”主按钮指令（直接读取已保存配置输出识别结果）
             else if (controlId == "btnModelParamParser")
+            {
+                // 直接执行当前选中单列的快速参数识别与写回
+                ExcelServices.ExecuteQuickModelParamParse();
+            }
+            // 响应“识别极数电流 -> 设置”下拉菜单指令（弹出原配置界面）
+            else if (controlId == "btnModelParamParserSettings")
             {
                 // 弹出基于 WebView2 + Vue 3 的“型号参数识别设置”窗口
                 ExcelServices.ShowModelParamParserDialog();
             }
-            // 响应“生成二次元件 (规则管道)”按钮指令
+            // 响应“生成二次元件”主按钮指令（直接对当前分类表全部箱柜生成）
             else if (controlId == "btnComponentGroupRule")
+            {
+                // 直接对当前活动分类表全部箱柜执行二次元件生成
+                ExcelServices.RunDirectComponentGroupGeneration(Models.ComponentGroupBatchScope.CurrentSheet);
+            }
+            // 响应“绑定二次”下拉菜单指令（独立弹出二次图绑定工作台）
+            else if (controlId == "btnSecondaryDwgBinding")
+            {
+                // 弹出独立的【二次图绑定】全屏工作台窗口
+                ExcelServices.ShowSecondaryBindingDialog();
+            }
+            // 响应“仅生成当前箱柜”下拉菜单指令
+            else if (controlId == "btnComponentGroupCurrentCabinet")
+            {
+                // 直接对当前光标所在的单个箱柜执行二次元件生成
+                ExcelServices.RunDirectComponentGroupGeneration(Models.ComponentGroupBatchScope.ActiveCabinet);
+            }
+            // 响应“生成全部项目分类”下拉菜单指令
+            else if (controlId == "btnComponentGroupAllCategories")
+            {
+                // 弹窗二次确认后遍历全部标准分类明细表批量生成
+                ExcelServices.RunDirectComponentGroupGeneration(Models.ComponentGroupBatchScope.AllCategories);
+            }
+            // 响应“生成设置”下拉菜单指令（弹出原规则管道构建器窗口）
+            else if (controlId == "btnComponentGroupSetting")
             {
                 // 弹出基于 WebView2 + Vue 3 的“二次元件组规则管道构建器”窗口
                 ExcelServices.ShowComponentGroupBuilderDialog();
@@ -732,10 +824,28 @@ namespace ExcelAddInDemo
                 // 弹出基于 WebView2 + Vue 3 的“选配配套附件”浮窗
                 ExcelServices.ShowComponentAttachmentOverlay();
             }
-            // 响应“智能辅材壳体计算”/“智能算料”/“箱体尺寸预估”按钮指令
-            else if (controlId == "btnCabinetAuxCalc" || controlId == "btnSmartMaterial" || controlId == "btnEstimateCabinetSizeSub")
+            // 响应“辅材壳体填写”主按钮与“更新当前分类”菜单项（打开更新当前分类参数确认小窗）
+            else if (controlId == "btnCabinetAuxCalc" || controlId == "btnCabinetAuxUpdateCurrent")
             {
-                // 弹出基于 WebView2 + Vue 3 的“智能辅材与壳体计算”工作台
+                // 弹出“更新当前分类”参数确认小窗
+                ExcelServices.ShowCabinetAuxQuickUpdateDialog(allCategories: false);
+            }
+            // 响应“更新所有分类”菜单项（打开更新所有分类参数确认小窗）
+            else if (controlId == "btnCabinetAuxUpdateAll")
+            {
+                // 弹出“更新所有分类”参数确认小窗
+                ExcelServices.ShowCabinetAuxQuickUpdateDialog(allCategories: true);
+            }
+            // 响应“当前箱柜填写”菜单项（弹出 360x700 瀑布流联动小窗）
+            else if (controlId == "btnCabinetAuxCurrentCabinet")
+            {
+                // 弹出“当前箱柜填写”360x700 伴随式小窗
+                ExcelServices.ShowCabinetAuxQuickPanelDialog();
+            }
+            // 响应“辅材壳体计算设置”/“智能算料”/“箱体尺寸预估”按钮指令（打开原大界面）
+            else if (controlId == "btnCabinetAuxSettings" || controlId == "btnSmartMaterial" || controlId == "btnEstimateCabinetSizeSub")
+            {
+                // 弹出基于 WebView2 + Vue 3 的“智能辅材与壳体计算”原设置大界面
                 ExcelServices.ShowCabinetAuxCalcDialog();
             }
             // 响应“在线查价 (电气天下/天工)”按钮指令 (支持大图标与云物料下拉菜单项)
@@ -749,12 +859,6 @@ namespace ExcelAddInDemo
             {
                 // 执行 Excel 与 AutoCAD 5:5 均等分屏与全屏还原切换
                 ExcelServices.ToggleCadSideBySide();
-            }
-            // 响应“切换右键菜单模式”按钮指令
-            else if (controlId == "btnToggleContextMenuMode")
-            {
-                // 调度宏一键切换右键菜单模式并提示
-                ExcelEventManager.MacroToggleContextMenuMode();
             }
             // 响应“聚光灯设置”按钮指令
             else if (controlId == "btnSpotlightSettings")

@@ -16,6 +16,91 @@ namespace ExcelAddInDemo
     /// </summary>
     public static partial class ExcelServices
     {
+        // 缓存独立“二次图绑定”工作台窗体单例引用 (与辅材壳体计算主窗口互不干扰)
+        private static Forms.CabinetAuxCalcForm? _secondaryBindingForm = null;
+
+        /// <summary>
+        /// 启动并弹出独立的【二次图绑定】全屏工作台窗口 (非模态，可与 Excel 协同操作)
+        /// </summary>
+        public static void ShowSecondaryBindingDialog()
+        {
+            try
+            {
+                // 以非模态方式展示独立二次图绑定工作台，保持 Excel 处于可交互编辑状态
+                ShowModelessForm(ref _secondaryBindingForm, () => new Forms.CabinetAuxCalcForm(standaloneBindingMode: true));
+            }
+            catch (Exception ex)
+            {
+                // 捕获异常防止程序闪退 --硬编码: 错误提示文案--
+                MessageBox.Show($"弹出二次图绑定工作台失败: {ex.Message}", "系统提示", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
+        /// 获取当前工程工作簿中的标准分类明细表清单及当前活动分类表名
+        /// 若当前活动表不是标准分类明细表，ActiveCategorySheetName 严格返回空字符串（不做兜底）
+        /// </summary>
+        /// <returns>标准分类表清单与当前活动分类表名元组</returns>
+        public static (List<string> CategorySheets, string ActiveCategorySheetName) GetSecondaryBindingCategorySheets()
+        {
+            var categorySheets = new List<string>();
+            string activeCategorySheetName = string.Empty;
+
+            try
+            {
+                // 获取当前活动 Excel 实例与工作簿
+                var context = Tool.GetActiveExcelContext();
+                if (context == null || context.Wb == null)
+                {
+                    return (categorySheets, activeCategorySheetName);
+                }
+
+                dynamic activeWb = context.Wb;
+                // 非标准成套工程工作簿直接返回空清单
+                if (!Tool.IsProjectWorkbook(activeWb))
+                {
+                    return (categorySheets, activeCategorySheetName);
+                }
+
+                // 提取当前活动工作表名称
+                string currentActiveName = string.Empty;
+                try
+                {
+                    if (context.Sheet != null)
+                    {
+                        currentActiveName = Convert.ToString(context.Sheet.Name)?.Trim() ?? string.Empty;
+                    }
+                }
+                catch { }
+
+                // 遍历工作簿全部工作表，筛选出标准分类明细表
+                foreach (dynamic ws in activeWb.Worksheets)
+                {
+                    if (Tool.IsProjectCategorySheet(ws, activeWb))
+                    {
+                        string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
+                        if (!string.IsNullOrEmpty(wsName))
+                        {
+                            // 加入标准分类明细表清单
+                            categorySheets.Add(wsName);
+                            // 仅当当前活动工作表属于标准分类明细表时才标记为默认选中
+                            if (!string.IsNullOrEmpty(currentActiveName) &&
+                                string.Equals(wsName, currentActiveName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                activeCategorySheetName = wsName;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录获取分类明细清单异常日志
+                LogHelper.WriteLog($"[SecondaryBind] GetSecondaryBindingCategorySheets 异常: {ex.Message}");
+            }
+
+            return (categorySheets, activeCategorySheetName);
+        }
 
         /// <summary>
         /// 从当前 Excel 活动工作表中一键批量识别解析二次图 BOM 表及方案定额数据并入库
@@ -251,12 +336,20 @@ namespace ExcelAddInDemo
             public string GroupModel { get; set; } = string.Empty;
             // 绑定的回路图号 (如 接触器变频器)
             public string BoundDwgCode { get; set; } = string.Empty;
-            // 在当前工作表中出现的总次数
+            // 在已选分类表中出现的总次数
             public int OccurrenceCount { get; set; }
+            // 涵盖的分类表名称列表
+            public List<string> Sheets { get; set; } = new List<string>();
             // 涵盖的箱柜名称列表 (如 ["1AA1", "1AA2"])
             public List<string> Cabinets { get; set; } = new List<string>();
-            // 对应的全部物理行号列表 (如 [346, 415, 480, 514])
+            // 对应的全部物理行号列表 (单表兼容，如 [346, 415, 480, 514])
             public List<int> RowIndexes { get; set; } = new List<int>();
+            // 按分类表名归类的物理行号映射 (支持跨多表精准回写第 32 列 AF)
+            public Dictionary<string, List<int>> SheetRowIndexes { get; set; } = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            // 跨表或同表多行已有非空绑定图号是否不一致 (冲突提示标记)
+            public bool HasBindingConflict { get; set; }
+            // 已有非空绑定图号去重列表 (供前端悬停提示冲突详情)
+            public List<string> ExistingBoundCodes { get; set; } = new List<string>();
         }
 
         /// <summary>
@@ -268,127 +361,189 @@ namespace ExcelAddInDemo
             public string GroupModel { get; set; } = string.Empty;
             // 绑定的回路图号 (如 接触器变频器)
             public string BoundDwgCode { get; set; } = string.Empty;
-            // 目标物理行号列表
+            // 按分类表名归类的物理行号映射 (优先按表精准跨表回写)
+            public Dictionary<string, List<int>>? SheetRowIndexes { get; set; }
+            // 目标物理行号列表 (单表兼容回退)
             public List<int>? RowIndexes { get; set; }
             // 兼容单行号传递
             public int RowIndex { get; set; }
         }
 
         /// <summary>
-        /// 扫描当前活动 Excel 工作表中所有的二次元件组 (严格判定 B 列='元件组'，按型号去重输出)
+        /// 扫描指定分类表或当前活动 Excel 工作表中所有的二次元件组 (按型号跨表合并去重输出)
         /// 遵循规范：每 3 行代码至少包含 1 行中文注释，操作在服务层完成
         /// </summary>
+        /// <param name="targetSheetNames">目标分类表清单；传 null 兼容单表扫描活动表，传空列表则直接返回空集合</param>
         /// <returns>去重后的二次元件组集合</returns>
-        public static List<ExcelComponentGroupItemDto> ScanExcelComponentGroups()
+        public static List<ExcelComponentGroupItemDto> ScanExcelComponentGroups(List<string>? targetSheetNames = null)
         {
             var resultList = new List<ExcelComponentGroupItemDto>();
+            // 若显式传入空分类集合，说明用户未勾选任何分类表，直接返回空结果
+            if (targetSheetNames != null && targetSheetNames.Count == 0)
+            {
+                return resultList;
+            }
+
             try
             {
-                // 使用公共上下文安全获取当前活动 Excel 实例与活动工作表
+                // 使用公共上下文安全获取当前活动 Excel 实例与活动工作簿
                 var context = Tool.GetActiveExcelContext();
-                if (context == null || context.Sheet == null)
+                if (context == null || context.Wb == null)
                 {
                     return resultList;
                 }
 
-                dynamic sheet = context.Sheet;
-                dynamic? activeWb = context.Wb;
+                dynamic activeWb = context.Wb;
+                // 确定待扫描的工作表列表
+                var targetSheets = new List<(dynamic Sheet, string SheetName)>();
+                if (targetSheetNames != null)
+                {
+                    // 去重后按用户选择顺序解析目标分类工作表
+                    var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (string rawName in targetSheetNames)
+                    {
+                        string sName = rawName?.Trim() ?? string.Empty;
+                        if (string.IsNullOrEmpty(sName) || !seenNames.Add(sName)) continue;
+                        try
+                        {
+                            dynamic? ws = activeWb.Worksheets[sName];
+                            // 仅允许扫描有效的工程标准分类明细表
+                            if (ws != null && Tool.IsProjectCategorySheet(ws, activeWb))
+                            {
+                                targetSheets.Add((ws, Convert.ToString(ws.Name)?.Trim() ?? sName));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                else if (context.Sheet != null)
+                {
+                    // 兼容旧版未传 sheetNames 的调用：扫描当前活动工作表
+                    string activeName = Convert.ToString(context.Sheet.Name)?.Trim() ?? string.Empty;
+                    targetSheets.Add((context.Sheet, activeName));
+                }
 
-                // 单次扫描当前工作表中定义的所有有效箱柜集合 (避免循环内重复全表扫描)
-                var cabinets = Tool.GetSheetValidCabinets((object)sheet, activeWb);
-                if (cabinets == null || cabinets.Count == 0) return resultList;
+                if (targetSheets.Count == 0) return resultList;
 
-                // 使用字典按型号规格进行唯一去重聚合
+                // 判断是否为多表聚合模式 (决定箱柜展示标签是否带表名前缀)
+                bool isMultiSheet = targetSheets.Count > 1;
+                // 使用字典按型号规格进行跨表唯一去重聚合
                 var groupMap = new Dictionary<string, ExcelComponentGroupItemDto>(StringComparer.OrdinalIgnoreCase);
 
-                // 遍历每一个有效箱柜
-                foreach (var cab in cabinets)
+                // 依次扫描每张目标分类明细表
+                foreach (var (sheet, sheetName) in targetSheets)
                 {
-                    var anchor = cab.Value;
-                    // 防空核验：必须具备明细信息行 Det 与小计行 Subsum
-                    if (anchor?.Det == null || anchor?.Subsum == null) continue;
+                    // 单次扫描当前工作表中定义的所有有效箱柜集合
+                    var cabinets = Tool.GetSheetValidCabinets((object)sheet, activeWb);
+                    if (cabinets == null || cabinets.Count == 0) continue;
 
-                    // 直接复用已提取的物理行号，彻底消除循环内调用 FindStandardCategoryRowIndexes 的 O(N²) 级全量扫描
-                    int detRow = anchor.Det.Row;
-                    int subsumRow = anchor.Subsum.Row;
-
-                    // 元器件起始行与截止行
-                    int compStartRow = detRow + 2;
-                    int compEndRow = subsumRow - 1;
-                    if (compStartRow > compEndRow) continue;
-
-                    // 提取箱柜物理名称 (如 1AA1)
-                    string cabName = sheet.Cells[detRow, 1]?.Value?.ToString()?.Trim() ?? $"柜{cab.Key}";
-                    // 若 A 列是定义标签，尝试提取其具体展示名称
-                    if (cabName.StartsWith("Cab_Det_", StringComparison.OrdinalIgnoreCase))
+                    // 遍历每一个有效箱柜
+                    foreach (var cab in cabinets)
                     {
-                        cabName = sheet.Cells[detRow, 2]?.Value?.ToString()?.Trim() ?? $"柜{cab.Key}";
-                    }
+                        var anchor = cab.Value;
+                        // 防空核验：必须具备明细信息行 Det 与小计行 Subsum
+                        if (anchor?.Det == null || anchor?.Subsum == null) continue;
 
-                    // 计算当前箱柜元器件行数与列跨度 (B列=Col 2 到 AF列=Col 32，共计 31 列)
-                    int rowCount = compEndRow - compStartRow + 1;
-                    int colStart = 2;   // B 列 (类别)
-                    int colEnd = 32;   // AF 列 (第 32 列: 绑定的图号)
-                    int totalCols = colEnd - colStart + 1;
+                        int detRow = anchor.Det.Row;
+                        int subsumRow = anchor.Subsum.Row;
+                        int compStartRow = detRow + 2;
+                        int compEndRow = subsumRow - 1;
+                        if (compStartRow > compEndRow) continue;
 
-                    // 严格落实规则 7：二维数组一次性批量读入内存 (单箱柜仅 1 次 COM 跨进程往返)
-                    dynamic range = sheet.Range[sheet.Cells[compStartRow, colStart], sheet.Cells[compEndRow, colEnd]];
-                    object[,] data = ConvertTo2DArray(range.Value2, rowCount, totalCols);
-
-                    // 在 C# 纯内存中毫秒级高速遍历当前箱柜的所有元器件
-                    for (int r = 1; r <= rowCount; r++)
-                    {
-                        int realRow = compStartRow + r - 1;
-
-                        // B 列: 类别 (相对偏移: 2 - 2 + 1 = 1)
-                        string category = data[r, 1]?.ToString()?.Trim() ?? string.Empty;
-                        // C 列: 型号规格 (相对偏移: 3 - 2 + 1 = 2)
-                        string model = data[r, 2]?.ToString()?.Trim() ?? string.Empty;
-
-                        // 判别准则：B 列明确为 "元件组"，或 B 列为空且 C 列以 "*" 开头兜底
-                        bool isCategoryGroup = string.Equals(category, "元件组", StringComparison.OrdinalIgnoreCase);
-                        bool isModelStar = string.IsNullOrWhiteSpace(category) && model.StartsWith("*");
-                        bool isComponentGroup = (isCategoryGroup || isModelStar) && !string.IsNullOrWhiteSpace(model);
-
-                        if (isComponentGroup)
+                        // 提取箱柜物理名称 (如 1AA1)
+                        string cabName = sheet.Cells[detRow, 1]?.Value?.ToString()?.Trim() ?? $"柜{cab.Key}";
+                        if (cabName.StartsWith("Cab_Det_", StringComparison.OrdinalIgnoreCase))
                         {
-                            // AF 列: 绑定的图号 (相对偏移: 32 - 2 + 1 = 31)
+                            cabName = sheet.Cells[detRow, 2]?.Value?.ToString()?.Trim() ?? $"柜{cab.Key}";
+                        }
+                        string cabDisplay = isMultiSheet ? $"[{sheetName}] {cabName}" : cabName;
+
+                        // 规则 7：二维数组一次性批量读入 B~AF (2~32 列) 内存数据
+                        int rowCount = compEndRow - compStartRow + 1;
+                        int colStart = 2;   // --硬编码: B 列起始索引--
+                        int colEnd = 32;    // --硬编码: AF 第32列绑定图号列索引--
+                        int totalCols = colEnd - colStart + 1;
+                        dynamic range = sheet.Range[sheet.Cells[compStartRow, colStart], sheet.Cells[compEndRow, colEnd]];
+                        object[,] data = ConvertTo2DArray(range.Value2, rowCount, totalCols);
+
+                        // 在内存中遍历当前箱柜的所有元器件
+                        for (int r = 1; r <= rowCount; r++)
+                        {
+                            int realRow = compStartRow + r - 1;
+                            // B 列类别与 C 列型号规格
+                            string category = data[r, 1]?.ToString()?.Trim() ?? string.Empty;
+                            string model = data[r, 2]?.ToString()?.Trim() ?? string.Empty;
+
+                            // 判别准则：B 列为 "元件组"，或 B 列为空且 C 列以 "*" 开头兜底
+                            bool isCategoryGroup = string.Equals(category, "元件组", StringComparison.OrdinalIgnoreCase);
+                            bool isModelStar = string.IsNullOrWhiteSpace(category) && model.StartsWith("*");
+                            bool isComponentGroup = (isCategoryGroup || isModelStar) && !string.IsNullOrWhiteSpace(model);
+
+                            if (!isComponentGroup) continue;
+
+                            // AF 列: 已绑定的回路图号 (相对偏移: 32 - 2 + 1 = 31)
                             string boundCode = data[r, 31]?.ToString()?.Trim() ?? string.Empty;
 
-                            // 查找或创建该型号对应的聚合实体
+                            // 查找或创建该型号对应的跨表聚合实体
                             if (!groupMap.TryGetValue(model, out var item))
                             {
                                 item = new ExcelComponentGroupItemDto
                                 {
                                     GroupModel = model,
-                                    BoundDwgCode = boundCode,
-                                    OccurrenceCount = 0,
-                                    Cabinets = new List<string>(),
-                                    RowIndexes = new List<int>()
+                                    BoundDwgCode = boundCode
                                 };
                                 groupMap[model] = item;
                             }
 
-                            // 累加出现次数并记录实际物理行号
+                            // 累加总出现次数并记录兼容性物理行号
                             item.OccurrenceCount++;
                             item.RowIndexes.Add(realRow);
 
-                            // 记录涵盖箱柜 (去重)
-                            if (!string.IsNullOrWhiteSpace(cabName) && !item.Cabinets.Contains(cabName))
+                            // 按分类表名记录对应行号列表，供跨表回写第 32 列使用
+                            if (!string.IsNullOrEmpty(sheetName))
                             {
-                                item.Cabinets.Add(cabName);
+                                if (!item.SheetRowIndexes.TryGetValue(sheetName, out var sheetRows))
+                                {
+                                    sheetRows = new List<int>();
+                                    item.SheetRowIndexes[sheetName] = sheetRows;
+                                }
+                                sheetRows.Add(realRow);
+                                // 去重收录涉及的分类表名称
+                                if (!item.Sheets.Contains(sheetName, StringComparer.OrdinalIgnoreCase))
+                                {
+                                    item.Sheets.Add(sheetName);
+                                }
                             }
 
-                            // 优先保留非空图号
-                            if (string.IsNullOrWhiteSpace(item.BoundDwgCode) && !string.IsNullOrWhiteSpace(boundCode))
+                            // 去重收录涵盖箱柜展示名称
+                            if (!string.IsNullOrWhiteSpace(cabDisplay) && !item.Cabinets.Contains(cabDisplay))
                             {
-                                item.BoundDwgCode = boundCode;
+                                item.Cabinets.Add(cabDisplay);
+                            }
+
+                            // 收集已有非空图号并检测是否跨表/多行存在冲突
+                            if (!string.IsNullOrWhiteSpace(boundCode))
+                            {
+                                if (!item.ExistingBoundCodes.Contains(boundCode, StringComparer.OrdinalIgnoreCase))
+                                {
+                                    item.ExistingBoundCodes.Add(boundCode);
+                                }
+                                // 首次遇到非空图号时作为默认显示值
+                                if (string.IsNullOrWhiteSpace(item.BoundDwgCode))
+                                {
+                                    item.BoundDwgCode = boundCode;
+                                }
+                                // 存在 2 种及以上不同非空图号则打上冲突警告标记
+                                if (item.ExistingBoundCodes.Count > 1)
+                                {
+                                    item.HasBindingConflict = true;
+                                }
                             }
                         }
                     }
                 }
 
-                // 将聚合去重后的结果转为列表输出
+                // 将跨表聚合去重后的结果转为列表输出
                 resultList.AddRange(groupMap.Values);
             }
             catch (Exception ex)
@@ -397,12 +552,11 @@ namespace ExcelAddInDemo
                 LogHelper.WriteLog($"[SecondaryBind] ScanExcelComponentGroups 异常: {ex.Message}");
             }
 
-            // 返回去重后的元件组列表
             return resultList;
         }
 
         /// <summary>
-        /// 批量将二次元件组绑定的回路图号持久化写入 Excel 对应行的第 32 列 (AF 列)
+        /// 批量将二次元件组绑定的回路图号持久化写入对应分类工作表行的第 32 列 (AF 列)
         /// 遵循规范：每 3 行代码至少包含 1 行中文注释
         /// </summary>
         /// <param name="bindings">待写入的绑定映射列表</param>
@@ -414,76 +568,122 @@ namespace ExcelAddInDemo
                 return (false, 0, "提交的绑定映射列表为空！");
             }
 
+            dynamic? app = null;
+            bool originalScreenUpdating = true;
+            bool originalEnableEvents = true;
+            dynamic? originalCalc = null;
+
             try
             {
-                // 使用公共上下文安全获取当前活动 Excel 实例与活动工作表
+                // 使用公共上下文安全获取当前活动 Excel 实例与工作簿
                 var context = Tool.GetActiveExcelContext();
-                if (context == null || context.App == null || context.Sheet == null)
+                if (context == null || context.App == null || context.Wb == null)
                 {
-                    return (false, 0, "未检测到可操作的活动 Excel 工作表，请确保工作簿处于打开状态！");
+                    return (false, 0, "未检测到可操作的活动 Excel 工作簿，请确保工作簿处于打开状态！");
                 }
 
-                dynamic app = context.App;
-                dynamic sheet = context.Sheet;
+                app = context.App;
+                dynamic activeWb = context.Wb;
+                dynamic? activeSheet = context.Sheet;
 
-                // 挂起屏幕刷新、自动计算与全局事件以提速 (杜绝触发 OnSheetChange 与双向同步风暴)
+                // 备份原始刷新、事件与计算模式状态
+                originalScreenUpdating = app.ScreenUpdating;
+                try { originalEnableEvents = app.EnableEvents; } catch { }
+                originalCalc = app.Calculation;
+
+                // 挂起屏幕刷新、自动计算与全局事件以提速
                 app.ScreenUpdating = false;
                 app.EnableEvents = false;
-                app.Calculation = -4135; // xlCalculationManual --硬编码-- 手动计算常量
+                app.Calculation = -4135; // --硬编码: Excel xlCalculationManual 常量--
 
                 int count = 0;
                 int modelCount = 0;
-                try
-                {
-                    // 遍历所有待写入的绑定映射
-                    foreach (var item in bindings)
-                    {
-                        string code = item.BoundDwgCode?.Trim() ?? string.Empty;
-                        bool modelUpdated = false;
+                var affectedSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                        // 1. 若提供了具体的行号列表，全量回写这些行
-                        if (item.RowIndexes != null && item.RowIndexes.Count > 0)
+                // 遍历所有待写入的绑定映射
+                foreach (var item in bindings)
+                {
+                    string code = item.BoundDwgCode?.Trim() ?? string.Empty;
+                    bool modelUpdated = false;
+
+                    // 1. 优先按分类表名精准跨表回写第 32 列 AF
+                    if (item.SheetRowIndexes != null && item.SheetRowIndexes.Count > 0)
+                    {
+                        foreach (var kvp in item.SheetRowIndexes)
                         {
-                            foreach (int r in item.RowIndexes)
+                            string targetSheetName = kvp.Key?.Trim() ?? string.Empty;
+                            if (string.IsNullOrEmpty(targetSheetName) || kvp.Value == null || kvp.Value.Count == 0) continue;
+
+                            dynamic? targetWs = null;
+                            try { targetWs = activeWb.Worksheets[targetSheetName]; } catch { }
+                            if (targetWs == null) continue;
+
+                            // 逐行写入第 32 列 (AF 列)
+                            foreach (int r in kvp.Value)
                             {
                                 if (r > 0)
                                 {
-                                    sheet.Cells[r, 32].Value = code;
+                                    targetWs.Cells[r, 32].Value = code;
                                     count++;
                                     modelUpdated = true;
                                 }
                             }
-                        }
-                        // 2. 兼容单行号模式
-                        else if (item.RowIndex > 0)
-                        {
-                            sheet.Cells[item.RowIndex, 32].Value = code;
-                            count++;
-                            modelUpdated = true;
-                        }
-
-                        if (modelUpdated)
-                        {
-                            modelCount++;
+                            affectedSheets.Add(targetSheetName);
                         }
                     }
-                }
-                finally
-                {
-                    // 恢复全局事件、自动计算与屏幕刷新
-                    app.EnableEvents = true;
-                    app.Calculation = -4105; // xlCalculationAutomatic --硬编码-- 自动计算常量
-                    app.ScreenUpdating = true;
+                    // 2. 兼容单表 RowIndexes 回退模式 (回写当前活动工作表)
+                    else if (activeSheet != null && item.RowIndexes != null && item.RowIndexes.Count > 0)
+                    {
+                        foreach (int r in item.RowIndexes)
+                        {
+                            if (r > 0)
+                            {
+                                activeSheet.Cells[r, 32].Value = code;
+                                count++;
+                                modelUpdated = true;
+                            }
+                        }
+                        string activeName = Convert.ToString(activeSheet.Name)?.Trim() ?? string.Empty;
+                        if (!string.IsNullOrEmpty(activeName)) affectedSheets.Add(activeName);
+                    }
+                    // 3. 兼容单行号回退模式
+                    else if (activeSheet != null && item.RowIndex > 0)
+                    {
+                        activeSheet.Cells[item.RowIndex, 32].Value = code;
+                        count++;
+                        modelUpdated = true;
+                        string activeName = Convert.ToString(activeSheet.Name)?.Trim() ?? string.Empty;
+                        if (!string.IsNullOrEmpty(activeName)) affectedSheets.Add(activeName);
+                    }
+
+                    if (modelUpdated)
+                    {
+                        modelCount++;
+                    }
                 }
 
-                // 返回成功结果
-                return (true, count, $"成功将 {modelCount} 个元件组型号 (共计覆盖 {count} 处单元格) 持久化写入 Excel 第 32 列 (AF列)！");
+                // 返回成功结果 (注明覆盖分类表数与单元格总数)
+                return (true, count, $"成功将 {modelCount} 个元件组型号 (覆盖 {affectedSheets.Count} 个分类表、共计 {count} 处单元格) 持久化写入 Excel 第 32 列 (AF列)！");
             }
             catch (Exception ex)
             {
                 // 记录写入异常日志
                 LogHelper.WriteLog($"[SecondaryBind] SaveExcelComponentGroupBindings 异常: {ex.Message}");
                 return (false, 0, $"持久化保存至 Excel 发生异常: {ex.Message}");
+            }
+            finally
+            {
+                // 严格成对恢复原有全局事件、计算模式与屏幕刷新
+                if (app != null)
+                {
+                    try
+                    {
+                        if (originalCalc != null) app.Calculation = originalCalc;
+                        app.EnableEvents = originalEnableEvents;
+                        app.ScreenUpdating = originalScreenUpdating;
+                    }
+                    catch { }
+                }
             }
         }
 

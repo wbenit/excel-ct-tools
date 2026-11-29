@@ -1,0 +1,965 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>当前箱柜填写</title>
+    <!-- 引入本地离线主题样式与 Vue 3 / Element Plus 库 -->
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="./lib/index.css" />
+    <script src="./lib/vue.global.prod.js"></script>
+    <script src="./lib/index.full.min.js"></script>
+    <script src="./lib/zh-cn.js"></script>
+    <style>
+      /* 全局盒子模型与防水平溢出基准 */
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f8fafc;
+        color: #1e293b;
+      }
+
+      #app {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        overflow: hidden;
+      }
+
+      /* 顶部绿蓝主色拖拽标题栏 (#009688) */
+      .win-header {
+        height: 38px;
+        background: linear-gradient(135deg, #009688 0%, #0284c7 100%);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 10px;
+        cursor: move;
+        flex-shrink: 0;
+        touch-action: none;
+      }
+
+      .win-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        min-width: 0;
+      }
+
+      .win-actions {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+
+      .win-btn {
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: 13px;
+        transition: background-color 0.15s;
+      }
+
+      .win-btn:hover {
+        background: rgba(255, 255, 255, 0.22);
+      }
+
+      .win-btn.close:hover {
+        background: #ef4444;
+      }
+
+      /* 吸顶上下文识别条 */
+      .ctx-bar {
+        background: #ffffff;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 7px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-shrink: 0;
+        min-width: 0;
+      }
+
+      .ctx-info {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .ctx-sheet-tag {
+        background: #e0f2f1;
+        color: #00796b;
+        border: 1px solid #99f6e4;
+        border-radius: 3px;
+        padding: 1px 5px;
+        font-size: 11px;
+        font-weight: 600;
+        max-width: 96px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .ctx-cab-name {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #0f172a;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      .ctx-tools {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .mini-tool-btn {
+        height: 24px;
+        padding: 0 7px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #475569;
+        border-radius: 3px;
+        font-size: 11px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        transition: all 0.15s;
+      }
+
+      .mini-tool-btn:hover {
+        border-color: #009688;
+        color: #009688;
+      }
+
+      .mini-tool-btn.active {
+        background: #f0fdfa;
+        border-color: #009688;
+        color: #00796b;
+        font-weight: 600;
+      }
+
+      /* 折叠快捷参数面板 */
+      .quick-params-drawer {
+        background: #f0fdfa;
+        border-bottom: 1px solid #ccfbf1;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex-shrink: 0;
+      }
+
+      .param-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+        color: #334155;
+      }
+
+      .param-line-label {
+        width: 78px;
+        flex-shrink: 0;
+        font-weight: 500;
+      }
+
+      .param-line-ctrl {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      /* 中部整页纵向瀑布流滚动区（严禁水平滚动与嵌套局部滚动） */
+      .flow-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden !important;
+        padding: 8px 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: #f8fafc;
+      }
+
+      /* 瀑布流轻边框分区卡片 */
+      .flow-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 5px;
+        padding: 9px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .flow-card.highlight {
+        border-color: #99f6e4;
+        background: linear-gradient(180deg, #ffffff 0%, #f0fdfa 100%);
+      }
+
+      .flow-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #00796b;
+        border-bottom: 1px solid #f1f5f9;
+        padding-bottom: 5px;
+      }
+
+      .flow-card-sub {
+        font-size: 11px;
+        font-weight: 400;
+        color: #64748b;
+      }
+
+      .metric-value {
+        font-size: 17px;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.25;
+        word-break: break-all;
+      }
+
+      .metric-value.teal {
+        color: #009688;
+      }
+
+      .metric-meta {
+        font-size: 11.5px;
+        color: #475569;
+        line-height: 1.45;
+        word-break: break-all;
+      }
+
+      .formula-line {
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 11px;
+        color: #334155;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 3px;
+        padding: 4px 6px;
+        word-break: break-all;
+        white-space: normal;
+        line-height: 1.4;
+      }
+
+      .loc-badge {
+        display: inline-flex;
+        align-items: center;
+        font-size: 11px;
+        color: #0284c7;
+        background: #f0f9ff;
+        border: 1px solid #bae6fd;
+        border-radius: 3px;
+        padding: 1px 6px;
+        align-self: flex-start;
+        word-break: break-all;
+      }
+
+      .cad-dim-pill {
+        font-size: 11px;
+        color: #00796b;
+        background: #e0f2f1;
+        border-radius: 3px;
+        padding: 3px 6px;
+        line-height: 1.4;
+        word-break: break-all;
+      }
+
+      /* 报警提示卡片 */
+      .warn-card {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-left: 4px solid #f59e0b;
+        border-radius: 5px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .warn-item {
+        font-size: 11.5px;
+        color: #92400e;
+        line-height: 1.45;
+        padding: 4px 6px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid #fde68a;
+        border-radius: 3px;
+        cursor: pointer;
+        word-break: break-all;
+        transition: background-color 0.15s;
+      }
+
+      .warn-item:hover {
+        background: #fef3c7;
+      }
+
+      /* 铜排算式列表项 */
+      .copper-step-item {
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 11px;
+        color: #334155;
+        background: #f8fafc;
+        border-left: 3px solid #009688;
+        border-radius: 3px;
+        padding: 5px 7px;
+        line-height: 1.45;
+        word-break: break-all;
+      }
+
+      /* 360px 窄宽定制：一次导线与二次方案紧凑卡片行 */
+      .compact-row-item {
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+        background: #f8fafc;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .compact-row-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .compact-row-bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 11px;
+        color: #64748b;
+        flex-wrap: wrap;
+      }
+
+      /* 二次导线 2x2 指标概览 */
+      .sec-metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        border-radius: 4px;
+        padding: 6px 8px;
+        font-size: 11px;
+        color: #166534;
+      }
+
+      /* 空状态引导卡片 */
+      .empty-state-card {
+        margin-top: 24px;
+        background: #ffffff;
+        border: 1px dashed #cbd5e1;
+        border-radius: 6px;
+        padding: 24px 16px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      /* 底部固定操作栏 */
+      .footer-bar {
+        height: 48px;
+        background: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        padding: 0 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .el-button--primary {
+        --el-button-bg-color: #009688;
+        --el-button-border-color: #009688;
+        --el-button-hover-bg-color: #00796b;
+        --el-button-hover-border-color: #00796b;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 顶部绿蓝拖拽标题栏 -->
+      <div class="win-header" @pointerdown="startWindowDrag">
+        <div class="win-title">
+          <span>📋</span>
+          <span>当前箱柜填写</span>
+          <span v-if="isAnalyzing" style="font-size: 11px; font-weight: 400; opacity: 0.9">计算中...</span>
+        </div>
+        <div class="win-actions" @pointerdown.stop>
+          <div class="win-btn" @click="minimizeWindow" title="最小化为悬浮条">—</div>
+          <div class="win-btn close" @click="closeWindow" title="关闭">✕</div>
+        </div>
+      </div>
+
+      <!-- 吸顶箱柜上下文条 -->
+      <div class="ctx-bar">
+        <div class="ctx-info">
+          <span class="ctx-sheet-tag" :title="context.sheetName || '未在分类表'">
+            {{ context.sheetName || '未选表' }}
+          </span>
+          <span class="ctx-cab-name" :title="context.displayName || '未定位箱柜'">
+            {{ context.hasActiveCabinet ? context.displayName : '未定位箱柜' }}
+          </span>
+        </div>
+        <div class="ctx-tools">
+          <button
+            type="button"
+            class="mini-tool-btn"
+            :class="{ active: paramsExpanded }"
+            @click="paramsExpanded = !paramsExpanded"
+            title="展开或折叠加点系数、铜价与 PZ30 参数"
+          >
+            <span>⚙️</span>
+            <span>参数</span>
+          </button>
+          <button
+            type="button"
+            class="mini-tool-btn"
+            @click="refreshCurrent"
+            title="重新计算当前箱柜"
+          >
+            <span>🔄</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 折叠快捷参数面板（默认折叠） -->
+      <div v-show="paramsExpanded" class="quick-params-drawer">
+        <div class="param-line">
+          <span class="param-line-label">加点系数</span>
+          <div class="param-line-ctrl">
+            <el-input-number
+              v-model="quickParams.elementMarkupRatio"
+              :min="0.1"
+              :max="10"
+              :step="0.05"
+              :precision="2"
+              size="small"
+              style="width: 115px"
+              @change="scheduleSaveQuickParams"
+            ></el-input-number>
+            <span style="font-size: 11px; color: #64748b">倍 (自动保存)</span>
+          </div>
+        </div>
+        <div class="param-line">
+          <span class="param-line-label">铜排价格</span>
+          <div class="param-line-ctrl">
+            <el-input-number
+              v-model="quickParams.copperPricePerKg"
+              :min="1"
+              :max="500"
+              :step="1"
+              :precision="1"
+              size="small"
+              style="width: 115px"
+              @change="scheduleSaveQuickParams"
+            ></el-input-number>
+            <span style="font-size: 11px; color: #64748b">元/KG</span>
+            <el-button
+              size="small"
+              plain
+              type="primary"
+              :loading="fetchingCopperPrice"
+              @click="fetchMarketCopperPrice"
+              style="padding: 0 6px; height: 24px"
+              title="刷新当日大盘铜价"
+            >
+              刷新
+            </el-button>
+          </div>
+        </div>
+        <div class="param-line">
+          <span class="param-line-label">PZ30 优先</span>
+          <div class="param-line-ctrl">
+            <el-checkbox v-model="quickParams.pz30Priority" @change="scheduleSaveQuickParams">
+              模数元件整柜优先推荐 PZ30
+            </el-checkbox>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中部单栏全量结果瀑布流 -->
+      <div class="flow-scroll">
+        <!-- 空状态引导 -->
+        <div v-if="!context.hasActiveCabinet" class="empty-state-card">
+          <div style="font-size: 26px">🖱️</div>
+          <div style="font-size: 13px; font-weight: 600; color: #334155">请点击 Excel 中的箱柜行</div>
+          <div style="font-size: 11.5px; color: #64748b; line-height: 1.55; word-break: break-all; max-width: 100%;">
+            {{ context.emptyReason || '支持点击汇总行或底部明细区任意箱柜行，自动联动计算全部结果。' }}
+          </div>
+        </div>
+
+        <!-- 命中箱柜后的全量计算结果瀑布流 -->
+        <template v-else-if="calcResult">
+          <!-- 0. 报警提示区（点击定位行/列） -->
+          <div v-if="calcResult.warnings && calcResult.warnings.length > 0" class="warn-card">
+            <div style="font-size: 12px; font-weight: 600; color: #b45309">
+              ⚠️ 检测到 {{ calcResult.warnings.length }} 项异常提示（点击可定位单元格）
+            </div>
+            <div
+              v-for="(warn, wIdx) in calcResult.warnings"
+              :key="wIdx"
+              class="warn-item"
+              @click="locateWarning(warn)"
+              title="点击在 Excel 中高亮定位该行单元格"
+            >
+              • {{ warn }}
+            </div>
+          </div>
+
+          <!-- 1. ① 壳体推荐尺寸 -->
+          <div class="flow-card highlight">
+            <div class="flow-card-head">
+              <span>① 壳体推荐尺寸</span>
+              <span class="flow-card-sub">{{ calcResult.isCabinet ? '落地柜体' : '配电箱体' }}</span>
+            </div>
+            <div class="metric-value teal">
+              {{ calcResult.recommendedShellSizeFull || (calcResult.recommendedShellSize ? `${calcResult.recommendedShellSize}*${calcResult.recommendedShellDepth || 200}` : '未推导') }}
+            </div>
+            <div class="metric-meta">
+              <el-tag v-if="calcResult.isPz30DigitModel" size="small" type="warning" effect="dark" style="margin-right: 4px">
+                ⚡ PZ30模数箱({{ calcResult.pz30Digits }}位)
+              </el-tag>
+              <el-tag v-else-if="calcResult.isUsingExistingShellSize" size="small" type="success" effect="dark" style="margin-right: 4px">
+                已锁定现有尺寸
+              </el-tag>
+              <span>{{ calcResult.isUsingExistingShellSize ? '现有深度' : '推荐深度' }}: {{ calcResult.recommendedShellDepth || 200 }} mm</span>
+            </div>
+            <div v-if="calcResult.recommendedShellModel || calcResult.recommendedShellUnitPrice > 0" class="metric-meta">
+              <span v-if="calcResult.recommendedShellModel">型号: <b>{{ calcResult.recommendedShellModel }}</b></span>
+              <span v-if="calcResult.recommendedShellUnitPrice > 0"> | 核算单价: <b style="color: #d97706">¥ {{ calcResult.recommendedShellUnitPrice }}</b></span>
+              <span v-if="calcResult.recommendedShellExpandedArea > 0"> (展开 {{ calcResult.recommendedShellExpandedArea }} m²)</span>
+            </div>
+            <div v-if="calcResult.realDimensionsCount > 0" class="cad-dim-pill">
+              📐 CAD真实尺寸: 匹配 {{ calcResult.realDimensionsCount }} 项 | 最大进深 {{ calcResult.maxComponentDepth }}mm (安全门限 {{ calcResult.minRequiredDepth }}mm)
+            </div>
+            <span v-if="calcResult.shellTargetLocation" class="loc-badge">
+              回写: {{ calcResult.shellTargetLocation }}
+            </span>
+          </div>
+
+          <!-- 2. ② 铜排 (TMY) -->
+          <div class="flow-card">
+            <div class="flow-card-head">
+              <span>② 铜排 (TMY)</span>
+              <span class="flow-card-sub">最大电流 {{ calcResult.maxCurrent || 0 }} A</span>
+            </div>
+            <div class="metric-value">
+              {{ calcResult.copperWeight > 0 ? `${calcResult.copperWeight} KG` : '0 (小箱补贴)' }}
+            </div>
+            <div class="formula-line">公式: {{ calcResult.copperQtyFormula || '不设铜排' }}</div>
+            <span v-if="calcResult.copperTargetLocation" class="loc-badge">
+              回写: {{ calcResult.copperTargetLocation }}
+            </span>
+          </div>
+
+          <!-- 3. ③ 辅材费用 -->
+          <div class="flow-card">
+            <div class="flow-card-head">
+              <span>③ 辅材费用</span>
+              <span class="flow-card-sub">一次 + 二次 + 补贴</span>
+            </div>
+            <div class="metric-value">¥ {{ calcResult.auxiliaryCost || 0 }}</div>
+            <div class="formula-line">公式: {{ calcResult.auxiliaryFormula || '--' }}</div>
+            <div v-if="calcResult.fixedAuxiliaryCost > 0" class="metric-meta">
+              固定基础补贴: ¥ {{ calcResult.fixedAuxiliaryCost }} ({{ calcResult.fixedAuxiliaryFormula || '--' }})
+            </div>
+            <span v-if="calcResult.auxTargetLocation" class="loc-badge">
+              回写: {{ calcResult.auxTargetLocation }}
+            </span>
+          </div>
+
+          <!-- 4. ④ 装配人工费 -->
+          <div class="flow-card">
+            <div class="flow-card-head">
+              <span>④ 装配人工费</span>
+              <span class="flow-card-sub">箱体制作 + 二次装配</span>
+            </div>
+            <div class="metric-value">¥ {{ calcResult.laborCost || 0 }}</div>
+            <div class="formula-line">公式: {{ calcResult.laborFormula || '--' }}</div>
+            <div v-if="calcResult.shellLaborCost > 0" class="metric-meta">
+              箱体制作人工: ¥ {{ calcResult.shellLaborCost }} ({{ calcResult.shellLaborFormula || '--' }})
+            </div>
+            <span v-if="calcResult.laborTargetLocation" class="loc-badge">
+              回写: {{ calcResult.laborTargetLocation }}
+            </span>
+          </div>
+
+          <!-- 5. 铜排母线推导算式明细 -->
+          <div v-if="calcResult.copperFormulaDetails && calcResult.copperFormulaDetails.length > 0" class="flow-card">
+            <div class="flow-card-head">
+              <span>⚡ 铜排母线推导算式明细</span>
+              <span class="flow-card-sub">{{ calcResult.copperFormulaDetails.length }} 项</span>
+            </div>
+            <div
+              v-for="(item, idx) in calcResult.copperFormulaDetails"
+              :key="idx"
+              class="copper-step-item"
+            >
+              <b style="color: #009688">{{ idx + 1 }}.</b> {{ item }}
+            </div>
+          </div>
+
+          <!-- 6. 一次导线推导用量明细（360px 紧凑行卡片） -->
+          <div v-if="calcResult.primaryWireDetails && calcResult.primaryWireDetails.length > 0" class="flow-card">
+            <div class="flow-card-head">
+              <span>⚡ 一次导线推导用量明细</span>
+              <span class="flow-card-sub">{{ calcResult.primaryWireDetails.length }} 种规格</span>
+            </div>
+            <div
+              v-for="(wire, wIdx) in calcResult.primaryWireDetails"
+              :key="wIdx"
+              class="compact-row-item"
+            >
+              <div class="compact-row-top">
+                <div style="display: flex; align-items: center; gap: 6px; min-width: 0">
+                  <el-tag size="small" type="info">{{ wire.spec }}</el-tag>
+                  <span style="font-size: 11.5px; color: #475569">{{ wire.crossSection }} mm²</span>
+                </div>
+                <span style="font-size: 12.5px; font-weight: 700; color: #d97706">¥ {{ wire.subtotalCost }}</span>
+              </div>
+              <div class="compact-row-bottom">
+                <span>推导总长: <b style="color: #009688">{{ wire.lengthMeters }} 米</b></span>
+                <span>参考单价: ¥ {{ wire.pricePerMeter }} /米</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7. 二次导线推导长度与用量明细 -->
+          <div v-if="calcResult.secondarySchemeDetails && calcResult.secondarySchemeDetails.length > 0" class="flow-card">
+            <div class="flow-card-head">
+              <span>⚡ 二次导线推导用量明细</span>
+              <span class="flow-card-sub">{{ calcResult.secondarySchemeDetails.length }} 个方案</span>
+            </div>
+            <div class="sec-metrics-grid">
+              <span>单根长: <b>{{ calcResult.secondarySingleWireLength || 1.1 }} 米</b></span>
+              <span>总根数: <b>{{ Math.round(calcResult.secondaryTotalWireCount || 0) }} 根</b></span>
+              <span>总长度: <b>{{ calcResult.secondaryTotalWireLength || 0 }} 米</b></span>
+              <span>规格: <b>BVR-1.0</b></span>
+            </div>
+            <div
+              v-for="(sec, sIdx) in calcResult.secondarySchemeDetails"
+              :key="sIdx"
+              class="compact-row-item"
+            >
+              <div class="compact-row-top">
+                <span style="font-size: 12px; font-weight: 600; color: #0f766e; word-break: break-all">{{ sec.schemeName }}</span>
+                <el-tag size="small" type="success" style="flex-shrink: 0">{{ sec.circuitCode }}</el-tag>
+              </div>
+              <div class="compact-row-bottom">
+                <span>套数: <b>{{ sec.quantity }}</b> | 跨门: <b>{{ sec.crossDoorCount }}</b> 根</span>
+                <span>总长: <b style="color: #009688">{{ sec.totalWireLength }} 米</b></span>
+              </div>
+              <div class="compact-row-bottom">
+                <span>线费: <b style="color: #d97706">¥ {{ sec.wireCost }}</b></span>
+                <span>工费: <b style="color: #0284c7">¥ {{ sec.laborCost }}</b></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 8. 推导过程说明 -->
+          <div v-if="calcResult.description" class="flow-card">
+            <div class="flow-card-head">
+              <span>📝 推导过程说明</span>
+            </div>
+            <div class="metric-meta" style="white-space: pre-wrap">{{ calcResult.description }}</div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 底部固定操作栏 -->
+      <div class="footer-bar">
+        <el-button
+          type="primary"
+          size="small"
+          style="flex: 1"
+          :loading="isWriting"
+          :disabled="!context.hasActiveCabinet || isAnalyzing || isWriting"
+          @click="writeCurrentCabinet"
+        >
+          ✍️ 写入当前箱柜
+        </el-button>
+        <el-button size="small" @click="openSettings">
+          ⚙️ 设置
+        </el-button>
+      </div>
+    </div>
+
+    <script>
+      const { createApp, ref, reactive, onMounted, onUnmounted } = Vue;
+
+      const app = createApp({
+        setup() {
+          // 快捷参数面板默认折叠
+          const paramsExpanded = ref(false);
+          const isAnalyzing = ref(false);
+          const isWriting = ref(false);
+          const fetchingCopperPrice = ref(false);
+
+          // 选区命中箱柜上下文
+          const context = reactive({
+            hasActiveCabinet: false,
+            isCategorySheet: false,
+            sheetName: '',
+            detName: '',
+            cabinetName: '',
+            seqNo: '',
+            displayName: '',
+            detRow: 0,
+            emptyReason: '正在识别当前选区...'
+          });
+
+          // 快捷可调参数状态
+          const quickParams = reactive({
+            elementMarkupRatio: 1.0,
+            copperPricePerKg: 76.0,
+            pz30Priority: false
+          });
+
+          // 当前箱柜全量推导计算结果
+          const calcResult = ref(null);
+          let saveDebounceTimer = null;
+
+          // 向 C# 宿主派发 IPC 消息
+          const postMessage = (payload) => {
+            if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.postMessage(JSON.stringify(payload));
+            }
+          };
+
+          // 同步上下文对象属性
+          const applyContext = (ctx) => {
+            if (!ctx) return;
+            context.hasActiveCabinet = Boolean(ctx.hasActiveCabinet);
+            context.isCategorySheet = Boolean(ctx.isCategorySheet);
+            context.sheetName = ctx.sheetName || '';
+            context.detName = ctx.detName || '';
+            context.cabinetName = ctx.cabinetName || '';
+            context.seqNo = ctx.seqNo || '';
+            context.displayName = ctx.displayName || '';
+            context.detRow = Number(ctx.detRow || 0);
+            context.emptyReason = ctx.emptyReason || '';
+          };
+
+          // 同步快捷参数对象属性
+          const applyQuickParams = (qp) => {
+            if (!qp) return;
+            quickParams.elementMarkupRatio = Number(qp.elementMarkupRatio ?? 1.0);
+            quickParams.copperPricePerKg = Number(qp.copperPricePerKg ?? 76.0);
+            quickParams.pz30Priority = Boolean(qp.pz30Priority);
+          };
+
+          // 标题栏平滑拖拽位移
+          const startWindowDrag = (e) => {
+            if (e.button !== 0) return;
+            let lastX = e.screenX;
+            let lastY = e.screenY;
+            const onMove = (ev) => {
+              const dx = Math.round(ev.screenX - lastX);
+              const dy = Math.round(ev.screenY - lastY);
+              if (dx !== 0 || dy !== 0) {
+                lastX = ev.screenX;
+                lastY = ev.screenY;
+                postMessage({ action: 'moveWindow', deltaX: dx, deltaY: dy });
+              }
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          };
+
+          // 最小化、关闭与手动刷新
+          const minimizeWindow = () => postMessage({ action: 'minimize' });
+          const closeWindow = () => postMessage({ action: 'close' });
+          const refreshCurrent = () => postMessage({ action: 'refreshCurrent' });
+          const openSettings = () => postMessage({ action: 'openSettings' });
+
+          // 参数条防抖自动保存并重算
+          const scheduleSaveQuickParams = () => {
+            if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+            saveDebounceTimer = setTimeout(() => {
+              postMessage({
+                action: 'saveQuickParams',
+                elementMarkupRatio: Number(quickParams.elementMarkupRatio) || 1.0,
+                copperPricePerKg: Number(quickParams.copperPricePerKg) || 76.0,
+                pz30Priority: Boolean(quickParams.pz30Priority)
+              });
+            }, 300);
+          };
+
+          // 拉取大盘实时铜价后自动保存并重算
+          const fetchMarketCopperPrice = () => {
+            fetchingCopperPrice.value = true;
+            postMessage({ action: 'getMarketPrice' });
+          };
+
+          // 写入当前箱柜
+          const writeCurrentCabinet = () => {
+            if (!context.hasActiveCabinet || isWriting.value) return;
+            isWriting.value = true;
+            postMessage({
+              action: 'writeCurrentCabinet',
+              sheetName: context.sheetName,
+              detName: context.detName
+            });
+          };
+
+          // 解析报警文本中的行号与列号并定位 Excel 单元格
+          const locateWarning = (warnText) => {
+            const wText = String(warnText || '');
+            const rowMatch = wText.match(/第\s*(\d+)\s*行/);
+            const targetRow = rowMatch ? parseInt(rowMatch[1], 10) : 0;
+            let targetCol = 'W';
+            if (wText.includes('AA列') || wText.includes('CAD图纸')) {
+              targetCol = 'AA';
+            } else if (wText.includes('AB列')) {
+              targetCol = 'AB';
+            }
+            postMessage({
+              action: 'locateWarningCell',
+              sheetName: context.sheetName,
+              detName: context.detName,
+              targetRow: targetRow,
+              targetCol: targetCol
+            });
+          };
+
+          // 处理 C# 后端回传消息
+          const handleWebMessage = (event) => {
+            try {
+              const raw = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
+              const msg = JSON.parse(raw);
+
+              if (msg.action === 'selectionState') {
+                isAnalyzing.value = false;
+                applyContext(msg.context);
+                if (msg.quickParams) applyQuickParams(msg.quickParams);
+                calcResult.value = null;
+              } else if (msg.action === 'analyzing') {
+                isAnalyzing.value = true;
+                applyContext(msg.context);
+              } else if (msg.action === 'cabinetAnalysisResult') {
+                isAnalyzing.value = false;
+                applyContext(msg.context);
+                if (msg.quickParams) applyQuickParams(msg.quickParams);
+                calcResult.value = msg.result || null;
+              } else if (msg.action === 'quickParamsSynced') {
+                applyQuickParams(msg.quickParams);
+              } else if (msg.action === 'quickParamsSaved') {
+                ElementPlus.ElMessage.success('参数已保存并重新计算');
+              } else if (msg.action === 'marketPriceResponse') {
+                fetchingCopperPrice.value = false;
+                if (msg.success && msg.copperPricePerKg > 0) {
+                  quickParams.copperPricePerKg = Number(msg.copperPricePerKg);
+                  scheduleSaveQuickParams();
+                  ElementPlus.ElMessage.success(msg.message || '大盘铜价已刷新');
+                } else {
+                  ElementPlus.ElMessage.warning(msg.message || '获取大盘铜价失败');
+                }
+              } else if (msg.action === 'writeResult') {
+                isWriting.value = false;
+                if (msg.success) {
+                  ElementPlus.ElMessage.success(msg.message || '已成功写入当前箱柜');
+                } else {
+                  ElementPlus.ElMessage.error(msg.message || '写入当前箱柜失败');
+                }
+              }
+            } catch (err) {
+              console.error('解析宿主消息失败:', err);
+            }
+          };
+
+          onMounted(() => {
+            if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.addEventListener('message', handleWebMessage);
+              postMessage({ action: 'ready' });
+            }
+          });
+
+          onUnmounted(() => {
+            if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+            if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.removeEventListener('message', handleWebMessage);
+            }
+          });
+
+          return {
+            paramsExpanded,
+            isAnalyzing,
+            isWriting,
+            fetchingCopperPrice,
+            context,
+            quickParams,
+            calcResult,
+            startWindowDrag,
+            minimizeWindow,
+            closeWindow,
+            refreshCurrent,
+            openSettings,
+            scheduleSaveQuickParams,
+            fetchMarketCopperPrice,
+            writeCurrentCabinet,
+            locateWarning
+          };
+        }
+      });
+
+      // 挂载 Element Plus 中文语言包
+      const epOpts = typeof ElementPlusLocaleZhCn !== 'undefined' ? { locale: ElementPlusLocaleZhCn } : {};
+      app.use(ElementPlus, epOpts);
+      app.mount('#app');
+    </script>
+  </body>
+</html>

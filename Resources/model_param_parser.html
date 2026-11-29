@@ -94,6 +94,7 @@
       .main-body {
         flex: 1;
         overflow-y: auto;
+        overflow-x: hidden;
         padding: 14px 18px;
         background-color: #f8fafc;
         display: flex;
@@ -210,31 +211,65 @@
 
       .sandbox-result {
         margin-top: 10px;
-        padding: 10px 14px;
+        padding: 12px;
         background: #ffffff;
         border-radius: 6px;
         border: 1px solid #ccfbf1;
         display: flex;
-        align-items: center;
-        justify-content: space-around;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+
+      /* 沙盒结果 5 等分网格布局，彻底防止溢出 */
+      .sandbox-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        width: 100%;
+        box-sizing: border-box;
       }
 
       .result-item {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 4px;
+        justify-content: center;
+        gap: 5px;
+        min-width: 0;
+        padding: 8px 6px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        overflow: hidden;
+        text-align: center;
       }
 
       .result-label {
         font-size: 11px;
         color: #64748b;
+        white-space: nowrap;
       }
 
       .result-value {
         font-size: 15px;
         font-weight: 700;
         color: #009688;
+        max-width: 100%;
+        word-break: break-all;
+      }
+
+      /* 命中规则标签允许自动折行，绝不横向撑破格子 */
+      .result-rule-tag {
+        display: inline-block !important;
+        max-width: 100%;
+        white-space: normal !important;
+        word-break: break-word;
+        height: auto !important;
+        line-height: 1.35 !important;
+        padding: 3px 6px !important;
+        text-align: center;
       }
 
       /* 分类特征字典专用样式 */
@@ -405,146 +440,12 @@
 
       <!-- 主体内容区域 (折叠后隐藏) -->
       <div v-show="!isCollapsed" class="main-body">
-        <!-- 1. Excel 列映射配置卡片 -->
-        <div class="config-card">
-          <div class="card-header">
-            <div class="card-title">
-              <i class="fa-solid fa-table-columns"></i>
-              <span>1. Excel 工作表列映射与格式</span>
-            </div>
-          </div>
-
-          <!-- 一行紧凑排列，字号小，彻底杜绝换行 -->
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              gap: 8px;
-              flex-wrap: nowrap;
-            "
-          >
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span class="label-text">源型号列:</span>
-              <el-input
-                v-model="config.sourceColumn"
-                placeholder="C"
-                size="small"
-                @input="(val) => (config.sourceColumn = (val || '').toUpperCase().trim())"
-                style="width: 44px; text-transform: uppercase"
-              ></el-input>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span class="label-text">名称输出列:</span>
-              <el-input
-                v-model="config.categoryColumn"
-                placeholder="B"
-                size="small"
-                @input="(val) => (config.categoryColumn = (val || '').toUpperCase().trim())"
-                style="width: 44px; text-transform: uppercase"
-              ></el-input>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span class="label-text">最小电流列:</span>
-              <el-input
-                v-model="config.minCurrentColumn"
-                placeholder="W"
-                size="small"
-                @input="(val) => (config.minCurrentColumn = (val || '').toUpperCase().trim())"
-                style="width: 44px; text-transform: uppercase"
-              ></el-input>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span class="label-text">最大电流列:</span>
-              <el-input
-                v-model="config.maxCurrentColumn"
-                placeholder="可空"
-                size="small"
-                @input="(val) => (config.maxCurrentColumn = (val || '').toUpperCase().trim())"
-                style="width: 44px; text-transform: uppercase"
-              ></el-input>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span class="label-text">极数输出列:</span>
-              <el-input
-                v-model="config.poleColumn"
-                placeholder="X"
-                size="small"
-                @input="(val) => (config.poleColumn = (val || '').toUpperCase().trim())"
-                style="width: 44px; text-transform: uppercase"
-              ></el-input>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span class="label-text">脱扣输出列:</span>
-              <el-input
-                v-model="config.tripModeColumn"
-                placeholder="Y"
-                size="small"
-                @input="(val) => (config.tripModeColumn = (val || '').toUpperCase().trim())"
-                style="width: 44px; text-transform: uppercase"
-              ></el-input>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px">
-              <span
-                style="
-                  font-size: 11px;
-                  color: #009688;
-                  background-color: #f0fdf4;
-                  border: 1px solid #bbf7d0;
-                  padding: 3px 6px;
-                  border-radius: 4px;
-                  font-weight: 500;
-                  white-space: nowrap;
-                "
-              >
-                <i class="fa-solid fa-crosshairs" style="margin-right: 2px"></i
-                >范围: 选中区域
-              </span>
-            </div>
-          </div>
-
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              margin-top: 10px;
-              padding-top: 8px;
-              border-top: 1px dashed #edf2f7;
-              flex-wrap: wrap;
-              gap: 8px;
-            "
-          >
-            <div style="display: flex; align-items: center; gap: 8px">
-              <span class="label-text">名称回填模式:</span>
-              <el-radio-group v-model="config.categoryOverwriteMode" size="small">
-                <el-radio label="OnlyEmpty">仅填空白单元格</el-radio>
-                <el-radio label="OverwriteAll">强制覆盖全部</el-radio>
-              </el-radio-group>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px">
-              <span class="label-text">极数输出格式:</span>
-              <el-radio-group v-model="config.poleFormat" size="small">
-                <el-radio label="WithP">带 "P" 标识 (如 3P, 1P+N)</el-radio>
-                <el-radio label="NumberOnly">纯数字 (如 3)</el-radio>
-              </el-radio-group>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px">
-              <span class="label-text">电流输出格式:</span>
-              <el-radio-group v-model="config.currentFormat" size="small">
-                <el-radio label="NumberOnly">纯数字 (如 100)</el-radio>
-                <el-radio label="WithA">带单位 "A" (如 100A)</el-radio>
-              </el-radio-group>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. 元器件类别 (Category) 识别通道 (字典匹配 ➔ 漏电自动升格) -->
+        <!-- 1. 元器件类别 (Category) 识别通道 (字典匹配 ➔ 漏电自动升格) -->
         <div class="config-card">
           <div class="card-header">
             <div class="card-title">
               <i class="fa-solid fa-shapes"></i>
-              <span>2. 元器件名称/类别 (Category) 识别通道 (字典匹配 ➔ 漏电自动升格)</span>
+              <span>1. 元器件名称/类别 (Category) 识别通道 (字典匹配 ➔ 漏电自动升格)</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center">
               <el-button
@@ -568,14 +469,14 @@
             </div>
           </div>
 
-          <!-- 顶部开关与漏电升格设置 -->
+          <!-- 顶部开关、名称回填模式与固定输出提示 -->
           <div
             style="
               display: flex;
               align-items: center;
               justify-content: space-between;
               flex-wrap: wrap;
-              gap: 12px;
+              gap: 10px;
               padding: 8px 12px;
               background: #f0fdf4;
               border: 1px solid #bbf7d0;
@@ -599,6 +500,29 @@
                 v-model="config.enableShortCodeBoundaryGuard"
                 active-text="短代号安全边界防护 (防16A的A被误识为接触器)"
               ></el-switch>
+            </div>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                flex-wrap: wrap;
+                width: 100%;
+                padding-top: 6px;
+                border-top: 1px dashed #bbf7d0;
+                justify-content: space-between;
+              "
+            >
+              <div style="display: flex; align-items: center; gap: 8px">
+                <span class="label-text" style="font-weight: 600; color: #0f766e">名称回填模式:</span>
+                <el-radio-group v-model="config.categoryOverwriteMode" size="small">
+                  <el-radio label="OnlyEmpty">仅填空白单元格</el-radio>
+                  <el-radio label="OverwriteAll">强制覆盖全部</el-radio>
+                </el-radio-group>
+              </div>
+              <span style="font-size: 11px; color: #0f766e">
+                <i class="fa-solid fa-crosshairs" style="margin-right: 4px"></i>源型号：读取当前 Excel 选中单列；输出列按表类型自动固定
+              </span>
             </div>
           </div>
 
@@ -783,12 +707,12 @@
           </div>
         </div>
 
-        <!-- 3. 极数 (Poles) 识别流水线与双通道过滤 -->
+        <!-- 2. 极数 (Poles) 识别流水线与双通道过滤 -->
         <div class="config-card">
           <div class="card-header">
             <div class="card-title">
               <i class="fa-solid fa-code-fork"></i>
-              <span>3. 极数 (Poles) 识别通道 (排除 ➔ 顺位流水线 ➔ 白名单)</span>
+              <span>2. 极数 (Poles) 识别通道 (排除 ➔ 正则/固定值顺位 ➔ 白名单)</span>
             </div>
             <el-button
               type="primary"
@@ -837,7 +761,7 @@
             </div>
           </div>
 
-          <!-- 极数多级顺位流水线列表 -->
+          <!-- 极数多级顺位流水线列表 (仅保留正则与固定值) -->
           <div
             v-for="(rule, index) in config.polePipeline"
             :key="rule.id"
@@ -850,65 +774,40 @@
                   align-items: center;
                   flex-wrap: wrap;
                   gap: 6px;
+                  flex: 1;
+                  min-width: 0;
                 "
               >
                 <span class="order-badge">第 {{ index + 1 }} 顺位</span>
                 <el-select
                   v-model="rule.mode"
                   size="small"
-                  style="width: 240px"
-                  @change="onPoleModeChange(rule)"
+                  style="width: 130px; flex-shrink: 0"
                 >
-                  <el-option
-                    label="找 '数字+P' (如 3P, 4P, 1P+N)"
-                    value="FindBeforeP"
-                  ></el-option>
-                  <el-option
-                    label="找 '空格+数字+空格' (如 3 , 4 )"
-                    value="SpaceNumberSpace"
-                  ></el-option>
-                  <el-option
-                    label="脱扣代号/特征映射 (如 /3300->3P)"
-                    value="CodeMapping"
-                  ></el-option>
-                  <el-option
-                    label="找中文 '极' 前面的数字 (如 3极)"
-                    value="FindBeforeJi"
-                  ></el-option>
-                  <el-option
-                    label="找斜杠后极数 (如 /3, /4)"
-                    value="FrameCode"
-                  ></el-option>
-                  <el-option
-                    label="固定极数值 (直接指定)"
-                    value="FixedValue"
-                  ></el-option>
-                  <el-option
-                    label="自定义正则表达式 (高级匹配)"
-                    value="CustomRegex"
-                  ></el-option>
+                  <el-option label="正则表达式" value="CustomRegex"></el-option>
+                  <el-option label="固定值" value="FixedValue"></el-option>
                 </el-select>
+
+                <!-- 正则表达式 (匹配后自动执行二次数据清理，仅保留数字和 N) -->
+                <el-input
+                  v-if="rule.mode === 'CustomRegex'"
+                  v-model="rule.customRegex"
+                  placeholder="正则表达式 (匹配后自动仅保留数字和 N，如 1P+N ➔ 1N)"
+                  size="small"
+                  style="flex: 1; min-width: 240px"
+                ></el-input>
 
                 <!-- 固定值输入框 -->
                 <el-input
                   v-if="rule.mode === 'FixedValue'"
                   v-model="rule.fixedValue"
-                  placeholder="固定值(如 1P+N, 3P)"
+                  placeholder="固定值(如 1N, 3)"
                   size="small"
-                  style="width: 140px"
-                ></el-input>
-
-                <!-- 自定义正则输入框 -->
-                <el-input
-                  v-if="rule.mode === 'CustomRegex'"
-                  v-model="rule.customRegex"
-                  placeholder="正则(如 (?<pole>[1-4]P(?:\+N)?))"
-                  size="small"
-                  style="width: 210px"
+                  style="width: 160px"
                 ></el-input>
               </div>
 
-              <div style="display: flex; align-items: center; gap: 6px">
+              <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0">
                 <el-switch
                   v-model="rule.enabled"
                   size="small"
@@ -942,56 +841,6 @@
                 >
                   <i class="fa-solid fa-trash-can"></i>
                 </el-button>
-              </div>
-            </div>
-
-            <!-- 代号对照表子模块 -->
-            <div v-if="rule.mode === 'CodeMapping'" class="mapping-table">
-              <div
-                style="
-                  font-size: 11px;
-                  color: #64748b;
-                  margin-bottom: 6px;
-                  display: flex;
-                  justify-content: space-between;
-                "
-              >
-                <span>包含代号 ➔ 映射输出极数对照表:</span>
-                <el-link
-                  type="primary"
-                  :underline="false"
-                  style="font-size: 11px"
-                  @click="addMappingRow(rule)"
-                  >+ 添加映射行</el-link
-                >
-              </div>
-              <div
-                v-for="(item, itemIdx) in (rule.mappingList || [])"
-                :key="item.id || itemIdx"
-                class="mapping-row"
-              >
-                <el-input
-                  v-model="item.code"
-                  size="small"
-                  placeholder="如 /3300"
-                  style="width: 120px"
-                ></el-input>
-                <span style="font-size: 12px; color: #94a3b8">➔</span>
-                <el-select v-model="item.pole" size="small" style="width: 90px">
-                  <el-option label="1P" value="1P"></el-option>
-                  <el-option label="2P" value="2P"></el-option>
-                  <el-option label="3P" value="3P"></el-option>
-                  <el-option label="4P" value="4P"></el-option>
-                  <el-option label="1P+N" value="1P+N"></el-option>
-                  <el-option label="3P+N" value="3P+N"></el-option>
-                </el-select>
-                <el-button
-                  type="danger"
-                  link
-                  size="small"
-                  @click="deleteMappingRow(rule, itemIdx)"
-                  ><i class="fa-solid fa-xmark"></i
-                ></el-button>
               </div>
             </div>
           </div>
@@ -1052,13 +901,13 @@
           </div>
         </div>
 
-        <!-- 4. 电流 (Current) 识别流水线与双通道过滤 -->
+        <!-- 3. 电流 (Current) 识别流水线与双通道过滤 -->
         <div class="config-card">
           <div class="card-header">
             <div class="card-title">
               <i class="fa-solid fa-bolt"></i>
               <span
-                >4. 电流 (Current) 识别通道 (排除 ➔ 顺位流水线 ➔
+                >3. 电流 (Current) 识别通道 (排除 ➔ 正则/固定值顺位 ➔
                 标称范围校验)</span
               >
             </div>
@@ -1110,7 +959,7 @@
             </div>
           </div>
 
-          <!-- 电流多级顺位流水线列表 -->
+          <!-- 电流多级顺位流水线列表 (仅保留正则与固定值) -->
           <div
             v-for="(rule, index) in config.currentPipeline"
             :key="rule.id"
@@ -1123,43 +972,28 @@
                   align-items: center;
                   flex-wrap: wrap;
                   gap: 6px;
+                  flex: 1;
+                  min-width: 0;
                 "
               >
                 <span class="order-badge">第 {{ index + 1 }} 顺位</span>
                 <el-select
                   v-model="rule.mode"
                   size="small"
-                  style="width: 250px"
+                  style="width: 130px; flex-shrink: 0"
                 >
-                  <el-option
-                    label="找带单位 'A' 的数字 (如 100A, 63A)"
-                    value="NumberWithA"
-                  ></el-option>
-                  <el-option
-                    label="找脱扣曲线 [C/D/K/Z] 后的数字 (如 C32)"
-                    value="CurveLetterNumber"
-                  ></el-option>
-                  <el-option
-                    label="找整定电流区间 (如 2.5-4A)"
-                    value="CurrentRange"
-                  ></el-option>
-                  <el-option
-                    label="找 '空格+数字+空格' (独立纯数字)"
-                    value="SpaceNumberSpace"
-                  ></el-option>
-                  <el-option
-                    label="找末尾纯数字 (如 NM1-125 100)"
-                    value="TrailingNumber"
-                  ></el-option>
-                  <el-option
-                    label="固定电流值 (直接指定)"
-                    value="FixedValue"
-                  ></el-option>
-                  <el-option
-                    label="自定义正则表达式 (高级匹配)"
-                    value="CustomRegex"
-                  ></el-option>
+                  <el-option label="正则表达式" value="CustomRegex"></el-option>
+                  <el-option label="固定值" value="FixedValue"></el-option>
                 </el-select>
+
+                <!-- 正则表达式 (匹配后自动执行二次数据清理，提取数字并取绝对值) -->
+                <el-input
+                  v-if="rule.mode === 'CustomRegex'"
+                  v-model="rule.customRegex"
+                  placeholder="正则表达式 (匹配后自动提取数字部分并取绝对值，如 [BCD]\d{1,3}A)"
+                  size="small"
+                  style="flex: 1; min-width: 240px"
+                ></el-input>
 
                 <!-- 固定值输入框 -->
                 <el-input
@@ -1167,20 +1001,11 @@
                   v-model="rule.fixedValue"
                   placeholder="固定值(如 100)"
                   size="small"
-                  style="width: 120px"
-                ></el-input>
-
-                <!-- 自定义正则输入框 -->
-                <el-input
-                  v-if="rule.mode === 'CustomRegex'"
-                  v-model="rule.customRegex"
-                  placeholder="正则(如 (?<current>\d+)A)"
-                  size="small"
-                  style="width: 210px"
+                  style="width: 160px"
                 ></el-input>
               </div>
 
-              <div style="display: flex; align-items: center; gap: 6px">
+              <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0">
                 <el-switch
                   v-model="rule.enabled"
                   size="small"
@@ -1277,13 +1102,13 @@
           </div>
         </div>
 
-        <!-- 5. 脱扣方式 (Trip Mode) 识别通道 (排除 ➔ 顺位流水线 ➔ 简写代号映射) -->
+        <!-- 4. 脱扣方式 (Trip Mode) 识别通道 (正则/固定值顺位) -->
         <div class="config-card">
           <div class="card-header">
             <div class="card-title">
               <i class="fa-solid fa-sliders"></i>
               <span
-                >5. 脱扣方式 (Trip Mode) 识别通道 (输出简写代号：TM / C / D / MA
+                >4. 脱扣方式 (Trip Mode) 识别通道 (输出简写代号：TM / C / D / MA
                 / Elec / LE 等)</span
               >
             </div>
@@ -1298,7 +1123,7 @@
             </el-button>
           </div>
 
-          <!-- 脱扣方式多级顺位流水线列表 -->
+          <!-- 脱扣方式多级顺位流水线列表 (仅保留正则与固定值) -->
           <div
             v-for="(rule, index) in config.tripModePipeline"
             :key="rule.id"
@@ -1311,32 +1136,35 @@
                   align-items: center;
                   flex-wrap: wrap;
                   gap: 6px;
+                  flex: 1;
+                  min-width: 0;
                 "
               >
                 <span class="order-badge">第 {{ index + 1 }} 顺位</span>
                 <el-select
                   v-model="rule.mode"
                   size="small"
-                  style="width: 250px"
-                  @change="onTripModeChange(rule)"
+                  style="width: 130px; flex-shrink: 0"
                 >
-                  <el-option
-                    label="特征/代号映射表 (如 /3300->TM)"
-                    value="CodeMapping"
-                  ></el-option>
-                  <el-option
-                    label="微断脱扣特性曲线 (提取 C/D/B/K/Z)"
-                    value="CurveLetter"
-                  ></el-option>
-                  <el-option
-                    label="固定脱扣方式 (直接指定)"
-                    value="FixedValue"
-                  ></el-option>
-                  <el-option
-                    label="自定义正则表达式 (高级匹配)"
-                    value="CustomRegex"
-                  ></el-option>
+                  <el-option label="正则表达式" value="CustomRegex"></el-option>
+                  <el-option label="固定值" value="FixedValue"></el-option>
                 </el-select>
+
+                <!-- 正则表达式及可选映射输出值 -->
+                <template v-if="rule.mode === 'CustomRegex'">
+                  <el-input
+                    v-model="rule.customRegex"
+                    placeholder="正则表达式 (如 (?<trip>TM|TMD|Elec))"
+                    size="small"
+                    style="flex: 1; min-width: 180px"
+                  ></el-input>
+                  <el-input
+                    v-model="rule.outputValue"
+                    placeholder="映射输出(选填，如 MA)"
+                    size="small"
+                    style="width: 145px; flex-shrink: 0"
+                  ></el-input>
+                </template>
 
                 <!-- 固定值输入框 -->
                 <el-input
@@ -1344,20 +1172,11 @@
                   v-model="rule.fixedValue"
                   placeholder="固定简写(如 TM, C)"
                   size="small"
-                  style="width: 130px"
-                ></el-input>
-
-                <!-- 自定义正则输入框 -->
-                <el-input
-                  v-if="rule.mode === 'CustomRegex'"
-                  v-model="rule.customRegex"
-                  placeholder="正则(如 (?<trip>TM|TMD|Elec))"
-                  size="small"
-                  style="width: 210px"
+                  style="width: 160px"
                 ></el-input>
               </div>
 
-              <div style="display: flex; align-items: center; gap: 6px">
+              <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0">
                 <el-switch
                   v-model="rule.enabled"
                   size="small"
@@ -1393,58 +1212,10 @@
                 </el-button>
               </div>
             </div>
-
-            <!-- 代号对照表子模块 (支持双向绑定自由编辑代号与简写) -->
-            <div v-if="rule.mode === 'CodeMapping'" class="mapping-table">
-              <div
-                style="
-                  font-size: 11px;
-                  color: #64748b;
-                  margin-bottom: 6px;
-                  display: flex;
-                  justify-content: space-between;
-                "
-              >
-                <span>包含特征代号 ➔ 映射输出脱扣简写对照表:</span>
-                <el-link
-                  type="primary"
-                  :underline="false"
-                  style="font-size: 11px"
-                  @click="addTripMappingRow(rule)"
-                  >+ 添加映射行</el-link
-                >
-              </div>
-              <div
-                v-for="(item, itemIdx) in (rule.mappingList || [])"
-                :key="item.id || itemIdx"
-                class="mapping-row"
-              >
-                <el-input
-                  v-model="item.code"
-                  size="small"
-                  placeholder="如 /3300 或 TMD"
-                  style="width: 130px"
-                ></el-input>
-                <span style="font-size: 12px; color: #94a3b8">➔</span>
-                <el-input
-                  v-model="item.pole"
-                  size="small"
-                  placeholder="如 TM, Elec, C"
-                  style="width: 110px"
-                ></el-input>
-                <el-button
-                  type="danger"
-                  link
-                  size="small"
-                  @click="deleteTripMappingRow(rule, itemIdx)"
-                  ><i class="fa-solid fa-xmark"></i
-                ></el-button>
-              </div>
-            </div>
           </div>
         </div>
 
-        <!-- 5. 实时沙盒即时测试卡片 -->
+        <!-- 5. 实时沙盒即时测试卡片 (弹性 5 等分网格，绝不溢出) -->
         <div class="sandbox-card">
           <div class="card-title" style="margin-bottom: 8px">
             <i class="fa-solid fa-vial"></i>
@@ -1479,6 +1250,12 @@
             <el-tag
               size="small"
               style="cursor: pointer"
+              @click="setTestSample('IC65-40 1P+N C16 0.03A')"
+              >IC65-40 1P+N C16</el-tag
+            >
+            <el-tag
+              size="small"
+              style="cursor: pointer"
               @click="setTestSample('NXBLE-40 1P+N C16 0.03A 4.5kA')"
               >1P+N微断 C16 (C)</el-tag
             >
@@ -1486,7 +1263,7 @@
               size="small"
               style="cursor: pointer"
               @click="setTestSample('NM1-125S/3300 100A')"
-              >塑壳 3300 100A (TM)</el-tag
+              >塑壳 3300 100A</el-tag
             >
             <el-tag
               size="small"
@@ -1520,46 +1297,35 @@
             >
           </div>
 
-          <!-- 测试回显结果面板 -->
-          <div
-            v-if="testResult"
-            class="sandbox-result"
-            style="flex-direction: column; gap: 8px"
-          >
-            <div
-              style="
-                display: flex;
-                align-items: center;
-                justify-content: space-around;
-                width: 100%;
-              "
-            >
+          <!-- 测试回显结果面板 (5 等分平分空间，不溢出) -->
+          <div v-if="testResult" class="sandbox-result">
+            <div class="sandbox-grid">
               <div class="result-item">
                 <span class="result-label">类别/名称结果</span>
                 <span class="result-value" style="color: #0f766e"
                   >{{ testResult.category || '未识别' }}</span
                 >
-                <el-tag v-if="testResult.hitCategoryRule" size="small" type="success"
+                <el-tag
+                  v-if="testResult.hitCategoryRule"
+                  size="small"
+                  type="success"
+                  class="result-rule-tag"
                   >{{ testResult.hitCategoryRule }}</el-tag
                 >
               </div>
-              <el-divider
-                direction="vertical"
-                style="height: 36px"
-              ></el-divider>
               <div class="result-item">
                 <span class="result-label">极数识别结果</span>
                 <span class="result-value"
                   >{{ testResult.pole || '未识别' }}</span
                 >
-                <el-tag v-if="testResult.hitPoleRule" size="small" type="info"
+                <el-tag
+                  v-if="testResult.hitPoleRule"
+                  size="small"
+                  type="info"
+                  class="result-rule-tag"
                   >{{ testResult.hitPoleRule }}</el-tag
                 >
               </div>
-              <el-divider
-                direction="vertical"
-                style="height: 36px"
-              ></el-divider>
               <div class="result-item">
                 <span class="result-label">最小电流结果</span>
                 <span class="result-value"
@@ -1570,30 +1336,10 @@
                   v-if="testResult.hitCurrentRule"
                   size="small"
                   type="info"
+                  class="result-rule-tag"
                   >{{ testResult.hitCurrentRule }}</el-tag
                 >
               </div>
-              <el-divider
-                direction="vertical"
-                style="height: 36px"
-              ></el-divider>
-              <div class="result-item">
-                <span class="result-label">最大电流结果</span>
-                <span class="result-value"
-                  >{{ testResult.maxCurrent || testResult.current || '未识别'
-                  }}</span
-                >
-                <el-tag
-                  v-if="testResult.hitCurrentRule"
-                  size="small"
-                  type="info"
-                  >{{ testResult.hitCurrentRule }}</el-tag
-                >
-              </div>
-              <el-divider
-                direction="vertical"
-                style="height: 36px"
-              ></el-divider>
               <div class="result-item">
                 <span class="result-label">脱扣方式结果</span>
                 <span class="result-value"
@@ -1603,13 +1349,10 @@
                   v-if="testResult.hitTripModeRule"
                   size="small"
                   type="info"
+                  class="result-rule-tag"
                   >{{ testResult.hitTripModeRule }}</el-tag
                 >
               </div>
-              <el-divider
-                direction="vertical"
-                style="height: 36px"
-              ></el-divider>
               <div class="result-item">
                 <span class="result-label">综合匹配状态</span>
                 <el-tag
@@ -1627,6 +1370,24 @@
                 <el-tag v-else type="danger" effect="dark">🔴 未能匹配</el-tag>
               </div>
             </div>
+
+            <!-- 电流匹配前清洗文本调试条 -->
+            <div
+              v-if="!testResult.isNameOnly"
+              style="
+                font-size: 11px;
+                color: #0f766e;
+                background-color: #f0fdfa;
+                border: 1px dashed #99f6e4;
+                padding: 4px 10px;
+                border-radius: 4px;
+                word-break: break-all;
+              "
+            >
+              <i class="fa-solid fa-filter" style="margin-right: 4px"></i>
+              电流匹配前文本 (已去除名称与极数)：<strong>{{ testResult.currentCleanModel || '(空)' }}</strong>
+            </div>
+
             <!-- 多候选提示条 -->
             <div
               v-if="testResult.candidateCurrents && testResult.candidateCurrents.length > 1"
@@ -1636,15 +1397,13 @@
                 background-color: #f0f9ff;
                 padding: 4px 10px;
                 border-radius: 4px;
-                width: 95%;
                 text-align: center;
               "
             >
               <i class="fa-solid fa-circle-info" style="margin-right: 4px"></i
               >检测到区间/多档候选电流: [ {{
-              testResult.candidateCurrents.join('A, ') }}A ] ➔ 最小电流:
-              <strong>{{ testResult.minCurrent }}</strong>，最大电流:
-              <strong>{{ testResult.maxCurrent }}</strong>
+              testResult.candidateCurrents.join('A, ') }}A ] ➔ 取最小电流:
+              <strong>{{ testResult.minCurrent }}</strong>
             </div>
 
             <!-- 纯名称免提取提示条 -->
@@ -1657,7 +1416,6 @@
                 border: 1px solid #bae6fd;
                 padding: 4px 10px;
                 border-radius: 4px;
-                width: 95%;
                 text-align: center;
               "
             >
@@ -1713,8 +1471,7 @@
               >{{ batchStatusMsg }}</span
             >
             <span v-else
-              >💡 提示：点击“立即识别”将仅针对 Excel
-              当前选中的行区域进行极速写入</span
+              >💡 提示：请先在 Excel 中选中单列源型号区域，再点击“立即识别”按当前表类型固定写回</span
             >
           </div>
         </div>
@@ -1780,10 +1537,10 @@
             startRow: 2,
             processRangeMode: "AllValid",
             poleExcludeKeywords: ["IP", "DPN", "PF", "PT", "PIN"],
-            poleAllowedValues: ["1P", "2P", "3P", "4P", "1P+N", "3P+N"],
+            poleAllowedValues: ["1", "2", "3", "4", "1N", "3N"],
             enableStrictPoleWhitelist: true,
             polePipeline: [],
-            poleFormat: "WithP",
+            poleFormat: "NumberOnly",
             currentExcludeKeywords: [
               "mA",
               "毫安",
@@ -2119,105 +1876,24 @@
             }
           };
 
-          // 辅助方法: 将配置中的 mapping 字典同步转换为 mappingList 数组供前端稳定双向绑定
-          const syncMappingToList = (cfg) => {
-            if (cfg) {
-              // 极数映射同步
-              if (cfg.polePipeline) {
-                cfg.polePipeline.forEach((rule) => {
-                  if (rule.mode === "CodeMapping") {
-                    rule.mappingList = [];
-                    if (rule.mapping && typeof rule.mapping === "object") {
-                      Object.keys(rule.mapping).forEach((key, idx) => {
-                        rule.mappingList.push({
-                          id: `${Date.now()}_pole_${idx}_${Math.random().toString(36).substr(2, 4)}`,
-                          code: key,
-                          pole: rule.mapping[key] || "3P",
-                        });
-                      });
-                    }
-                    if (rule.mappingList.length === 0) {
-                      rule.mappingList = [
-                        { id: "1", code: "/3300", pole: "3P" },
-                        { id: "2", code: "/4300", pole: "4P" },
-                      ];
-                    }
-                  }
-                });
-              }
-              // 脱扣方式映射同步
-              if (cfg.tripModePipeline) {
-                cfg.tripModePipeline.forEach((rule) => {
-                  if (rule.mode === "CodeMapping") {
-                    rule.mappingList = [];
-                    if (rule.mapping && typeof rule.mapping === "object") {
-                      Object.keys(rule.mapping).forEach((key, idx) => {
-                        rule.mappingList.push({
-                          id: `${Date.now()}_trip_${idx}_${Math.random().toString(36).substr(2, 4)}`,
-                          code: key,
-                          pole: rule.mapping[key] || "TM",
-                        });
-                      });
-                    }
-                  }
-                });
-              }
-            }
-          };
+          // 辅助方法: 同步历史映射数据 (已收敛为正则与固定值，保留空壳兼容调用)
+          const syncMappingToList = () => {};
 
-          // 辅助方法: 将前端 mappingList 序列化回 C# 识别的 Dictionary<string, string> mapping
+          // 辅助方法: 深拷贝生成可提交给 C# 后端的配置对象
           const getSerializableConfig = () => {
-            const cloned = JSON.parse(JSON.stringify(config));
-            // 极数序列化
-            if (cloned.polePipeline) {
-              cloned.polePipeline.forEach((rule) => {
-                if (rule.mode === "CodeMapping") {
-                  const dict = {};
-                  if (Array.isArray(rule.mappingList)) {
-                    rule.mappingList.forEach((item) => {
-                      const cleanCode = (item.code || "").trim();
-                      if (cleanCode) {
-                        dict[cleanCode] = item.pole || "3P";
-                      }
-                    });
-                  }
-                  rule.mapping = dict;
-                  delete rule.mappingList;
-                }
-              });
-            }
-            // 脱扣方式序列化
-            if (cloned.tripModePipeline) {
-              cloned.tripModePipeline.forEach((rule) => {
-                if (rule.mode === "CodeMapping") {
-                  const dict = {};
-                  if (Array.isArray(rule.mappingList)) {
-                    rule.mappingList.forEach((item) => {
-                      const cleanCode = (item.code || "").trim();
-                      if (cleanCode) {
-                        dict[cleanCode] = item.pole || "TM";
-                      }
-                    });
-                  }
-                  rule.mapping = dict;
-                  delete rule.mappingList;
-                }
-              });
-            }
-            return cloned;
+            return JSON.parse(JSON.stringify(config));
           };
 
-          // 极数顺位管理
+          // 极数顺位管理 (默认新增正则表达式规则)
           const addPolePipelineItem = () => {
             config.polePipeline.push({
               id: Date.now().toString(),
-              title: '找 "数字+P" (如 3P, 4P, 1P+N)',
+              title: "自定义极数正则规则",
               enabled: true,
-              mode: "FindBeforeP",
-              mapping: {},
-              mappingList: [],
+              mode: "CustomRegex",
               fixedValue: "",
               customRegex: "",
+              outputValue: "",
             });
           };
 
@@ -2233,42 +1909,16 @@
             config.polePipeline[target] = temp;
           };
 
-          const onPoleModeChange = (rule) => {
-            if (rule.mode === "CodeMapping") {
-              if (!rule.mappingList || rule.mappingList.length === 0) {
-                rule.mappingList = [
-                  { id: "1", code: "/3300", pole: "3P" },
-                  { id: "2", code: "/4300", pole: "4P" },
-                ];
-              }
-            }
-          };
-
-          const addMappingRow = (rule) => {
-            if (!rule.mappingList) rule.mappingList = [];
-            rule.mappingList.push({
-              id: `${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-              code: "",
-              pole: "3P",
-            });
-          };
-
-          const deleteMappingRow = (rule, itemIdx) => {
-            if (rule.mappingList) {
-              rule.mappingList.splice(itemIdx, 1);
-            }
-          };
-
-          // 电流顺位管理
+          // 电流顺位管理 (默认新增正则表达式规则)
           const addCurrentPipelineItem = () => {
             config.currentPipeline.push({
               id: Date.now().toString(),
-              title: '找带单位 "A" 的数字',
+              title: "自定义电流正则规则",
               enabled: true,
-              mode: "NumberWithA",
-              mapping: {},
+              mode: "CustomRegex",
               fixedValue: "",
               customRegex: "",
+              outputValue: "",
             });
           };
 
@@ -2284,22 +1934,16 @@
             config.currentPipeline[target] = temp;
           };
 
-          // 脱扣方式顺位管理
+          // 脱扣方式顺位管理 (默认新增正则表达式规则)
           const addTripPipelineItem = () => {
             config.tripModePipeline.push({
               id: Date.now().toString(),
-              title: "特征/代号映射表 (如 /3300->TM)",
+              title: "自定义脱扣正则规则",
               enabled: true,
-              mode: "CodeMapping",
-              mapping: {},
-              mappingList: [
-                { id: "1", code: "/3300", pole: "TM" },
-                { id: "2", code: "/4300", pole: "TM" },
-                { id: "3", code: "/3200", pole: "MA" },
-                { id: "4", code: "/3400", pole: "Elec" },
-              ],
+              mode: "CustomRegex",
               fixedValue: "",
               customRegex: "",
+              outputValue: "",
             });
           };
 
@@ -2313,32 +1957,6 @@
             const temp = config.tripModePipeline[index];
             config.tripModePipeline[index] = config.tripModePipeline[target];
             config.tripModePipeline[target] = temp;
-          };
-
-          const onTripModeChange = (rule) => {
-            if (rule.mode === "CodeMapping") {
-              if (!rule.mappingList || rule.mappingList.length === 0) {
-                rule.mappingList = [
-                  { id: "1", code: "/3300", pole: "TM" },
-                  { id: "2", code: "/4300", pole: "TM" },
-                ];
-              }
-            }
-          };
-
-          const addTripMappingRow = (rule) => {
-            if (!rule.mappingList) rule.mappingList = [];
-            rule.mappingList.push({
-              id: `${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-              code: "",
-              pole: "TM",
-            });
-          };
-
-          const deleteTripMappingRow = (rule, itemIdx) => {
-            if (rule.mappingList) {
-              rule.mappingList.splice(itemIdx, 1);
-            }
           };
 
           // 标签管理 (极数排除)
@@ -2425,49 +2043,12 @@
             postToHost("resetConfig");
           };
 
-          // 校验列映射配置是否存在冲突重叠
-          const validateColumnConflicts = () => {
-            // 收集定义好的列名映射列表 (含新增的名称输出列)
-            const colMap = [
-              { name: "源型号列", col: (config.sourceColumn || "").trim().toUpperCase() },
-              { name: "名称输出列", col: (config.categoryColumn || "").trim().toUpperCase() },
-              { name: "最小电流列", col: (config.minCurrentColumn || "").trim().toUpperCase() },
-              { name: "最大电流列", col: (config.maxCurrentColumn || "").trim().toUpperCase() },
-              { name: "极数输出列", col: (config.poleColumn || "").trim().toUpperCase() },
-              { name: "脱扣输出列", col: (config.tripModeColumn || "").trim().toUpperCase() },
-            ];
-
-            // 过滤所有非空列进行重名校验
-            const activeCols = colMap.filter((c) => c.col.length > 0);
-            for (let i = 0; i < activeCols.length; i++) {
-              // 逐个比对后续列是否存在相同字母
-              for (let j = i + 1; j < activeCols.length; j++) {
-                // 检测到相同列配置
-                if (activeCols[i].col === activeCols[j].col) {
-                  // 返回冲突详细描述
-                  return `列映射配置冲突：${activeCols[i].name} 与 ${activeCols[j].name} 不能设置为同一列 [${activeCols[i].col}]，请重新指定不同列！`;
-                }
-              }
-            }
-            // 无冲突返回 null
-            return null;
-          };
-
-          // 执行批量回填 (已集成自动写入第5行表头)
+          // 执行批量回填 (源型号直接读取当前 Excel 选中单列，输出列按当前工作表固定路由)
           const executeBatch = () => {
-            // 1. 执行列映射冲突安全校验
-            const conflictMsg = validateColumnConflicts();
-            // 若存在冲突则提示拦截
-            if (conflictMsg) {
-              // 弹出冲突警告并阻止执行
-              ElementPlus.ElMessage.warning(conflictMsg);
-              // 终止后续执行
-              return;
-            }
             // 标记执行中状态
             isExecuting.value = true;
             // 更新状态提示文本
-            batchStatusMsg.value = "正在向 Excel 执行批量识别与二维数组回填...";
+            batchStatusMsg.value = "正在读取当前选中单列并按工作表固定列执行二维数组回填...";
             // 提交给 C# 执行回填
             postToHost("executeBatch", { config: getSerializableConfig() });
           };
@@ -2589,18 +2170,12 @@
             addPolePipelineItem,
             deletePoleRule,
             movePoleRule,
-            onPoleModeChange,
-            addMappingRow,
-            deleteMappingRow,
             addCurrentPipelineItem,
             deleteCurrentRule,
             moveCurrentRule,
             addTripPipelineItem,
             deleteTripRule,
             moveTripRule,
-            onTripModeChange,
-            addTripMappingRow,
-            deleteTripMappingRow,
             removePoleExcludeTag,
             showAddPoleTagInput,
             confirmAddPoleTag,

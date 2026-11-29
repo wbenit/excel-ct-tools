@@ -34,6 +34,8 @@ namespace ExcelAddInDemo.Forms
         private Rectangle _normalBounds;
         // 是否正处于悬浮胶囊工具条极简模式
         private bool _isMiniBar = false;
+        // 是否以独立的【二次图绑定】全屏工作台模式启动
+        private readonly bool _standaloneBindingMode;
 
         // 引入 Windows API 将键盘输入焦点切换回 Excel 主程序窗口
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -50,8 +52,12 @@ namespace ExcelAddInDemo.Forms
         /// <summary>
         /// 构造函数: 初始化控制器与 WebView2 控件属性
         /// </summary>
-        public CabinetAuxCalcForm()
+        /// <param name="standaloneBindingMode">是否以独立“二次图绑定”工作台模式启动</param>
+        public CabinetAuxCalcForm(bool standaloneBindingMode = false)
         {
+            // 记录启动模式
+            _standaloneBindingMode = standaloneBindingMode;
+
             // 实例化辅材壳体计算控制器
             _controller = new CabinetAuxCalcController();
 
@@ -151,8 +157,8 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         private void InitializeFormProperties()
         {
-            // 设置窗体标题
-            this.Text = "智能辅材与壳体计算";
+            // 根据启动模式设置窗口标题 --硬编码: 窗口标题--
+            this.Text = _standaloneBindingMode ? "二次图绑定" : "智能辅材与壳体计算";
 
             // 获取用户当前主显示器的工作区有效尺寸 (剔除任务栏干扰)
             var workArea = Screen.PrimaryScreen.WorkingArea;
@@ -270,8 +276,9 @@ namespace ExcelAddInDemo.Forms
                         resDir,
                         Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
 
-                    // 附加动态时间戳参数防缓存，确保每次加载均读取最新 HTML 前端代码
-                    string navUrl = $"https://appassets.local/cabinet_aux_calc.html?_t={DateTime.UtcNow.Ticks}";
+                    // 若为独立二次图绑定模式则附加 mode=secondaryBinding 参数，防缓存同时直达工作台
+                    string modeParam = _standaloneBindingMode ? "&mode=secondaryBinding" : string.Empty;
+                    string navUrl = $"https://appassets.local/cabinet_aux_calc.html?_t={DateTime.UtcNow.Ticks}{modeParam}";
                     // 导航至虚拟主机安全页面
                     _webView.Source = new Uri(navUrl);
                 }
@@ -866,18 +873,42 @@ namespace ExcelAddInDemo.Forms
                         }, JsonOptions));
                     }
                 }
-                // 7. 扫描当前活动 Excel 工作表中的全部二次元件组 (按型号去重输出)
+                // 6.5 获取当前工程全部标准分类明细表清单及当前活动分类表名 (用于二次图绑定分类多选)
+                else if (action == "getSecondaryBindingSheets")
+                {
+                    // 交由 Excel 原生主线程调度读取分类表清单
+                    ExcelAsyncUtil.QueueAsMacro(() =>
+                    {
+                        var sheetInfo = ExcelServices.GetSecondaryBindingCategorySheets();
+                        PostWebMessageSafe(JsonSerializer.Serialize(new
+                        {
+                            action = "secondaryBindingSheetsLoaded",
+                            categorySheets = sheetInfo.CategorySheets,
+                            activeCategorySheet = sheetInfo.ActiveCategorySheetName
+                        }, JsonOptions));
+                    });
+                }
+                // 7. 扫描指定分类表清单或当前活动工作表中的全部二次元件组 (按型号跨表合并去重输出)
                 else if (action == "scanExcelComponentGroups")
                 {
+                    // 解析前端传入的目标分类表集合 (null 表示兼容单表扫描，空数组表示未选择任何分类)
+                    List<string>? targetSheets = null;
+                    if (root.TryGetProperty("sheetNames", out var sheetNamesProp) &&
+                        sheetNamesProp.ValueKind == JsonValueKind.Array)
+                    {
+                        targetSheets = JsonSerializer.Deserialize<List<string>>(sheetNamesProp.GetRawText(), JsonOptions);
+                    }
+
                     // 交由 Excel 原生主线程调度执行 COM 业务
                     ExcelAsyncUtil.QueueAsMacro(() =>
                     {
-                        // 扫描二次元件组清单 (去重聚合)
-                        var groupRows = ExcelServices.ScanExcelComponentGroups();
+                        // 扫描二次元件组清单 (跨表聚合去重)
+                        var groupRows = ExcelServices.ScanExcelComponentGroups(targetSheets);
                         PostWebMessageSafe(JsonSerializer.Serialize(new
                         {
                             action = "excelComponentGroupsScanned",
-                            groups = groupRows
+                            groups = groupRows,
+                            sheetNames = targetSheets
                         }, JsonOptions));
                     });
                 }

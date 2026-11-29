@@ -216,10 +216,10 @@
       "DFKS"
     ]
   },
-  "minCurrentColumn": "R",
+  "minCurrentColumn": "W",
   "maxCurrentColumn": "",
-  "poleColumn": "T",
-  "tripModeColumn": "U",
+  "poleColumn": "X",
+  "tripModeColumn": "Y",
   "startRow": 2,
   "processRangeMode": "AllValid",
   "poleExcludeKeywords": [
@@ -232,66 +232,57 @@
     "PRO"
   ],
   "poleAllowedValues": [
-    "1P",
-    "2P",
-    "3P",
-    "4P",
-    "1P\u002BN",
-    "3P\u002BN",
     "1",
     "2",
     "3",
-    "4"
+    "4",
+    "1N",
+    "3N"
   ],
   "enableStrictPoleWhitelist": true,
   "polePipeline": [
     {
       "id": "7df61e1cdf8e450aa9ec6d6645d7a734",
-      "title": "\u5BFB\u627E \u0027P\u0027 \u524D\u9762\u7684\u6570\u5B57 (\u5982 3P, 4P)",
+      "title": "正则提取数字+P (如 3P, 4P, 1P+N)",
       "enabled": true,
-      "mode": "FindBeforeP",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "(?i)(?<![a-zA-Z0-9])[1-4]\\s*P(?:\\s*\\+\\s*N)?(?![a-zA-Z0-9])",
+      "outputValue": ""
     },
     {
       "id": "1c8620d9203e445397508758ef53bbbe",
-      "title": "\u8131\u6263\u4EE3\u53F7/\u7279\u5F81\u6620\u5C04 (\u5982 /3300-\u003E3P)",
+      "title": "正则提取 3/4 极脱扣代号 (3300/4300 等)",
       "enabled": true,
-      "mode": "CodeMapping",
-      "mapping": {
-        "/3300": "3P",
-        "/4300": "4P",
-        "/3320": "3P",
-        "/4320": "4P",
-        "/33002": "3P",
-        "/43002": "4P",
-        "3P": "3P",
-        "4P": "4P"
-      },
+      "mode": "CustomRegex",
+      "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "([34])(?:3002|300|320)",
+      "outputValue": ""
     },
     {
       "id": "628f73d4b91a41edb600b6fad7b97903",
-      "title": "\u5BFB\u627E\u4E2D\u6587 \u0027\u6781\u0027 \u524D\u9762\u7684\u6570\u5B57 (\u5982 3\u6781)",
+      "title": "正则提取中文'极'前数字 (如 3极)",
       "enabled": true,
-      "mode": "FindBeforeJi",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "[1-4]\\s*极",
+      "outputValue": ""
     },
     {
       "id": "b87e84674aa84112931e94554a9cf45b",
-      "title": "\u5BFB\u627E\u659C\u6760\u540E\u6781\u6570 (\u5982 /3, /4)",
+      "title": "正则提取斜杠后极数 (如 /3, /4)",
       "enabled": true,
-      "mode": "FrameCode",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "\\/[1-4](?=\\s|$|[A-Za-z])",
+      "outputValue": ""
     }
   ],
-  "poleFormat": "WithP",
+  "poleFormat": "NumberOnly",
   "currentExcludeKeywords": [
     "mA",
     "\u6BEB\u5B89",
@@ -348,40 +339,44 @@
   "enableStrictCurrentWhitelist": true,
   "currentPipeline": [
     {
-      "id": "bdebb4ab06b4418da5595422b779607b",
-      "title": "\u5BFB\u627E\u5E26\u5355\u4F4D \u0027A\u0027 \u7684\u6570\u5B57 (\u5982 100A)",
+      "id": "22fdf773215d4d869bd03834e1b75108",
+      "title": "正则提取脱扣曲线后电流 (如 C16, D32)",
       "enabled": true,
-      "mode": "NumberWithA",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "(?i)(?:^|[^a-zA-Z0-9])[CDKZ](\\d+(?:\\.\\d+)?)(?:[^\\d\\.]|$)",
+      "outputValue": ""
     },
     {
-      "id": "22fdf773215d4d869bd03834e1b75108",
-      "title": "\u5BFB\u627E\u8131\u6263\u66F2\u7EBF [C/D] \u540E\u7684\u6570\u5B57 (\u5982 C32)",
+      "id": "bdebb4ab06b4418da5595422b779607b",
+      "title": "正则提取带单位'A'电流 (如 100A, 63A)",
       "enabled": true,
-      "mode": "CurveLetterNumber",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "(?i)(?:^|[^a-zA-Z0-9\\.])(\\d+(?:\\.\\d+)?)\\s*A(?:[^a-zA-Z0-9]|$)",
+      "outputValue": ""
     },
     {
       "id": "f21d76839130436eb9615583a68d6e3c",
-      "title": "\u5BFB\u627E\u6574\u5B9A\u7535\u6D41\u533A\u95F4 (\u5982 2.5-4A)",
+      "title": "正则提取整定电流区间 (如 2.5-4A)",
       "enabled": true,
-      "mode": "CurrentRange",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "(?i)(\\d+(?:\\.\\d+)?\\s*[-~～至]\\s*\\d+(?:\\.\\d+)?)\\s*A?",
+      "outputValue": ""
     },
     {
       "id": "9a7279f3582248ff9aecd7cd1d1fa9b7",
-      "title": "\u5BFB\u627E\u672B\u5C3E\u7EAF\u6570\u5B57 (\u5982 NM1-125 100)",
+      "title": "正则提取末尾纯数字 (如 NM1-125 100)",
       "enabled": true,
-      "mode": "TrailingNumber",
+      "mode": "CustomRegex",
       "mapping": {},
       "fixedValue": "",
-      "customRegex": ""
+      "customRegex": "(?i)(?:^|\\s|-|_|/)(\\d+(?:\\.\\d+)?)\\s*$",
+      "outputValue": ""
     }
   ],
   "currentFormat": "NumberOnly",
@@ -401,5 +396,56 @@
     "LE"
   ],
   "enableStrictTripModeWhitelist": false,
-  "tripModePipeline": []
+  "tripModePipeline": [
+    {
+      "id": "t1",
+      "title": "正则映射电操热磁代号 (33002/43002 -> D)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?:33002|43002)",
+      "outputValue": "D"
+    },
+    {
+      "id": "t2",
+      "title": "正则映射单电磁带辅助代号 (32002 -> DMA)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "32002",
+      "outputValue": "DMA"
+    },
+    {
+      "id": "t3",
+      "title": "正则映射单电磁代号 (3200/4200 -> MA)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?:3200|4200)",
+      "outputValue": "MA"
+    },
+    {
+      "id": "t4",
+      "title": "正则映射 MA 脱扣代号 (MA -> DMA)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "\\bMA\\b",
+      "outputValue": "DMA"
+    },
+    {
+      "id": "t5",
+      "title": "正则提取微断脱扣特性曲线 (如 C16->C, D20->D)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?i)(?:^|[^a-zA-Z0-9])([CDBKZ])\\d+(?:[^\\d\\.]|$)",
+      "outputValue": ""
+    }
+  ]
 }

@@ -191,10 +191,31 @@
         </div>
       </div>
 
-      <!-- 设置项 2: 新建项目默认保存目录 -->
+      <!-- 设置项 2: 元器件图纸库（新库）目录 -->
       <div class="section-card">
         <div class="section-header">
           <span class="section-badge">2</span>
+          <span class="section-title">新库目录</span>
+        </div>
+        <div class="input-row">
+          <el-input
+            v-model="form.dwgLibraryDirectory"
+            placeholder="请选择元器件 DWG 图纸库（新库）所在文件夹路径"
+            clearable
+          ></el-input>
+          <el-button type="primary" plain @click="selectDwgLibraryDirectory">
+            📁 浏览...
+          </el-button>
+        </div>
+        <div class="section-hint">
+          用于 CAD 抓元件排布与 Excel 元器件图纸参数匹配，保存后自动同步至共享配置供 CAD 与 Excel 共用。
+        </div>
+      </div>
+
+      <!-- 设置项 3: 新建项目默认保存目录 -->
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-badge">3</span>
           <span class="section-title">新建项目默认目录</span>
         </div>
         <div class="input-row">
@@ -235,6 +256,7 @@
         // 表单响应式数据对象
         const form = reactive({
           customDataDirectory: '',
+          dwgLibraryDirectory: '',
           defaultProjectDirectory: ''
         });
 
@@ -265,12 +287,21 @@
                 if (res.action === 'renderSettings' && res.data) {
                   const d = res.data;
                   form.customDataDirectory = d.customDataDirectory || '';
+                  form.dwgLibraryDirectory = d.dwgLibraryDirectory || '';
                   form.defaultProjectDirectory = d.defaultProjectDirectory || '';
                   reportActualHeight();
                 }
                 // 数据目录选定回调
                 else if (res.action === 'setDataDirectory') {
                   form.customDataDirectory = res.path || '';
+                  // 若检测到关联新库目录，同步自动预填
+                  if (res.probedDwgLibraryDirectory) {
+                    form.dwgLibraryDirectory = res.probedDwgLibraryDirectory;
+                  }
+                }
+                // 新库目录选定回调
+                else if (res.action === 'setDwgLibraryDirectory') {
+                  form.dwgLibraryDirectory = res.path || '';
                 }
                 // 项目保存目录选定回调
                 else if (res.action === 'setProjectDirectory') {
@@ -319,6 +350,11 @@
           postToCSharp({ action: 'selectDataDirectory' });
         };
 
+        // 浏览选择新库目录
+        const selectDwgLibraryDirectory = () => {
+          postToCSharp({ action: 'selectDwgLibraryDirectory' });
+        };
+
         // 浏览选择新建项目默认保存目录
         const selectProjectDirectory = () => {
           postToCSharp({ action: 'selectProjectDirectory' });
@@ -336,6 +372,7 @@
             action: 'saveSettings',
             data: {
               customDataDirectory: form.customDataDirectory,
+              dwgLibraryDirectory: form.dwgLibraryDirectory,
               defaultProjectDirectory: form.defaultProjectDirectory
             }
           });
@@ -350,6 +387,7 @@
           form,
           saving,
           selectDataDirectory,
+          selectDwgLibraryDirectory,
           selectProjectDirectory,
           resetProjectDirectoryToDesktop,
           saveSettings,

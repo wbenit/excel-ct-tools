@@ -28,6 +28,9 @@ namespace ExcelAddInDemo.Models
 
         // 自定义正则表达式 (针对 CustomRegex 模式，如 \b(?<pole>[1-4]P(?:\+N)?)\b)
         public string CustomRegex { get; set; } = string.Empty;
+
+        // 正则命中后可选映射输出值 (留空则直接取正则捕获组或完整匹配结果)
+        public string OutputValue { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -92,10 +95,10 @@ namespace ExcelAddInDemo.Models
             "IP", "DPN", "PF", "PT", "PIN", "PAGE", "PRO" // --硬编码-- 默认极数排除词
         };
 
-        // 极数后置标称白名单有效值集合
+        // 极数后置标称白名单有效值集合 (已规范化去除 P 与 +)
         public List<string> PoleAllowedValues { get; set; } = new List<string>
         {
-            "1P", "2P", "3P", "4P", "1P+N", "3P+N", "1", "2", "3", "4" // --硬编码-- 默认极数白名单
+            "1", "2", "3", "4", "1N", "3N" // --硬编码-- 默认极数白名单
         };
 
         // 是否开启极数严格白名单校验
@@ -104,8 +107,8 @@ namespace ExcelAddInDemo.Models
         // 极数多级顺位匹配流水线规则列表
         public List<PipelineRuleItem> PolePipeline { get; set; } = new List<PipelineRuleItem>();
 
-        // 极数输出格式: "WithP" (如 3P) 或 "NumberOnly" (如 3)
-        public string PoleFormat { get; set; } = "WithP"; // --硬编码-- 默认极数输出格式
+        // 极数输出格式: 固定为 "NumberOnly" (去除 P 和 +，如 3, 1N, 3N)
+        public string PoleFormat { get; set; } = "NumberOnly"; // --硬编码-- 默认极数输出格式
 
         // ===================== 电流通道配置 =====================
 
@@ -237,125 +240,139 @@ namespace ExcelAddInDemo.Models
                 "直接式表", "多功能表", "消防电源监控", "电气火灾探测器", "互感器", "智能照明", "电涌后备", "集中电表"
             }; // --硬编码-- 出厂默认免提取参数分类
 
-            // 1. 初始化极数多级顺位流水线
+            // 1. 初始化极数多级顺位流水线 (仅保留 CustomRegex / FixedValue 模式，匹配后统一做二次清理)
             cfg.PolePipeline.Add(new PipelineRuleItem
             {
-                // 顺位 1：寻找 P 前面的数字 (如 3P, 4P, 1P+N)
-                Title = "寻找 'P' 前面的数字 (如 3P, 4P)",
-                Mode = "FindBeforeP",
-                Enabled = true
-            });
-
-            // 构造塑壳脱扣代号默认对照表 (区分大小写)
-            var mapping = new Dictionary<string, string>
-            {
-                { "3300", "3P" }, // --硬编码-- 正泰/德力西塑壳 3极
-                { "4300", "4P" }, // --硬编码-- 4极
-                { "3320", "3P" }, // --硬编码-- 3极带辅助
-                { "4320", "4P" }, // --硬编码-- 4极带辅助
-                { "33002", "3P" }, // --硬编码-- 电操3极
-                { "43002", "4P" }, // --硬编码-- 电操4极
-                { " 3P", "3P" },
-                { " 4P", "4P" }
-            };
-
-            cfg.PolePipeline.Add(new PipelineRuleItem
-            {
-                // 顺位 2：脱扣代号与特殊特征映射 (如 /3300 -> 3P)
-                Title = "脱扣代号/特征映射 (如 /3300->3P)",
-                Mode = "CodeMapping",
+                // 顺位 1：正则提取数字+P (零宽边界防止误吞相邻字符，如 1P+N -> 1N)
+                Title = "正则提取数字+P (如 3P, 4P, 1P+N)",
+                Mode = "CustomRegex",
                 Enabled = true,
-                Mapping = mapping
+                CustomRegex = @"(?i)(?<![a-zA-Z0-9])[1-4]\s*P(?:\s*\+\s*N)?(?![a-zA-Z0-9])",
+                OutputValue = string.Empty
             });
 
             cfg.PolePipeline.Add(new PipelineRuleItem
             {
-                // 顺位 3：寻找中文“极”前面的数字 (如 3极, 4极)
-                Title = "寻找中文 '极' 前面的数字 (如 3极)",
-                Mode = "FindBeforeJi",
-                Enabled = true
+                // 顺位 2：正则提取 3/4 极脱扣代号 (首数字捕获组直出 3/4，清洗时移除整段代号)
+                Title = "正则提取 3/4 极脱扣代号 (3300/4300 等)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                // 优先匹配长后缀 3002，避免被 300 截断
+                CustomRegex = @"([34])(?:3002|300|320)",
+                OutputValue = string.Empty
             });
 
             cfg.PolePipeline.Add(new PipelineRuleItem
             {
-                // 顺位 4：寻找斜杠后面的单数字极数 (如 /3, /4 框架开关)
-                Title = "寻找斜杠后极数 (如 /3, /4)",
-                Mode = "FrameCode",
-                Enabled = true
+                // 顺位 3：正则提取中文'极'前数字 (如 3极 -> 3)
+                Title = "正则提取中文'极'前数字 (如 3极)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"[1-4]\s*极",
+                OutputValue = string.Empty
             });
 
-            // 2. 初始化电流多级顺位流水线
+            cfg.PolePipeline.Add(new PipelineRuleItem
+            {
+                // 顺位 4：正则提取斜杠后极数 (如 /3, /4 -> 3, 4)
+                Title = "正则提取斜杠后极数 (如 /3, /4)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"\/[1-4](?=\s|$|[A-Za-z])",
+                OutputValue = string.Empty
+            });
+
+            // 2. 初始化电流多级顺位流水线 (仅保留 CustomRegex / FixedValue 模式)
             cfg.CurrentPipeline.Add(new PipelineRuleItem
             {
-                // 顺位 1：寻找带单位 A 的数字 (如 100A, 63A)
-                Title = "寻找带单位 'A' 的数字 (如 100A)",
-                Mode = "NumberWithA",
-                Enabled = true
+                // 顺位 1：正则提取脱扣曲线后电流 (如 C16, D32)
+                Title = "正则提取脱扣曲线后电流 (如 C16, D32)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                // 放在带单位 A 之前，优先匹配 C16 等微断额定电流
+                CustomRegex = @"(?i)(?:^|[^a-zA-Z0-9])[CDKZ](\d+(?:\.\d+)?)(?:[^\d\.]|$)",
+                OutputValue = string.Empty
             });
 
             cfg.CurrentPipeline.Add(new PipelineRuleItem
             {
-                // 顺位 2：寻找脱扣曲线字母 [C/D/K/Z] 后面的数字 (如 C32, D16)
-                Title = "寻找脱扣曲线 [C/D] 后的数字 (如 C32)",
-                Mode = "CurveLetterNumber",
-                Enabled = true
+                // 顺位 2：正则提取带单位'A'电流 (如 100A, 63A)
+                Title = "正则提取带单位'A'电流 (如 100A, 63A)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"(?i)(?:^|[^a-zA-Z0-9\.])(\d+(?:\.\d+)?)\s*A(?:[^a-zA-Z0-9]|$)",
+                OutputValue = string.Empty
             });
 
             cfg.CurrentPipeline.Add(new PipelineRuleItem
             {
-                // 顺位 3：寻找整定电流可调区间 (如 2.5-4A, 0.63-1A 电机保护器)
-                Title = "寻找整定电流区间 (如 2.5-4A)",
-                Mode = "CurrentRange",
-                Enabled = true
+                // 顺位 3：正则提取整定电流区间 (如 2.5-4A, 0.63-1A)
+                Title = "正则提取整定电流区间 (如 2.5-4A)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"(?i)(\d+(?:\.\d+)?\s*[-~～至]\s*\d+(?:\.\d+)?)\s*A?",
+                OutputValue = string.Empty
             });
 
             cfg.CurrentPipeline.Add(new PipelineRuleItem
             {
-                // 顺位 4：寻找末尾纯数字 (如 NM1-125 100)
-                Title = "寻找末尾纯数字 (如 NM1-125 100)",
-                Mode = "TrailingNumber",
-                Enabled = true
+                // 顺位 4：正则提取末尾纯数字 (如 NM1-125 100)
+                Title = "正则提取末尾纯数字 (如 NM1-125 100)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"(?i)(?:^|\s|-|_|/)(\d+(?:\.\d+)?)\s*$",
+                OutputValue = string.Empty
             });
 
-            // 3. 初始化脱扣方式多级顺位流水线 (输出标准简写代号，区分大小写)
-            var gbTripMapping = new Dictionary<string, string>
-            {
-                { "33002", "D" },  // --硬编码-- 3极电操热磁
-                { "43002", "D" },  // --硬编码-- 4极电操热磁
-                { "3200", "MA" },   // --硬编码-- 3极单电磁
-                { "4200", "MA" },   // --硬编码-- 4极单电磁
-                { "32002", "DMA" }   // --硬编码-- 3极单电磁带辅助
-            };
-
+            // 3. 初始化脱扣方式多级顺位流水线 (仅保留 CustomRegex / FixedValue 模式)
             cfg.TripModePipeline.Add(new PipelineRuleItem
             {
-                // 顺位 1：国标 4 位脱扣代号映射
-                Title = "国标 4 位脱扣代号映射 (如 /3300->TM)",
-                Mode = "CodeMapping",
+                // 顺位 1：正则映射电操热磁代号 (33002/43002 -> D)
+                Title = "正则映射电操热磁代号 (33002/43002 -> D)",
+                Mode = "CustomRegex",
                 Enabled = true,
-                Mapping = gbTripMapping
-            });
-
-            var brandTripMapping = new Dictionary<string, string>
-            {
-                { "MA", "DMA" } // --硬编码-- 可调热磁
-            };
-
-            cfg.TripModePipeline.Add(new PipelineRuleItem
-            {
-                // 顺位 2：合资/外资品牌脱扣器代号映射
-                Title = "品牌脱扣器代号映射 (如 TMD->TMD, Ekip->Elec)",
-                Mode = "CodeMapping",
-                Enabled = true,
-                Mapping = brandTripMapping
+                CustomRegex = @"(?:33002|43002)",
+                OutputValue = "D" // --硬编码-- 电操热磁默认输出代号
             });
 
             cfg.TripModePipeline.Add(new PipelineRuleItem
             {
-                // 顺位 3：微断脱扣特性曲线提取 (C/D/B/K/Z)
-                Title = "微断脱扣特性曲线提取 (如 C16->C, D20->D)",
-                Mode = "CurveLetter",
-                Enabled = true
+                // 顺位 2：正则映射单电磁带辅助代号 (32002 -> DMA)
+                Title = "正则映射单电磁带辅助代号 (32002 -> DMA)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"32002",
+                OutputValue = "DMA" // --硬编码-- 单电磁带辅助默认输出代号
+            });
+
+            cfg.TripModePipeline.Add(new PipelineRuleItem
+            {
+                // 顺位 3：正则映射单电磁代号 (3200/4200 -> MA)
+                Title = "正则映射单电磁代号 (3200/4200 -> MA)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"(?:3200|4200)",
+                OutputValue = "MA" // --硬编码-- 单电磁默认输出代号
+            });
+
+            cfg.TripModePipeline.Add(new PipelineRuleItem
+            {
+                // 顺位 4：正则映射 MA 脱扣代号 (MA -> DMA)
+                Title = "正则映射 MA 脱扣代号 (MA -> DMA)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"\bMA\b",
+                OutputValue = "DMA" // --硬编码-- 品牌 MA 脱扣映射输出
+            });
+
+            cfg.TripModePipeline.Add(new PipelineRuleItem
+            {
+                // 顺位 5：正则提取微断脱扣特性曲线 (如 C16->C, D20->D)
+                Title = "正则提取微断脱扣特性曲线 (如 C16->C, D20->D)",
+                Mode = "CustomRegex",
+                Enabled = true,
+                CustomRegex = @"(?i)(?:^|[^a-zA-Z0-9])([CDBKZ])\d+(?:[^\d\.]|$)",
+                OutputValue = string.Empty
             });
 
             // 返回构造完成的默认配置对象
@@ -370,6 +387,9 @@ namespace ExcelAddInDemo.Models
     {
         // 原始输入型号
         public string RawModel { get; set; } = string.Empty;
+
+        // 电流匹配前清洗文本 (已去除名称代号与极数原始文本)
+        public string CurrentCleanModel { get; set; } = string.Empty;
 
         // 解析提取出的元器件名称/类别 (如 微型断路器、塑壳断路器、微型漏电)
         public string Category { get; set; } = string.Empty;

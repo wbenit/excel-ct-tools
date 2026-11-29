@@ -83,7 +83,8 @@ namespace ExcelAddInDemo
         /// 保存并持久化计算定额规则配置至磁盘
         /// </summary>
         /// <param name="rules">待保存的规则模型</param>
-        public static void SaveQuotationRules(QuotationRules rules)
+        /// <param name="notifyQuickPanel">是否通知已打开的 360×700 当前箱柜小窗同步刷新</param>
+        public static void SaveQuotationRules(QuotationRules rules, bool notifyQuickPanel = true)
         {
             // 校验输入对象有效性
             if (rules == null) return;
@@ -102,6 +103,11 @@ namespace ExcelAddInDemo
                 File.WriteAllText(RulesConfigFilePath, json);
                 // 同步更新内存缓存
                 _cachedRules = rules;
+                // 若需要热同步且 360×700 伴随小窗已打开，通知其同步最新规则并重算
+                if (notifyQuickPanel)
+                {
+                    NotifyCabinetAuxRulesChanged();
+                }
             }
             catch (Exception ex)
             {
@@ -173,6 +179,44 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 解析既有壳体行 C 列型号文本（支持 PZ30 纯数字模数与标准三维外形尺寸），并写入扫描结果
+        /// </summary>
+        /// <param name="scanData">箱柜扫描实体</param>
+        /// <param name="cModel">壳体行 C 列原始文本</param>
+        /// <param name="physicalRow">壳体行所在真实物理行号</param>
+        /// <param name="isInFeeArea">是否位于计费区域</param>
+        private static void TryApplyExistingShellModel(CabinetScanData scanData, string cModel, int physicalRow, bool isInFeeArea)
+        {
+            // 记录壳体所在物理行号与所在区域标记
+            scanData.ExistingShellRow = physicalRow;
+            scanData.IsShellInFeeArea = isInFeeArea;
+
+            // 若 C 列为空则仅记录行定位，不锁定既有尺寸
+            if (string.IsNullOrWhiteSpace(cModel)) return;
+
+            // 优先检测箱体型号是否被改为纯数字模数 (如 15, 20，触发 PZ30 模数箱计费)
+            if (TryParsePz30Digit(cModel, out int pzDigits))
+            {
+                // 标记为 PZ30 纯数字箱体模型并记录位数与原始文本
+                scanData.IsPz30DigitModel = true;
+                scanData.Pz30Digits = pzDigits;
+                scanData.ExistingShellModel = cModel;
+                return;
+            }
+
+            // 尝试解析 C 列外形尺寸 (宽*高*深)
+            if (TryParseShellDimensions(cModel, out int w, out int h, out int d))
+            {
+                // 标记已锁定既有尺寸并记录宽高深与原始型号
+                scanData.HasExistingShellSize = true;
+                scanData.ExistingShellWidth = w;
+                scanData.ExistingShellHeight = h;
+                scanData.ExistingShellDepth = d;
+                scanData.ExistingShellModel = cModel;
+            }
+        }
+
+        /// <summary>
         /// 根据已有的箱柜锚点实体快速扫描指定箱柜元器件数据 (轻量免重复检索定义名称)
         /// 遵循规则 7 (2D数组一次性读入内存)
         /// </summary>
@@ -215,13 +259,15 @@ namespace ExcelAddInDemo
                 // 提取用户在配置中指定的壳体匹配名称，若未传入则自动读取规则配置
                 if (rules == null) rules = LoadQuotationRules();
                 string shellMatchName = rules?.ShellRules?.ShellMatchName?.Trim() ?? "箱体";
+                if (string.IsNullOrWhiteSpace(shellMatchName)) shellMatchName = "箱体";
 
                 // -------------------------------------------------------------
-                // 探测箱体行 C 列既有尺寸 (优先级: 1. 优先计费区“箱体”行; 2. 兜底 Cab_Det 信息行)
+                // 探测箱体行 C 列既有尺寸 (先计费区 B 列查找，未命中再在元器件区 B 列查找，不读 Cab_Det 行)
                 // -------------------------------------------------------------
                 int feeScanStart = subsumRow;
                 int feeScanEnd = tolsumRow - 1;
                 bool shellFoundInFee = false;
+                bool shellFoundInComp = false;
 
                 // 1. 优先检测计费区域 (Subsum 到 Tolsum-1)
                 if (feeScanEnd >= feeScanStart)
@@ -239,67 +285,14 @@ namespace ExcelAddInDemo
                             // 严格匹配配置中已指定的壳体名称 (shellMatchName)
                             if (string.Equals(bName, shellMatchName, StringComparison.OrdinalIgnoreCase))
                             {
+                                // 标记计费区已命中壳体行，避免后续再跨区读取元器件区
+                                shellFoundInFee = true;
                                 string cModel = feeCheckMatrix[r, 2]?.ToString()?.Trim() ?? string.Empty;
-                                // 优先检测箱体型号是否被改为纯数字模数 (如 15, 20，触发 PZ30 模数箱计费)
-                                if (TryParsePz30Digit(cModel, out int pzDigits))
-                                {
-                                    // 标记为 PZ30 纯数字箱体模型
-                                    scanData.IsPz30DigitModel = true;
-                                    // 记录纯数字模数位数
-                                    scanData.Pz30Digits = pzDigits;
-                                    // 记录既有型号文本
-                                    scanData.ExistingShellModel = cModel;
-                                    // 记录箱体行号与计费区标记
-                                    scanData.ExistingShellRow = feeScanStart + r - 1;
-                                    scanData.IsShellInFeeArea = true;
-                                    shellFoundInFee = true;
-                                    break;
-                                }
-                                // 尝试解析 C 列外形尺寸
-                                if (TryParseShellDimensions(cModel, out int w, out int h, out int d))
-                                {
-                                    scanData.HasExistingShellSize = true;
-                                    scanData.ExistingShellWidth = w;
-                                    scanData.ExistingShellHeight = h;
-                                    scanData.ExistingShellDepth = d;
-                                    scanData.ExistingShellModel = cModel;
-                                    scanData.ExistingShellRow = feeScanStart + r - 1;
-                                    scanData.IsShellInFeeArea = true;
-                                    shellFoundInFee = true;
-                                    break;
-                                }
+                                // 统一解析既有 PZ30 模数或三维外形尺寸
+                                TryApplyExistingShellModel(scanData, cModel, feeScanStart + r - 1, isInFeeArea: true);
+                                break;
                             }
                         }
-                    }
-                }
-
-                // 2. 若计费区未识别到或无有效尺寸，检测 Cab_Det 信息行 C 列
-                if (!shellFoundInFee)
-                {
-                    string detC = ws.Range[$"C{detRow}"].Text?.ToString()?.Trim() ?? string.Empty;
-                    // 优先检测 Cab_Det 行型号是否为纯数字模数 (如 15, 20)
-                    if (TryParsePz30Digit(detC, out int pzDigits2))
-                    {
-                        // 标记为 PZ30 纯数字箱体模型
-                        scanData.IsPz30DigitModel = true;
-                        // 记录纯数字模数位数
-                        scanData.Pz30Digits = pzDigits2;
-                        // 记录既有型号文本
-                        scanData.ExistingShellModel = detC;
-                        // 记录信息行号
-                        scanData.ExistingShellRow = detRow;
-                        scanData.IsShellInFeeArea = false;
-                    }
-                    // 尝试解析 Cab_Det 行 C 列尺寸
-                    else if (TryParseShellDimensions(detC, out int w, out int h, out int d))
-                    {
-                        scanData.HasExistingShellSize = true;
-                        scanData.ExistingShellWidth = w;
-                        scanData.ExistingShellHeight = h;
-                        scanData.ExistingShellDepth = d;
-                        scanData.ExistingShellModel = detC;
-                        scanData.ExistingShellRow = detRow;
-                        scanData.IsShellInFeeArea = false;
                     }
                 }
 
@@ -329,7 +322,19 @@ namespace ExcelAddInDemo
 
                             // 排除空行或表头无效行
                             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(model)) continue;
-                            if (name == "名称" || name == "配电箱" || name == "箱体") continue;
+                            // 2. 若计费区未命中壳体行，二级查找元器件区 B 列匹配壳体名称 (与计费区同源逻辑)
+                            if (!shellFoundInFee && !shellFoundInComp &&
+                                string.Equals(name, shellMatchName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                // 标记元器件区已命中壳体行并解析既有尺寸
+                                shellFoundInComp = true;
+                                TryApplyExistingShellModel(scanData, model, currentRow, isInFeeArea: false);
+                                // 壳体行不纳入电气元器件列表参与面积与电流统计
+                                continue;
+                            }
+                            // 过滤表头与壳体匹配行（兼顾默认“箱体”与自定义壳体名称）
+                            if (name == "名称" || name == "配电箱" || name == "箱体" ||
+                                string.Equals(name, shellMatchName, StringComparison.OrdinalIgnoreCase)) continue;
 
                             // 提取 F 列数量 (第 6 列)
                             int qty = 1;
@@ -2235,6 +2240,64 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 统一执行壳体行回写（计费区与元器件区共享完全一致的列写入与公式联动逻辑）
+        /// </summary>
+        /// <param name="matrix">区域二维公式矩阵 (至少覆盖 A 至 S 列)</param>
+        /// <param name="r">矩阵行索引 (1-based)</param>
+        /// <param name="currentPhysRow">工作表真实物理行号</param>
+        /// <param name="scanData">箱柜扫描定位数据</param>
+        /// <param name="result">推导计算结果</param>
+        private static void ApplyShellRowWriteBack(object[,] matrix, int r, int currentPhysRow, CabinetScanData scanData, CabinetCalcResult result)
+        {
+            // 若没有既有尺寸才写入推荐型号；若已有尺寸则保护原有规格不覆盖 (PZ30模数箱更新不受此限)
+            if (!scanData.HasExistingShellSize || result.IsPz30DigitModel || string.IsNullOrWhiteSpace(matrix[r, 3]?.ToString()))
+            {
+                // 优先取推荐全型号，其次取完整尺寸或基础尺寸
+                string shellModel = !string.IsNullOrWhiteSpace(result.RecommendedShellModel)
+                    ? result.RecommendedShellModel
+                    : (!string.IsNullOrWhiteSpace(result.RecommendedShellSizeFull) ? result.RecommendedShellSizeFull : result.RecommendedShellSize);
+                // C 列写入规格型号
+                matrix[r, 3] = shellModel;
+            }
+            // E 列写入单位 (默认 "台") --硬编码--
+            matrix[r, 5] = "台";
+            // F 列检查数量 (若原数量为空或为0，则默认补 1) --硬编码--
+            if (matrix[r, 6] == null || string.IsNullOrWhiteSpace(matrix[r, 6].ToString()) || Convert.ToString(matrix[r, 6]) == "0")
+            {
+                matrix[r, 6] = 1;
+            }
+            // 用户指示: 壳体价格统一填在 M 列，并通过标准公式联动单价与总价
+            if (result.RecommendedShellUnitPrice > 0)
+            {
+                // M 列 (第 13 列): 统一填入壳体核算单价/表价 (价格统一填在 M 列)
+                matrix[r, 13] = Math.Round(result.RecommendedShellUnitPrice, 2);
+                // L 列 (第 12 列): 加价系数若为空则默认补 1 --硬编码: 默认系数--
+                if (matrix[r, 12] == null || string.IsNullOrWhiteSpace(matrix[r, 12].ToString()))
+                {
+                    matrix[r, 12] = 1;
+                }
+                // N 列 (第 14 列): 采购折扣系数若为空则默认补 1 --硬编码: 默认折扣--
+                if (matrix[r, 14] == null || string.IsNullOrWhiteSpace(matrix[r, 14].ToString()))
+                {
+                    matrix[r, 14] = 1;
+                }
+                // G 列 (第 7 列): 销售单价联动标准公式 =IF(AND(B="",C=""),"",ROUND(M*L*N,2))
+                matrix[r, 7] = $"=IF(AND(B{currentPhysRow}=\"\",C{currentPhysRow}=\"\"),\"\",ROUND(M{currentPhysRow}*L{currentPhysRow}*N{currentPhysRow},2))";
+                // H 列 (第 8 列): 销售总价联动标准公式 =ROUND(F*G, 2)
+                matrix[r, 8] = $"=ROUND(F{currentPhysRow}*G{currentPhysRow}, 2)";
+                // J 列 (第 10 列): 成本单价联动公式 =IF(AND(B="",C=""),"",ROUND(M*N,2))
+                matrix[r, 10] = $"=IF(AND(B{currentPhysRow}=\"\",C{currentPhysRow}=\"\"),\"\",ROUND(M{currentPhysRow}*N{currentPhysRow},2))";
+                // K 列 (第 11 列): 成本总价联动公式 =ROUND(F*J, 2)
+                matrix[r, 11] = $"=ROUND(F{currentPhysRow}*J{currentPhysRow}, 2)";
+            }
+            // S 列写入箱体制作人工动态算式 (长度*宽度*2.95/10000)
+            if (!string.IsNullOrWhiteSpace(result.ShellLaborFormula))
+            {
+                matrix[r, 19] = result.ShellLaborFormula;
+            }
+        }
+
+        /// <summary>
         /// 将智能推导结果回写至当前分类工作表 (壳体、辅材、人工双区查找，铜排填入元器件最末行)
         /// </summary>
         /// <param name="ws">目标工作表</param>
@@ -2257,8 +2320,9 @@ namespace ExcelAddInDemo
                 int tolsumRow = scanData.TolsumRow;
                 int compStartRow = scanData.CompStartRow;
 
-                // 提取用户配置的各项回写匹配名称 (默认兜底) --硬编码--
+                // 提取用户配置的各项回写匹配名称 (为空时默认兜底) --硬编码--
                 string shellMatchName = rules.ShellRules.ShellMatchName?.Trim() ?? "箱体";
+                if (string.IsNullOrWhiteSpace(shellMatchName)) shellMatchName = "箱体";
                 string auxMatchName = rules.AuxRules.AuxMatchName?.Trim() ?? "辅材";
                 string laborMatchName = rules.LaborRules.LaborMatchName?.Trim() ?? "人工费";
 
@@ -2296,51 +2360,9 @@ namespace ExcelAddInDemo
 
                             if (!matchedShellInFeeArea && isShellRow)
                             {
-                                // 若没有既有尺寸才写入推荐型号；若已有尺寸则保护原有规格不覆盖 (PZ30模数箱更新不受此限)
-                                if (!scanData.HasExistingShellSize || result.IsPz30DigitModel || string.IsNullOrWhiteSpace(feeMatrix[r, 3]?.ToString()))
-                                {
-                                    string shellModel = !string.IsNullOrWhiteSpace(result.RecommendedShellModel)
-                                        ? result.RecommendedShellModel
-                                        : (!string.IsNullOrWhiteSpace(result.RecommendedShellSizeFull) ? result.RecommendedShellSizeFull : result.RecommendedShellSize);
-                                    // C 列写入规格型号
-                                    feeMatrix[r, 3] = shellModel;
-                                }
-                                // E 列写入单位 (默认 "台") --硬编码--
-                                feeMatrix[r, 5] = "台";
-                                // F 列检查数量 (若原数量为空或为0，则默认补 1) --硬编码--
-                                if (feeMatrix[r, 6] == null || string.IsNullOrWhiteSpace(feeMatrix[r, 6].ToString()) || Convert.ToString(feeMatrix[r, 6]) == "0")
-                                {
-                                    feeMatrix[r, 6] = 1;
-                                }
-                                // 用户指示: 壳体价格统一填在 M 列，并通过标准公式联动单价与总价
-                                if (result.RecommendedShellUnitPrice > 0)
-                                {
-                                    // M 列 (第 13 列): 统一填入壳体核算单价/表价 (价格统一填在 M 列)
-                                    feeMatrix[r, 13] = Math.Round(result.RecommendedShellUnitPrice, 2);
-                                    // L 列 (第 12 列): 加价系数若为空则默认补 1 --硬编码: 默认系数--
-                                    if (feeMatrix[r, 12] == null || string.IsNullOrWhiteSpace(feeMatrix[r, 12].ToString()))
-                                    {
-                                        feeMatrix[r, 12] = 1;
-                                    }
-                                    // N 列 (第 14 列): 采购折扣系数若为空则默认补 1 --硬编码: 默认折扣--
-                                    if (feeMatrix[r, 14] == null || string.IsNullOrWhiteSpace(feeMatrix[r, 14].ToString()))
-                                    {
-                                        feeMatrix[r, 14] = 1;
-                                    }
-                                    // G 列 (第 7 列): 销售单价联动标准公式 =IF(AND(B="",C=""),"",ROUND(M*L*N,2))
-                                    feeMatrix[r, 7] = $"=IF(AND(B{currentPhysRow}=\"\",C{currentPhysRow}=\"\"),\"\",ROUND(M{currentPhysRow}*L{currentPhysRow}*N{currentPhysRow},2))";
-                                    // H 列 (第 8 列): 销售总价联动标准公式 =ROUND(F*G, 2)
-                                    feeMatrix[r, 8] = $"=ROUND(F{currentPhysRow}*G{currentPhysRow}, 2)";
-                                    // J 列 (第 10 列): 成本单价联动公式 =IF(AND(B="",C=""),"",ROUND(M*N,2))
-                                    feeMatrix[r, 10] = $"=IF(AND(B{currentPhysRow}=\"\",C{currentPhysRow}=\"\"),\"\",ROUND(M{currentPhysRow}*N{currentPhysRow},2))";
-                                    // K 列 (第 11 列): 成本总价联动公式 =ROUND(F*J, 2)
-                                    feeMatrix[r, 11] = $"=ROUND(F{currentPhysRow}*J{currentPhysRow}, 2)";
-                                }
-                                // S 列写入箱体制作人工动态算式 (长度*宽度*2.95/10000)
-                                if (!string.IsNullOrWhiteSpace(result.ShellLaborFormula))
-                                {
-                                    feeMatrix[r, 19] = result.ShellLaborFormula;
-                                }
+                                // 调用统一壳体回写逻辑（写入 C/E/F/M/L/N/G/H/J/K/S 列）
+                                ApplyShellRowWriteBack(feeMatrix, r, currentPhysRow, scanData, result);
+                                // 标记已命中壳体并记录计费区定位信息
                                 matchedShellInFeeArea = true;
                                 feeMatrixModified = true;
                                 result.ShellMatchedInFeeArea = true;
@@ -2467,25 +2489,14 @@ namespace ExcelAddInDemo
                 }
 
                 // ---------------------------------------------------------
-                // 2. 壳体匹配结果处理: 若计费区未找到用户配置的壳体匹配名称，则不填写 (绝不回退写入 Cab_Det 信息行)
-                // ---------------------------------------------------------
-                if (!matchedShellInFeeArea)
-                {
-                    // 标记未在计费区匹配到壳体
-                    result.ShellMatchedInFeeArea = false;
-                    // 记录定位结果为跳过填写
-                    result.ShellTargetLocation = "计费区未找到匹配名称，已跳过填写";
-                }
-
-                // ---------------------------------------------------------
-                // 3. 辅材与人工二级查找: 若计费区未找到，到元器件区域查找
+                // 3. 壳体、辅材与人工二级查找: 若计费区未找到，到元器件区域查找
                 // 元器件区域定义: compStartRow (detRow + 2) 至 subsumRow - 1
                 // ---------------------------------------------------------
                 int compEndRow = subsumRow - 1;
-                if ((!matchedAuxInFeeArea || !matchedLaborInFeeArea) && compEndRow >= compStartRow)
+                if ((!matchedShellInFeeArea || !matchedAuxInFeeArea || !matchedLaborInFeeArea) && compEndRow >= compStartRow)
                 {
-                    // 规则 7: 2D 数组读取元器件区域 A 到 Q 列 (覆盖至第 17 列以支持 M 列表价与联动公式)
-                    Range compRange = ws.Range[$"A{compStartRow}:Q{compEndRow}"];
+                    // 规则 7: 2D 数组读取元器件区域 A 到 S 列 (覆盖至第 19 列以支持壳体 S 列制作人工与 M 列联动公式)
+                    Range compRange = ws.Range[$"A{compStartRow}:S{compEndRow}"];
                     object[,] compMatrix = compRange.Formula as object[,];
 
                     if (compMatrix != null)
@@ -2497,6 +2508,18 @@ namespace ExcelAddInDemo
                         {
                             string bName = compMatrix[r, 2]?.ToString()?.Trim() ?? string.Empty;
                             int currentPhysRow = compStartRow + r - 1;
+
+                            // 壳体在元器件区域严格匹配用户配置的名称，回写列与计费区完全一致
+                            if (!matchedShellInFeeArea && string.Equals(bName, shellMatchName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                // 复用同一套壳体回写逻辑（含 C/E/F/M/L/N/G/H/J/K/S 列）
+                                ApplyShellRowWriteBack(compMatrix, r, currentPhysRow, scanData, result);
+                                // 标记已命中并记录元器件区域定位（ShellMatchedInFeeArea 保持 false）
+                                matchedShellInFeeArea = true;
+                                compMatrixModified = true;
+                                result.ShellMatchedInFeeArea = false;
+                                result.ShellTargetLocation = $"元器件区域第 {currentPhysRow} 行 (B列: {bName})";
+                            }
 
                             // 辅材在元器件区域严格匹配用户配置的名称
                             if (!matchedAuxInFeeArea && string.Equals(bName, auxMatchName, StringComparison.OrdinalIgnoreCase))
@@ -2576,8 +2599,14 @@ namespace ExcelAddInDemo
                 }
 
                 // ---------------------------------------------------------
-                // 3.1 辅材与人工未匹配状态标记: 若未找到则不填写
+                // 3.1 壳体、辅材与人工未匹配状态标记: 若双区均未找到则不插行、不填写
                 // ---------------------------------------------------------
+                if (!matchedShellInFeeArea)
+                {
+                    // 标记未在计费区命中壳体，并记录双区均未找到的跳过说明
+                    result.ShellMatchedInFeeArea = false;
+                    result.ShellTargetLocation = "计费区与元器件区均未找到匹配名称，已跳过填写";
+                }
                 if (!matchedAuxInFeeArea)
                 {
                     // 记录辅材未匹配跳过状态
@@ -3219,6 +3248,203 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 判断指定工作表是否为辅材壳体计算可处理的标准分类明细表 (排除隐藏表与系统保留辅助表)
+        /// </summary>
+        /// <param name="ws">待判定工作表</param>
+        /// <returns>属于标准分类表返回 true，否则返回 false</returns>
+        public static bool IsStandardCategorySheetForAux(Worksheet? ws)
+        {
+            if (ws == null) return false;
+            try
+            {
+                // 仅处理处于可见状态的工作表
+                if (ws.Visible != XlSheetVisibility.xlSheetVisible) return false;
+                // 提取纯文本工作表名称
+                string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(wsName)) return false;
+
+                // 排除系统保留辅助工作表 --硬编码: 系统保留辅助工作表名称--
+                if (string.Equals(wsName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(wsName, Models.ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(wsName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 对「更新当前分类 / 更新所有分类」执行前置合规性校验 (不合规则直接返回明确错误信息，不做兜底)
+        /// </summary>
+        /// <param name="allCategories">true=更新所有分类，false=更新当前分类</param>
+        /// <returns>(是否通过校验, 目标工作表名, 失败原因)</returns>
+        public static (bool Valid, string TargetSheetName, string ErrorMessage) ValidateAuxBatchUpdateTarget(bool allCategories)
+        {
+            try
+            {
+                // 获取 Excel COM 实例并校验当前活动工作簿
+                var app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null) return (false, string.Empty, "未能连接到 Excel 应用程序。");
+                Workbook? wb = app.ActiveWorkbook;
+                if (wb == null) return (false, string.Empty, "当前没有打开的工作簿，请先打开成套工程文件。");
+
+                // 校验是否属于合法的成套工程工作簿 (必须包含【项目信息】表)
+                if (!Tool.IsProjectWorkbook(wb))
+                {
+                    return (false, string.Empty, "当前工作簿不是标准的成套工程报价文件（缺少【项目信息】工作表），无法执行辅材壳体更新！");
+                }
+
+                // 分支一：更新所有分类 -> 至少需包含 1 个有效分类工作表
+                if (allCategories)
+                {
+                    int validSheetCount = 0;
+                    foreach (Worksheet sheet in wb.Worksheets)
+                    {
+                        if (IsStandardCategorySheetForAux(sheet)) validSheetCount++;
+                    }
+                    if (validSheetCount == 0)
+                    {
+                        return (false, string.Empty, "当前工程中未检测到任何可更新的标准分类明细表！");
+                    }
+                    return (true, string.Empty, string.Empty);
+                }
+
+                // 分支二：更新当前分类 -> 校验活动工作表及内部有效箱柜
+                Worksheet? activeWs = app.ActiveSheet as Worksheet;
+                if (!IsStandardCategorySheetForAux(activeWs))
+                {
+                    string curName = activeWs != null ? activeWs.Name : "未知";
+                    return (false, string.Empty, $"当前工作表【{curName}】不是标准分类明细表，请先切换到需要更新的分类表！");
+                }
+
+                // 检查当前分类表内是否包含至少 1 台有效的明细箱柜
+                var validCabinets = Tool.GetSheetValidCabinets(activeWs!, wb);
+                int detCount = 0;
+                foreach (var kvp in validCabinets)
+                {
+                    if (kvp.Value?.Det != null) detCount++;
+                }
+                if (detCount == 0)
+                {
+                    return (false, activeWs!.Name, $"当前分类表【{activeWs!.Name}】中未检测到有效的明细箱柜（缺少 Cab_Det 定义名称）！");
+                }
+
+                return (true, activeWs!.Name, string.Empty);
+            }
+            catch (Exception ex)
+            {
+                // 返回异常校验失败提示
+                return (false, string.Empty, $"校验当前工作簿状态时发生异常：{ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 解析当前 Excel 鼠标选中单元格或选区所属的箱柜上下文 (汇总行 Cab_Sum 与明细区 Cab_Det~Tolsum 均支持；未命中不兜底)
+        /// </summary>
+        /// <returns>ActiveCabinetSelectionContextDto 上下文实体</returns>
+        public static ActiveCabinetSelectionContextDto ResolveActiveSelectionCabinetContext()
+        {
+            // 初始化空上下文对象
+            var ctx = new ActiveCabinetSelectionContextDto
+            {
+                HasActiveCabinet = false,
+                IsCategorySheet = false,
+                EmptyReason = "请先打开成套工程文件并选中箱柜所在行。"
+            };
+
+            try
+            {
+                // 获取 Excel Application 实例与活动工作簿
+                var app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null) { ctx.EmptyReason = "未能连接到 Excel 应用程序。"; return ctx; }
+                Workbook? wb = app.ActiveWorkbook;
+                if (wb == null) { ctx.EmptyReason = "当前没有打开的工作簿。"; return ctx; }
+
+                // 校验成套工程工作簿合法性
+                if (!Tool.IsProjectWorkbook(wb))
+                {
+                    ctx.EmptyReason = "当前工作簿非成套工程文件，请在工程分类表中操作。";
+                    return ctx;
+                }
+
+                // 提取当前活动工作表并校验是否为标准分类表
+                Worksheet? activeWs = app.ActiveSheet as Worksheet;
+                ctx.SheetName = activeWs?.Name ?? string.Empty;
+                if (!IsStandardCategorySheetForAux(activeWs))
+                {
+                    ctx.IsCategorySheet = false;
+                    ctx.EmptyReason = string.IsNullOrEmpty(ctx.SheetName)
+                        ? "当前未激活有效分类表。"
+                        : $"当前表【{ctx.SheetName}】非分类明细表，请切换到分类表后点击箱柜行。";
+                    return ctx;
+                }
+
+                // 标记当前处于标准分类明细表
+                ctx.IsCategorySheet = true;
+                var validCabinets = Tool.GetSheetValidCabinets(activeWs!, wb);
+                if (validCabinets.Count == 0)
+                {
+                    ctx.EmptyReason = $"分类表【{ctx.SheetName}】中未检测到有效箱柜。";
+                    return ctx;
+                }
+
+                // 严格按选区与光标识别所属箱柜，禁止 single fallback 以确保空白处呈友好空状态
+                // 显式转为 object 实参并强类型接收，彻底避免 dynamic 传染导致 Nullable 自动拆箱报错
+                KeyValuePair<int, CabinetAnchorModel>? matched = Tool.GetActiveCabinet((object)app, validCabinets, fallbackSingle: false);
+                if (!matched.HasValue || matched.Value.Value?.Det == null)
+                {
+                    ctx.EmptyReason = "当前鼠标位置不在箱柜行内，请点击汇总行或明细区任意箱柜行。";
+                    return ctx;
+                }
+
+                // 提取箱柜索引、行号、B 列柜号与 A 列序号
+                int cabIndex = matched.Value.Key;
+                var anchor = matched.Value.Value;
+                int detRow = anchor.DetRow > 0 ? anchor.DetRow : Convert.ToInt32(anchor.Det!.Row);
+                string cabTitle = Convert.ToString(activeWs!.Range[$"B{detRow}"].Value)?.Trim() ?? string.Empty;
+
+                // 优先读取汇总行 A 列序号与兜底柜名
+                string seqNo = string.Empty;
+                int sumRow = anchor.SumRow;
+                if (sumRow <= 0 && anchor.Sum != null) { try { sumRow = Convert.ToInt32(anchor.Sum.Row); } catch { } }
+                if (sumRow > 0)
+                {
+                    seqNo = Convert.ToString(activeWs.Range[$"A{sumRow}"].Value)?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(cabTitle))
+                    {
+                        cabTitle = Convert.ToString(activeWs.Range[$"B{sumRow}"].Value)?.Trim() ?? string.Empty;
+                    }
+                }
+
+                // 缺失柜号或序号时采用规范占位
+                if (string.IsNullOrWhiteSpace(cabTitle)) cabTitle = $"箱柜{cabIndex}";
+                if (string.IsNullOrWhiteSpace(seqNo)) seqNo = cabIndex.ToString();
+
+                // 组装命中上下文结果
+                ctx.HasActiveCabinet = true;
+                ctx.DetName = $"Cab_Det_{cabIndex}";
+                ctx.CabinetName = cabTitle;
+                ctx.SeqNo = seqNo;
+                ctx.DisplayName = $"{cabTitle}({seqNo})";
+                ctx.DetRow = detRow;
+                ctx.EmptyReason = string.Empty;
+                return ctx;
+            }
+            catch (Exception ex)
+            {
+                // 记录异常并返回友好提示
+                System.Diagnostics.Debug.WriteLine($"[ResolveActiveSelectionCabinetContext] 解析选区箱柜异常: {ex.Message}");
+                ctx.EmptyReason = $"读取当前箱柜位置异常：{ex.Message}";
+                return ctx;
+            }
+        }
+
+        /// <summary>
         /// 更新当前指定分类表中的所有箱柜 (自底向上倒序更新，保障行号绝对稳定，带四重极速性能保护与进度反馈)
         /// </summary>
         /// <param name="ws">目标分类工作表</param>
@@ -3230,8 +3456,28 @@ namespace ExcelAddInDemo
             QuotationRules rules,
             Action<int, string>? onProgress = null)
         {
-            // 基础空值校验
-            if (ws == null) return (false, 0, "工作表对象为空。");
+            // 委托给带报警统计的完整报告实现，保证单一逻辑源
+            var report = UpdateCurrentCategoryAuxAndShellWithReport(ws, rules, onProgress);
+            return (report.Success, report.UpdatedCabinets, report.Message);
+        }
+
+        /// <summary>
+        /// 更新当前指定分类表中的所有箱柜，并返回含报警台数/条数的汇总报告 (自底向上倒序更新)
+        /// </summary>
+        /// <param name="ws">目标分类工作表</param>
+        /// <param name="rules">定额与规则实体</param>
+        /// <param name="onProgress">阶段进度通知委托 (百分比, 状态描述)</param>
+        /// <returns>CabinetAuxBatchUpdateReport 汇总报告</returns>
+        public static CabinetAuxBatchUpdateReport UpdateCurrentCategoryAuxAndShellWithReport(
+            Worksheet ws,
+            QuotationRules rules,
+            Action<int, string>? onProgress = null)
+        {
+            // 初始化失败默认报告
+            if (ws == null)
+            {
+                return new CabinetAuxBatchUpdateReport { Success = false, Message = "工作表对象为空。" };
+            }
 
             // 获取 Excel Application COM 实例以控制全局渲染与重算
             dynamic? app = null;
@@ -3293,7 +3539,11 @@ namespace ExcelAddInDemo
                 if (targetCabinets.Count == 0)
                 {
                     // 返回无箱柜提示
-                    return (false, 0, $"工作表【{ws.Name}】中未检测到有效的明细箱柜。");
+                    return new CabinetAuxBatchUpdateReport
+                    {
+                        Success = false,
+                        Message = $"工作表【{ws.Name}】中未检测到有效的明细箱柜。"
+                    };
                 }
 
                 // 核心法则: 按照 Det 物理行号从大到小倒序排列 (自底向上遍历)
@@ -3307,6 +3557,8 @@ namespace ExcelAddInDemo
 
                 int totalCount = targetCabinets.Count;
                 int successCount = 0;
+                int warnCabCount = 0;
+                int totalWarnings = 0;
 
                 // 遍历倒序箱柜集合执行推导与回写
                 for (int i = 0; i < totalCount; i++)
@@ -3328,6 +3580,13 @@ namespace ExcelAddInDemo
                     var result = CalculateCabinetAuxAndShell(scanData, rules);
                     if (result == null) continue;
 
+                    // 直接统计计算阶段产生的报警数量，零额外扫描开销
+                    if (result.Warnings != null && result.Warnings.Count > 0)
+                    {
+                        warnCabCount++;
+                        totalWarnings += result.Warnings.Count;
+                    }
+
                     // 回写计算结果至当前工作表
                     bool ok = WriteCabinetCalcResultToSheet(ws, scanData, result, rules);
                     if (ok)
@@ -3340,14 +3599,26 @@ namespace ExcelAddInDemo
                 // 结束前推送 100% 阶段完成提示 (取消全局定义名称刷新，由就地维护小计行求和公式保障准确性)
                 onProgress?.Invoke(100, $"工作表【{ws.Name}】共 {successCount} 台箱柜更新完成！");
 
-                // 返回成功更新的箱柜总台数
-                return (successCount > 0, successCount, $"成功更新分类表【{ws.Name}】共 {successCount} 台箱柜的数据与公式！");
+                // 返回含报警统计的完整汇报实体
+                return new CabinetAuxBatchUpdateReport
+                {
+                    Success = successCount > 0,
+                    UpdatedSheets = successCount > 0 ? 1 : 0,
+                    UpdatedCabinets = successCount,
+                    WarnCabinetCount = warnCabCount,
+                    TotalWarnings = totalWarnings,
+                    Message = $"成功更新分类表【{ws.Name}】共 {successCount} 台箱柜的数据与公式！"
+                };
             }
             catch (Exception ex)
             {
                 // 记录异常日志
                 System.Diagnostics.Debug.WriteLine($"[UpdateCurrentCategoryAuxAndShell] 更新当前分类异常: {ex.Message}");
-                return (false, 0, $"更新分类表【{ws.Name}】发生异常: {ex.Message}");
+                return new CabinetAuxBatchUpdateReport
+                {
+                    Success = false,
+                    Message = $"更新分类表【{ws.Name}】发生异常: {ex.Message}"
+                };
             }
             finally
             {
@@ -3379,13 +3650,28 @@ namespace ExcelAddInDemo
             QuotationRules rules,
             Action<int, string>? onProgress = null)
         {
+            // 委托给带报警统计的完整报告实现
+            var report = UpdateAllCategoriesAuxAndShellWithReport(rules, onProgress);
+            return (report.Success, report.UpdatedSheets, report.UpdatedCabinets, report.Message);
+        }
+
+        /// <summary>
+        /// 更新当前工作簿中所有分类表的全部箱柜，并返回含报警汇总统计的完整报告
+        /// </summary>
+        /// <param name="rules">定额与规则实体</param>
+        /// <param name="onProgress">阶段进度通知委托 (百分比, 状态描述)</param>
+        /// <returns>CabinetAuxBatchUpdateReport 汇总报告</returns>
+        public static CabinetAuxBatchUpdateReport UpdateAllCategoriesAuxAndShellWithReport(
+            QuotationRules rules,
+            Action<int, string>? onProgress = null)
+        {
             // 获取当前 Excel Application COM 接口实例
             dynamic? app = ExcelDnaSafeAccessor.GetApplication();
-            if (app == null) return (false, 0, 0, "无法连接到 Excel 应用程序。");
+            if (app == null) return new CabinetAuxBatchUpdateReport { Success = false, Message = "无法连接到 Excel 应用程序。" };
 
             // 获取当前活动工作簿
             Workbook activeWb = app.ActiveWorkbook;
-            if (activeWb == null) return (false, 0, 0, "当前没有打开的 Excel 工作簿。");
+            if (activeWb == null) return new CabinetAuxBatchUpdateReport { Success = false, Message = "当前没有打开的 Excel 工作簿。" };
 
             // 记录原始活动工作表，以便处理完成后平滑恢复激活
             Worksheet? origActiveSheet = null;
@@ -3414,6 +3700,8 @@ namespace ExcelAddInDemo
 
             int totalUpdatedSheets = 0;
             int totalUpdatedCabinets = 0;
+            int totalWarnCabinets = 0;
+            int totalWarnings = 0;
 
             try
             {
@@ -3421,31 +3709,17 @@ namespace ExcelAddInDemo
                 var targetSheets = new List<Worksheet>();
                 foreach (Worksheet ws in activeWb.Worksheets)
                 {
-                    try
+                    // 复用标准分类表判定辅助函数
+                    if (IsStandardCategorySheetForAux(ws))
                     {
-                        // 跳过隐藏工作表
-                        if (ws.Visible != XlSheetVisibility.xlSheetVisible) continue;
-
-                        // 提取纯文本工作表名称
-                        string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-
-                        // 排除明确的系统非分类辅助表 (如 项目信息、元件汇总表、元器件数据管理) --硬编码: 系统保留辅助工作表名称--
-                        if (string.Equals(wsName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(wsName, Models.ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(wsName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
                         targetSheets.Add(ws);
                     }
-                    catch { }
                 }
 
                 int sheetTotal = targetSheets.Count;
                 if (sheetTotal == 0)
                 {
-                    return (false, 0, 0, "未在工作簿中检测到可更新的有效分类表。");
+                    return new CabinetAuxBatchUpdateReport { Success = false, Message = "未在工作簿中检测到可更新的有效分类表。" };
                 }
 
                 // 逐个分类表执行批量倒序更新与公式回写
@@ -3461,7 +3735,7 @@ namespace ExcelAddInDemo
 
                         int currentSheetIndex = sIdx;
                         // 调用当前分类表的批量更新方法并平滑聚合全局进度
-                        var categoryResult = UpdateCurrentCategoryAuxAndShell(ws, rules, (subPercent, subMsg) =>
+                        var categoryResult = UpdateCurrentCategoryAuxAndShellWithReport(ws, rules, (subPercent, subMsg) =>
                         {
                             // 全局百分比 = (已完成表数 / 总表数) * 100 + (单表百分比 / 总表数)
                             int globalPercent = (int)Math.Round(((double)currentSheetIndex / sheetTotal * 100.0) + ((double)subPercent / sheetTotal));
@@ -3471,9 +3745,11 @@ namespace ExcelAddInDemo
 
                         if (categoryResult.Success && categoryResult.UpdatedCabinets > 0)
                         {
-                            // 累加成功更新的工作表数量与箱柜数量
+                            // 累加成功更新的工作表数量、箱柜数量及报警统计
                             totalUpdatedSheets++;
                             totalUpdatedCabinets += categoryResult.UpdatedCabinets;
+                            totalWarnCabinets += categoryResult.WarnCabinetCount;
+                            totalWarnings += categoryResult.TotalWarnings;
                         }
                     }
                     catch (Exception exSheet)
@@ -3491,7 +3767,15 @@ namespace ExcelAddInDemo
                     ? $"成功更新 {totalUpdatedSheets} 个分类表，共 {totalUpdatedCabinets} 台箱柜的数据与公式！"
                     : "未在工作簿中检测到可更新的有效分类表。";
 
-                return (totalUpdatedSheets > 0, totalUpdatedSheets, totalUpdatedCabinets, msg);
+                return new CabinetAuxBatchUpdateReport
+                {
+                    Success = totalUpdatedSheets > 0,
+                    UpdatedSheets = totalUpdatedSheets,
+                    UpdatedCabinets = totalUpdatedCabinets,
+                    WarnCabinetCount = totalWarnCabinets,
+                    TotalWarnings = totalWarnings,
+                    Message = msg
+                };
             }
             finally
             {

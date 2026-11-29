@@ -843,6 +843,27 @@ namespace ExcelAddInDemo.Models
     }
 
     /// <summary>
+    /// 二次元件组批量生成作用域枚举
+    /// </summary>
+    public enum ComponentGroupBatchScope
+    {
+        /// <summary>
+        /// 仅处理当前光标所在单个箱柜
+        /// </summary>
+        ActiveCabinet = 0,
+
+        /// <summary>
+        /// 处理当前活动分类表的全部箱柜
+        /// </summary>
+        CurrentSheet = 1,
+
+        /// <summary>
+        /// 处理当前工程工作簿的全部项目分类表
+        /// </summary>
+        AllCategories = 2
+    }
+
+    /// <summary>
     /// Excel 批量生成执行结果传输对象
     /// </summary>
     public class BatchGroupResultDto
@@ -851,6 +872,11 @@ namespace ExcelAddInDemo.Models
         /// 执行是否完全成功
         /// </summary>
         public bool Success { get; set; } = true;
+
+        /// <summary>
+        /// 处理的分类工作表总数
+        /// </summary>
+        public int ProcessedSheets { get; set; }
 
         /// <summary>
         /// 处理的箱柜总数

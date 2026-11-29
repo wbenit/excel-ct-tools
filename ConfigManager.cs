@@ -17,50 +17,79 @@ namespace ExcelAddInDemo
         // 当前加载生效的 AppConfig 配置实例对象
         public AppConfig Current { get; private set; }
 
-        // 配置文件的实际物理存储路径
-        private readonly string _configFilePath;
+        // 应用配置文件名称常量 --硬编码: 共享应用配置文件名--
+        private const string AppSettingsFileName = "appsettings.json";
 
         // 私有构造函数，完成本地配置路径判定并读取配置文件
         private ConfigManager()
         {
-            // 通过 Tool 工具类获取 AppData 插件专属目录
-            string appDataDir = Tool.GetAppDataDirectory();
-
-            // 组合生成 AppData 中的配置文件 appsettings.json 绝对路径
-            _configFilePath = Path.Combine(appDataDir, "appsettings.json");
-
             // 执行配置加载初始化
             Current = LoadConfig();
         }
 
-        // 从磁盘读取 JSON 配置，优先读取 DLL/XLL 所在物理目录 (如 publish 文件夹) 中的 appsettings.json
+        /// <summary>
+        /// 动态获取当前生效共享数据目录下的 appsettings.json 完整路径
+        /// </summary>
+        private static string GetSharedConfigFilePath()
+        {
+            // 动态读取最新共享数据目录（或默认 data 目录）
+            string appDataDir = Tool.GetAppDataDirectory();
+            // 拼接共享配置文件绝对路径
+            return Path.Combine(appDataDir, AppSettingsFileName);
+        }
+
+        /// <summary>
+        /// 重新从当前共享目录或安装目录刷新加载全局配置
+        /// </summary>
+        public void ReloadConfig()
+        {
+            // 重新读取配置文件并刷新内存实例
+            Current = LoadConfig();
+        }
+
+        // 从磁盘读取 JSON 配置（若用户已设置共享目录，则优先读取共享目录下的 appsettings.json）
         private AppConfig LoadConfig()
         {
             try
             {
-                // 通过公共工具类 Tool 安全获取当前插件 DLL/XLL 运行的物理目录
-                string currentDir = Tool.GetAppDirectory();
+                // 获取用户配置的全局共享目录及共享配置文件路径
+                string customDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
+                string sharedConfigPath = GetSharedConfigFilePath();
 
-                // 判断是否成功获取到有效目录
+                // 优先级 1：已显式设置共享目录且共享目录下存在 appsettings.json，优先加载共享配置
+                if (!string.IsNullOrWhiteSpace(customDataDir) && File.Exists(sharedConfigPath))
+                {
+                    try
+                    {
+                        // 读取共享目录配置文件文本
+                        string sharedJson = File.ReadAllText(sharedConfigPath);
+                        // 反序列化为 AppConfig 对象
+                        var sharedConfig = JsonSerializer.Deserialize<AppConfig>(sharedJson);
+                        if (sharedConfig != null)
+                        {
+                            // 返回共享目录下的有效配置
+                            return sharedConfig;
+                        }
+                    }
+                    catch { }
+                }
+
+                // 优先级 2：读取插件 DLL/XLL 同级目录下的 appsettings.json (便携默认)
+                string currentDir = Tool.GetAppDirectory();
                 if (!string.IsNullOrWhiteSpace(currentDir))
                 {
-                    // 拼接 DLL/XLL 同级目录下的 appsettings.json 全路径
-                    string localConfigPath = Path.Combine(currentDir, "appsettings.json");
-
-                    // 判断同级目录下是否存在 appsettings.json
+                    // 拼接插件同级目录配置文件路径
+                    string localConfigPath = Path.Combine(currentDir, AppSettingsFileName);
                     if (File.Exists(localConfigPath))
                     {
                         try
                         {
-                            // 读取同级目录下的配置 JSON 文本
+                            // 读取并反序列化插件同级配置
                             string localJson = File.ReadAllText(localConfigPath);
-
-                            // 反序列化为 AppConfig 强类型对象
                             var localConfig = JsonSerializer.Deserialize<AppConfig>(localJson);
-
-                            // 若解析成功，优先使用同级目录下的配置对象
                             if (localConfig != null)
                             {
+                                // 返回同级目录配置
                                 return localConfig;
                             }
                         }
@@ -68,20 +97,18 @@ namespace ExcelAddInDemo
                     }
                 }
 
-                // 若 DLL 同级目录无配置文件，回退读取 AppData 用户专属配置目录
-                if (File.Exists(_configFilePath))
+                // 优先级 3：回退读取默认 data 目录下的 appsettings.json
+                if (File.Exists(sharedConfigPath))
                 {
                     try
                     {
-                        // 读取 AppData 目录下的配置 JSON 文本
-                        string json = File.ReadAllText(_configFilePath);
-
-                        // 反序列化 JSON 文本为 AppConfig 强类型对象
+                        // 读取回退配置文件文本
+                        string json = File.ReadAllText(sharedConfigPath);
+                        // 反序列化为 AppConfig 对象
                         var config = JsonSerializer.Deserialize<AppConfig>(json);
-
-                        // 校验解析结果，不为空则作为当前配置使用
                         if (config != null)
                         {
+                            // 返回回退配置对象
                             return config;
                         }
                     }
@@ -95,7 +122,7 @@ namespace ExcelAddInDemo
             return defaultConfig;
         }
 
-        // 将修改后的配置序列化并保存至磁盘文件中 (双写持久化：插件同级目录优先 + AppData 用户专属目录兜底)
+        // 将修改后的配置序列化并保存至磁盘文件中 (共享目录优先 + 插件同级目录兼容写入)
         public void SaveConfig(AppConfig config)
         {
             try
@@ -110,7 +137,27 @@ namespace ExcelAddInDemo
                 // 将配置模型对象序列化为格式化 JSON 字符串
                 string json = JsonSerializer.Serialize(config, options);
 
-                // 1. 尝试将配置同步写回插件 DLL/XLL 运行的物理目录 (保证便携性优先生效)
+                // 1. 优先写入当前生效的共享数据目录 (如报价设置或 AppData\XingRen\Shared\SharedData)
+                try
+                {
+                    // 动态获取共享配置文件完整路径
+                    string sharedConfigPath = GetSharedConfigFilePath();
+                    string? sharedDir = Path.GetDirectoryName(sharedConfigPath);
+                    if (!string.IsNullOrWhiteSpace(sharedDir) && !Directory.Exists(sharedDir))
+                    {
+                        // 若共享目录尚不存在则自动创建
+                        Directory.CreateDirectory(sharedDir);
+                    }
+                    // 写入共享配置文件
+                    File.WriteAllText(sharedConfigPath, json);
+                }
+                catch (Exception sharedEx)
+                {
+                    // 记录共享目录写入异常
+                    System.Diagnostics.Debug.WriteLine($"写入共享 appsettings.json 异常: {sharedEx.Message}");
+                }
+
+                // 2. 尝试将配置同步写回插件 DLL/XLL 运行的物理目录 (兼容便携版；Program Files 只读时静默忽略)
                 try
                 {
                     // 获取当前运行物理目录
@@ -118,35 +165,15 @@ namespace ExcelAddInDemo
                     if (!string.IsNullOrWhiteSpace(currentDir) && Directory.Exists(currentDir))
                     {
                         // 拼接插件目录下的 appsettings.json 绝对路径
-                        string localConfigPath = Path.Combine(currentDir, "appsettings.json");
+                        string localConfigPath = Path.Combine(currentDir, AppSettingsFileName);
                         // 写入插件同级目录
                         File.WriteAllText(localConfigPath, json);
                     }
                 }
                 catch (Exception localEx)
                 {
-                    // 记录本地写入异常 (可能因权限不足等)
+                    // 记录本地写入异常 (如 Program Files 目录无管理员权限)
                     System.Diagnostics.Debug.WriteLine($"写入插件同级 appsettings.json 异常: {localEx.Message}");
-                }
-
-                // 2. 将配置写入 AppData 用户专属配置目录 (全局兜底保障)
-                try
-                {
-                    // 确保 AppData 目标目录已存在
-                    string? appDataDir = Path.GetDirectoryName(_configFilePath);
-                    if (!string.IsNullOrWhiteSpace(appDataDir) && !Directory.Exists(appDataDir))
-                    {
-                        // 自动递归创建目录
-                        Directory.CreateDirectory(appDataDir);
-                    }
-
-                    // 写入 AppData 配置文件中
-                    File.WriteAllText(_configFilePath, json);
-                }
-                catch (Exception appDataEx)
-                {
-                    // 记录 AppData 写入异常
-                    System.Diagnostics.Debug.WriteLine($"写入 AppData appsettings.json 异常: {appDataEx.Message}");
                 }
 
                 // 同步更新内存中的当前配置引用

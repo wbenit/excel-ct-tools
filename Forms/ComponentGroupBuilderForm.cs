@@ -265,12 +265,31 @@ namespace ExcelAddInDemo
                             execCfg = JsonSerializer.Deserialize<ComponentGroupConfig>(execCfgProp.GetRawText(), JsonOptions);
                         }
                         // 默认仅处理当前活动箱柜
-                        bool activeCabinetOnly = true;
-                        // 读取处理作用域
-                        if (root.TryGetProperty("activeCabinetOnly", out var scopeProp))
+                        var batchScope = ComponentGroupBatchScope.ActiveCabinet;
+                        // 优先读取三态作用域字符串 ("activeCabinet" / "currentSheet" / "allCategories")
+                        if (root.TryGetProperty("scope", out var scopeStrProp))
                         {
-                            // 赋值作用域
-                            activeCabinetOnly = scopeProp.GetBoolean();
+                            string scopeStr = scopeStrProp.GetString() ?? "";
+                            // 根据前端传入枚举名映射后端作用域
+                            if (string.Equals(scopeStr, "currentSheet", StringComparison.OrdinalIgnoreCase))
+                            {
+                                batchScope = ComponentGroupBatchScope.CurrentSheet;
+                            }
+                            else if (string.Equals(scopeStr, "allCategories", StringComparison.OrdinalIgnoreCase))
+                            {
+                                batchScope = ComponentGroupBatchScope.AllCategories;
+                            }
+                            else
+                            {
+                                batchScope = ComponentGroupBatchScope.ActiveCabinet;
+                            }
+                        }
+                        else if (root.TryGetProperty("activeCabinetOnly", out var scopeProp))
+                        {
+                            // 兼容旧版布尔作用域参数
+                            batchScope = scopeProp.GetBoolean()
+                                ? ComponentGroupBatchScope.ActiveCabinet
+                                : ComponentGroupBatchScope.CurrentSheet;
                         }
 
                         // 使用 ExcelAsyncUtil.QueueAsMacro 在 Excel 纯净宏上下文中异步调度
@@ -293,7 +312,7 @@ namespace ExcelAddInDemo
                                 };
 
                                 // 调用控制器执行批量生成并注入进度委托
-                                var batchRes = _controller.ExecuteBatch(execCfg!, activeCabinetOnly, onProgress);
+                                var batchRes = _controller.ExecuteBatch(execCfg!, batchScope, onProgress);
 
                                 // 线程安全向前端回发最终完成结果
                                 PostWebMessageSafe(JsonSerializer.Serialize(new

@@ -110,7 +110,7 @@ namespace ExcelAddInDemo.Models
     /// </summary>
     public class ShellConfig
     {
-        // 壳体匹配名称 (默认 "箱体"，用于计费区域匹配及回写) --硬编码--
+        // 壳体匹配名称 (默认 "箱体"，先计费区后元件区 B 列匹配及回写) --硬编码--
         [JsonPropertyName("shellMatchName")]
         public string ShellMatchName { get; set; } = "箱体";
 
@@ -928,7 +928,7 @@ namespace ExcelAddInDemo.Models
         // 箱体所在真实物理行号
         public int ExistingShellRow { get; set; } = 0;
 
-        // 标识箱体行是否位于计费区域中 (true 表示计费区，false 表示 Cab_Det 信息行)
+        // 标识箱体行是否位于计费区域中 (true 表示计费区，false 表示元器件区)
         public bool IsShellInFeeArea { get; set; } = false;
 
         // 是否识别到箱体型号为纯数字 (触发 PZ30 模数箱计费规则)
@@ -1114,7 +1114,7 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("recommendedShellSize")]
         public string RecommendedShellSize { get; set; } = string.Empty;
 
-        // 壳体回写目标位置说明 (如 "计费区域第 45 行" 或 "Cab_Det 信息行")
+        // 壳体回写目标位置说明 (如 "计费区域第 45 行" 或 "元器件区域第 30 行")
         [JsonPropertyName("shellTargetLocation")]
         public string ShellTargetLocation { get; set; } = string.Empty;
 
@@ -1469,5 +1469,77 @@ namespace ExcelAddInDemo.Models
         // 各箱柜明细警告列表
         [JsonPropertyName("items")]
         public List<CabinetWarningSummaryItem> Items { get; set; } = new List<CabinetWarningSummaryItem>();
+    }
+
+    /// <summary>
+    /// 批量更新分类表箱柜结果汇总报告 DTO (含更新数量与报警统计)
+    /// </summary>
+    public class CabinetAuxBatchUpdateReport
+    {
+        // 是否更新成功
+        [JsonPropertyName("success")]
+        public bool Success { get; set; }
+
+        // 成功更新的分类工作表总数
+        [JsonPropertyName("updatedSheets")]
+        public int UpdatedSheets { get; set; }
+
+        // 成功更新的箱柜总台数
+        [JsonPropertyName("updatedCabinets")]
+        public int UpdatedCabinets { get; set; }
+
+        // 存在计算报警的箱柜台数
+        [JsonPropertyName("warnCabinetCount")]
+        public int WarnCabinetCount { get; set; }
+
+        // 报警项总条数
+        [JsonPropertyName("totalWarnings")]
+        public int TotalWarnings { get; set; }
+
+        // 汇总结果描述信息
+        [JsonPropertyName("message")]
+        public string Message { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// 当前 Excel 活动选区所属箱柜上下文 DTO (供 360×700 伴随小窗联动刷新)
+    /// </summary>
+    public class ActiveCabinetSelectionContextDto
+    {
+        // 是否成功命中有效箱柜
+        [JsonPropertyName("hasActiveCabinet")]
+        public bool HasActiveCabinet { get; set; }
+
+        // 当前活动工作表是否为标准分类明细表
+        [JsonPropertyName("isCategorySheet")]
+        public bool IsCategorySheet { get; set; }
+
+        // 当前活动工作表名称
+        [JsonPropertyName("sheetName")]
+        public string SheetName { get; set; } = string.Empty;
+
+        // 命中的箱柜定义名称 (如 Cab_Det_1)
+        [JsonPropertyName("detName")]
+        public string DetName { get; set; } = string.Empty;
+
+        // 箱柜名称或编号 (如 AL1)
+        [JsonPropertyName("cabinetName")]
+        public string CabinetName { get; set; } = string.Empty;
+
+        // 汇总行 A 列序号 (如 1)
+        [JsonPropertyName("seqNo")]
+        public string SeqNo { get; set; } = string.Empty;
+
+        // 组合展示名称 (如 AL1(1))
+        [JsonPropertyName("displayName")]
+        public string DisplayName { get; set; } = string.Empty;
+
+        // 箱柜明细信息物理行号 (Cab_Det 行)
+        [JsonPropertyName("detRow")]
+        public int DetRow { get; set; }
+
+        // 未命中箱柜时的空状态友好提示文案
+        [JsonPropertyName("emptyReason")]
+        public string EmptyReason { get; set; } = string.Empty;
     }
 }

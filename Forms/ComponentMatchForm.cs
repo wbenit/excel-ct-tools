@@ -43,6 +43,13 @@ namespace ExcelAddInDemo.Forms
         private const int WM_NCLBUTTONDOWN = 0xA1;
         private const int HTCAPTION = 0x2;
 
+        // 展开态窗口默认宽度 --硬编码: 窗口宽度 280--
+        private const int DefaultWindowWidth = 280;
+        // 展开态窗口默认高度 --硬编码: 窗口高度 650--
+        private const int DefaultWindowHeight = 650;
+        // 折叠态悬浮条高度 --硬编码: 折叠态高度 52--
+        private const int CollapsedWindowHeight = 52;
+
         #endregion
 
         /// <summary>
@@ -53,9 +60,9 @@ namespace ExcelAddInDemo.Forms
             _controller = new ComponentMatchController();
             _webView = new WebView2();
 
-            // 配置窗体基础属性 (480x620 像素无边框精致悬浮窗)
+            // 配置窗体基础属性 (280x650 像素无边框精致悬浮窗)
             this.Text = "元器件物料匹配与品牌规则设置";
-            this.ClientSize = new Size(500, 620);
+            this.ClientSize = new Size(DefaultWindowWidth, DefaultWindowHeight);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.None;
             this.ShowInTaskbar = true;
@@ -210,6 +217,24 @@ namespace ExcelAddInDemo.Forms
                         }
                         break;
 
+                    // 4.1 静默自动保存配置 (重选品牌、名称或约束变更后即时持久化并热重载，不关闭窗口)
+                    case "autoSaveConfig":
+                        if (root.TryGetProperty("config", out var autoSaveCfgProp))
+                        {
+                            // 反序列化前端最新规则配置
+                            var autoSaveCfg = JsonSerializer.Deserialize<ComponentMatchFilterConfig>(autoSaveCfgProp.GetRawText(), JsonOptions);
+                            if (autoSaveCfg != null)
+                            {
+                                // 持久化保存配置至本地磁盘
+                                _controller.SaveConfig(autoSaveCfg);
+                                // 同步热刷新物料匹配浮窗配置
+                                ExcelServices.ReloadComponentMatchOverlayConfig(autoSaveCfg);
+                                // 通知前端显示轻量自动保存提示
+                                PostMessageToWeb(new { action = "autoSaveSuccess" });
+                            }
+                        }
+                        break;
+
                     // 5. 运行单条模拟测试 (支持多选品牌列表与云端/个人库)
                     case "testMatch":
                         string tName = root.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
@@ -300,7 +325,8 @@ namespace ExcelAddInDemo.Forms
                         bool isCol = root.TryGetProperty("collapsed", out var colProp) && colProp.GetBoolean();
                         SafeInvoke(() =>
                         {
-                            this.ClientSize = new Size(500, isCol ? 52 : 620);
+                            // 依据常量同步切换折叠态(280x52)与展开态(280x650)尺寸
+                            this.ClientSize = new Size(DefaultWindowWidth, isCol ? CollapsedWindowHeight : DefaultWindowHeight);
                         });
                         break;
                 }

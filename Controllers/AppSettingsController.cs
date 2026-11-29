@@ -13,6 +13,9 @@ namespace ExcelAddInDemo.Controllers
         // CAD 与 Excel 共享的数据与配置文件存储目录（如调价公式、企业设置、物料库等）
         public string CustomDataDirectory { get; set; } = string.Empty;
 
+        // 元器件 DWG 图纸库（新库）物理根目录路径
+        public string DwgLibraryDirectory { get; set; } = string.Empty;
+
         // 新建工程项目时的默认保存路径（留空则回退至用户桌面）
         public string DefaultProjectDirectory { get; set; } = string.Empty;
     }
@@ -22,6 +25,12 @@ namespace ExcelAddInDemo.Controllers
     /// </summary>
     public class AppSettingsController
     {
+        // 共享应用配置文件名称常量 --硬编码: 共享应用配置文件名--
+        private const string AppSettingsFileName = "appsettings.json";
+
+        // 默认新库子文件夹名称常量 --硬编码: 默认新库文件夹名--
+        private const string DefaultDwgLibraryFolderName = "新库";
+
         // 声明全局序列化选项
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -34,6 +43,61 @@ namespace ExcelAddInDemo.Controllers
         };
 
         /// <summary>
+        /// 根据指定的共享配置目录，自动探测对应的元器件图纸库（新库）物理目录
+        /// </summary>
+        /// <param name="dataDir">共享数据配置目录路径</param>
+        /// <returns>探测到的有效新库路径，未找到返回空字符串</returns>
+        public string ProbeDwgLibraryFromDataDirectory(string dataDir)
+        {
+            try
+            {
+                // 校验共享目录文本有效性
+                if (string.IsNullOrWhiteSpace(dataDir)) return string.Empty;
+                string trimmedDir = dataDir.Trim();
+
+                // 1. 优先检查该共享目录下的 appsettings.json 中是否已记录 BaseDirectory
+                string cfgPath = Path.Combine(trimmedDir, AppSettingsFileName);
+                if (File.Exists(cfgPath))
+                {
+                    // 读取并解析 JSON 文档中的 ComponentParamMatchSettings.BaseDirectory
+                    using var doc = JsonDocument.Parse(File.ReadAllText(cfgPath));
+                    if (doc.RootElement.TryGetProperty("ComponentParamMatchSettings", out var matchSec) &&
+                        matchSec.TryGetProperty("BaseDirectory", out var baseDirProp))
+                    {
+                        // 提取配置路径并校验物理存在性
+                        string cfgDwgDir = baseDirProp.GetString()?.Trim() ?? string.Empty;
+                        if (!string.IsNullOrWhiteSpace(cfgDwgDir) && Directory.Exists(cfgDwgDir))
+                        {
+                            return cfgDwgDir;
+                        }
+                    }
+                }
+
+                // 2. 回退探测共享目录同级父目录下的“新库”及自身子目录“新库”
+                string? parentDir = Path.GetDirectoryName(trimmedDir);
+                string[] candidates = new string[]
+                {
+                    !string.IsNullOrWhiteSpace(parentDir) ? Path.Combine(parentDir, DefaultDwgLibraryFolderName) : string.Empty,
+                    Path.Combine(trimmedDir, DefaultDwgLibraryFolderName)
+                };
+                foreach (string candidate in candidates)
+                {
+                    // 命中首个物理存在的“新库”文件夹并立即返回
+                    if (!string.IsNullOrWhiteSpace(candidate) && Directory.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录探测容错日志，不中断正常交互
+                LogHelper.WriteLog($"[AppSettingsController] ProbeDwgLibraryFromDataDirectory 异常: {ex.Message}");
+            }
+            return string.Empty;
+        }
+
+        /// <summary>
         /// 异步加载当前全局生效的配置实体
         /// </summary>
         /// <returns>系统设置实体数据</returns>
@@ -44,6 +108,9 @@ namespace ExcelAddInDemo.Controllers
             {
                 try
                 {
+                    // 先刷新 ConfigManager 以同步当前生效共享目录的 appsettings.json
+                    ConfigManager.Instance.ReloadConfig();
+
                     // 1. 读取当前生效的数据共享目录
                     string customDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
                     // 若未配置，兜底展示插件自身的默认 data 目录
@@ -53,7 +120,19 @@ namespace ExcelAddInDemo.Controllers
                         customDataDir = Path.Combine(Tool.GetAppDirectory(), "data");
                     }
 
-                    // 2. 读取当前生效的新建项目默认保存目录
+                    // 2. 读取当前生效的元器件图纸库（新库）目录
+                    string dwgLibDir = ConfigManager.Instance.Current?.ComponentParamMatch?.BaseDirectory?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(dwgLibDir))
+                    {
+                        // 若未显式配置，优先从共享目录关联探测，再回退通用自愈探测
+                        dwgLibDir = ProbeDwgLibraryFromDataDirectory(customDataDir);
+                        if (string.IsNullOrWhiteSpace(dwgLibDir))
+                        {
+                            dwgLibDir = Tool.ResolveComponentDwgBaseDirectory();
+                        }
+                    }
+
+                    // 3. 读取当前生效的新建项目默认保存目录
                     string defaultProjDir = Tool.GetDefaultProjectDirectoryFromGlobalConfig();
                     // 若未配置，兜底展示用户系统桌面路径
                     if (string.IsNullOrWhiteSpace(defaultProjDir))
@@ -66,6 +145,7 @@ namespace ExcelAddInDemo.Controllers
                     return new AppSettingsData
                     {
                         CustomDataDirectory = customDataDir,
+                        DwgLibraryDirectory = dwgLibDir,
                         DefaultProjectDirectory = defaultProjDir
                     };
                 }
@@ -94,13 +174,32 @@ namespace ExcelAddInDemo.Controllers
             {
                 try
                 {
-                    // 提取并清洗数据目录路径
+                    // 记录保存前的旧共享数据目录，用于判断共享目录是否切换
+                    string oldDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
+                    // 提取并清洗数据目录、新库目录与项目保存目录路径
                     string dataDir = settings.CustomDataDirectory?.Trim() ?? string.Empty;
-                    // 提取并清洗项目保存目录路径
+                    string dwgLibDir = settings.DwgLibraryDirectory?.Trim() ?? string.Empty;
                     string projDir = settings.DefaultProjectDirectory?.Trim() ?? string.Empty;
 
-                    // 调用底层 Tool 的原子配置持久化方法
-                    return Tool.SaveGlobalSettings(dataDir, projDir);
+                    // 先保存全局共享引导配置（customDataDirectory 与 defaultProjectDirectory）
+                    bool ok = Tool.SaveGlobalSettings(dataDir, projDir);
+                    if (!ok) return false;
+
+                    // 判断共享数据目录是否发生切换
+                    bool dataDirChanged = !string.Equals(oldDataDir?.Trim(), dataDir, StringComparison.OrdinalIgnoreCase);
+                    if (dataDirChanged)
+                    {
+                        // 切换共享目录后先重载新共享目录已有配置，避免旧内存覆盖二次图集等既有字段
+                        ConfigManager.Instance.ReloadConfig();
+                    }
+
+                    // 当新库路径非空，或未切换共享目录而主动编辑/清空新库路径时，同步更新至共享 appsettings.json
+                    if (!string.IsNullOrWhiteSpace(dwgLibDir) || !dataDirChanged)
+                    {
+                        ConfigManager.Instance.UpdateComponentParamMatchBaseDirectory(dwgLibDir);
+                    }
+
+                    return true;
                 }
                 catch (Exception ex)
                 {

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Windows.Forms;
+using ExcelAddInDemo.Controllers;
 using ExcelAddInDemo.Models;
 
 namespace ExcelAddInDemo
@@ -233,14 +235,89 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 执行 Excel 批量规则管道匹配并安全插行回填
+        /// 从 Ribbon 直接触发二次元件批量生成 (不弹出规则管道设置窗，实时更新 Excel 状态栏进度并在完成后弹窗汇报)
+        /// </summary>
+        /// <param name="scope">生成作用域: 仅当前箱柜 / 当前分类全部 / 全部项目分类</param>
+        public static void RunDirectComponentGroupGeneration(ComponentGroupBatchScope scope)
+        {
+            // 若目标作用域为全项目所有分类，执行前先弹出确认框防止误触
+            if (scope == ComponentGroupBatchScope.AllCategories)
+            {
+                // 弹出二次确认框 --硬编码: 确认提示文本--
+                var confirmRes = MessageBox.Show(
+                    "即将按本地已保存的二次元件规则，遍历当前工程中的【全部项目分类表】批量生成二次元件组。\n\n确定要继续执行吗？",
+                    "生成全部项目分类",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+                // 用户取消时直接中止
+                if (confirmRes != DialogResult.Yes) return;
+            }
+
+            // 从本地配置加载已保存的二次元件组规则管道
+            var controller = new ComponentGroupBuilderController();
+            ComponentGroupConfig config = controller.LoadConfig();
+
+            // 获取宿主 Excel Application 对象用于更新底部状态栏进度
+            dynamic? app = ExcelDnaSafeAccessor.GetApplication();
+            // 构造 Excel 左下角状态栏进度回调
+            Action<int, string> statusBarProgress = (percent, statusText) =>
+            {
+                try
+                {
+                    // 仅当宿主句柄有效时刷新状态栏文本
+                    if (app != null) app.StatusBar = $"[生成二次元件 {percent}%] {statusText}";
+                }
+                catch { }
+            };
+
+            BatchGroupResultDto batchResult;
+            try
+            {
+                // 调度核心批量生成服务并传入状态栏进度回调
+                batchResult = ExecuteBatchComponentGroup(config, scope, statusBarProgress);
+            }
+            finally
+            {
+                // 无论成功或失败，务必赋值 false 恢复 Excel 默认状态栏
+                try { if (app != null) app.StatusBar = false; } catch { }
+            }
+
+            // 根据执行结果分别弹出摘要提示框或警告提示框 --硬编码: 弹窗标题--
+            if (batchResult.Success)
+            {
+                MessageBox.Show(batchResult.Message, "生成二次元件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                MessageBox.Show(batchResult.Message, "操作提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        /// <summary>
+        /// 执行 Excel 批量规则管道匹配并安全插行回填 (兼容旧版 bool 参数重载)
         /// </summary>
         /// <param name="config">规则与列映射配置</param>
         /// <param name="activeCabinetOnly">是否仅处理当前选中的单个箱柜 (false 表示处理当前工作表全部箱柜)</param>
         /// <param name="progressCallback">执行进度与状态提示回调委托 (百分比 0~100, 状态说明)</param>
         public static BatchGroupResultDto ExecuteBatchComponentGroup(
-            ComponentGroupConfig config, 
+            ComponentGroupConfig config,
             bool activeCabinetOnly = true,
+            Action<int, string>? progressCallback = null)
+        {
+            // 映射布尔作用域至标准枚举并转发执行
+            var scope = activeCabinetOnly ? ComponentGroupBatchScope.ActiveCabinet : ComponentGroupBatchScope.CurrentSheet;
+            return ExecuteBatchComponentGroup(config, scope, progressCallback);
+        }
+
+        /// <summary>
+        /// 执行 Excel 批量规则管道匹配并安全插行回填 (支持仅当前箱柜 / 当前分类全表 / 全部项目分类)
+        /// </summary>
+        /// <param name="config">规则与列映射配置</param>
+        /// <param name="scope">批量生成作用域枚举</param>
+        /// <param name="progressCallback">执行进度与状态提示回调委托 (百分比 0~100, 状态说明)</param>
+        public static BatchGroupResultDto ExecuteBatchComponentGroup(
+            ComponentGroupConfig config,
+            ComponentGroupBatchScope scope,
             Action<int, string>? progressCallback = null)
         {
             // 初始化返回结果 DTO
@@ -251,400 +328,184 @@ namespace ExcelAddInDemo
             // 规则库非空校验
             if (config == null || config.Rules == null || config.Rules.Count == 0)
             {
-                // 标记失败
+                // 标记失败并给出错误提示
                 result.Success = false;
-                // 给出友好错误提示
-                result.Message = "规则管道库为空，请先添加并配置规则！";
-                // 提前返回
+                result.Message = "规则管道库为空，请先点击【生成设置】添加并配置规则！";
                 return result;
             }
 
-            // 声明 Excel 宿主对象
+            // 筛选已启用的规则管道列表并按优先级排序
+            var activeRules = config.Rules
+                .Where(r => r.Enabled)
+                .OrderBy(r => r.Priority)
+                .ToList();
+
+            // 若没有启用任何规则，直接返回提示（不做兜底）
+            if (activeRules.Count == 0)
+            {
+                result.Success = false;
+                result.Message = "当前规则库中没有已启用的二次元件规则，请先在【生成设置】中启用至少一条规则！";
+                return result;
+            }
+
+            // 声明 Excel 宿主对象及待恢复状态变量
             dynamic? app = null;
-            // 声明原始计算模式
             dynamic? originalCalc = null;
-            // 声明原始屏幕重绘状态
             bool originalScreenUpdating = true;
-            // 声明原始事件监听状态
             bool originalEnableEvents = true;
 
             try
             {
                 // 推送初始化进度
-                progressCallback?.Invoke(3, "正在获取活动 Excel 工作簿与工作表环境...");
+                progressCallback?.Invoke(3, "正在校验 Excel 工作簿与工程分类环境...");
 
-                // 获取活动 Excel 环境上下文
-                var context = Tool.GetActiveExcelContext();
-                // 校验 Excel 上下文有效性
-                if (context == null || context.App == null || context.Sheet == null)
+                // 直接获取宿主 Excel Application 实例，确保非分类页签也能稳定校验
+                app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null)
                 {
-                    // 标记失败
                     result.Success = false;
-                    // 返回无活动表提示
-                    result.Message = "未检测到活动的 Excel 工作表，请先打开工程报价表！";
-                    // 提前返回
+                    result.Message = "未检测到活动的 Excel 应用程序实例，无法执行生成！";
                     return result;
                 }
 
-                // 提取 Excel 句柄引用
-                app = context.App;
-                // 提取当前活动工作表
-                dynamic sheet = context.Sheet;
-                // 提取当前所属工作簿
-                dynamic wb = context.Wb;
-
-                // 1. 彻底冻结 Excel 重绘、公式重算与全局事件（核心性能护城河）
-                originalScreenUpdating = app.ScreenUpdating;
-                // 备份原始计算模式
-                originalCalc = app.Calculation;
-                // 备份原始事件监听触发开关
-                try { originalEnableEvents = app.EnableEvents; } catch { }
-
-                // 关闭屏幕重绘提升执行效率
-                app.ScreenUpdating = false;
-                // 暂停自动重算设为手动模式 (-4135: xlCalculationManual)
-                app.Calculation = -4135; // --硬编码: Excel xlCalculationManual 枚举值--
-                // 关键性能优化：彻底关闭事件触发，阻断 OnSheetChange 与智能学习级联风暴
-                app.EnableEvents = false;
-
-                // 推送工作表自愈校验进度
-                progressCallback?.Invoke(6, "正在校验并确保箱柜定义名称架构规范 (规则 8)...");
-
-                // 规则 8: 在操作/插行修改 Excel 表格前，先调用 FixAndFillCabinetNamesForSheet 确保规则 6 正确性
-                Tool.FixAndFillCabinetNamesForSheet(sheet);
-
-                // 获取工作表中所有有效箱柜锚点集合
-                var validCabinets = Tool.GetSheetValidCabinets(sheet, wb);
-                // 校验是否识别到有效箱柜
-                if (validCabinets == null || validCabinets.Count == 0)
+                // 获取当前活动工作簿
+                dynamic? wb = null;
+                try { wb = app.ActiveWorkbook; } catch { }
+                if (wb == null)
                 {
-                    // 标记失败
                     result.Success = false;
-                    // 返回未识别到箱柜提示
-                    result.Message = "当前工作表中未识别到符合规范的箱柜定义名称 (Cab_Det/Cab_Subsum)！";
-                    // 提前退出
+                    result.Message = "未检测到打开的 Excel 工作簿，请先打开工程报价表！";
                     return result;
                 }
 
-                // 确定待处理的箱柜清单
-                var targetCabinets = new List<KeyValuePair<int, Models.CabinetAnchorModel>>();
-                // 根据作用域选择单箱柜还是全表箱柜
-                if (activeCabinetOnly)
+                // 规则 9 前置校验: 必须为包含【项目信息】主表的标准成套工程工作簿
+                if (!Tool.IsProjectWorkbook(wb))
                 {
-                    // 智能获取光标命中的活动箱柜实体 (显式强类型声明与阻断 DLR 动态调用传播)
-                    KeyValuePair<int, Models.CabinetAnchorModel>? activeCab = Tool.GetActiveCabinet((object)app, validCabinets, fallbackSingle: true);
-                    // 校验是否成功定位活动箱柜
-                    if (activeCab.HasValue)
+                    result.Success = false;
+                    result.Message = "当前工作簿不是标准成套工程工作簿（缺少【项目信息】主表），无法执行二次元件生成！";
+                    return result;
+                }
+
+                // 收集本次待处理的分类工作表列表
+                var targetSheets = new List<(dynamic Sheet, string SheetName)>();
+                if (scope == ComponentGroupBatchScope.AllCategories)
+                {
+                    // 全项目分类模式: 遍历工作簿内全部标准分类明细表
+                    foreach (dynamic ws in wb.Worksheets)
                     {
-                        // 将命中的箱柜实体加入处理列表
-                        targetCabinets.Add(activeCab.Value);
+                        if (Tool.IsProjectCategorySheet(ws, wb))
+                        {
+                            string wsName = Convert.ToString(ws.Name)?.Trim() ?? "";
+                            targetSheets.Add((ws, wsName));
+                        }
+                    }
+
+                    // 若工作簿中不存在任何有效分类表则直接报错拦截
+                    if (targetSheets.Count == 0)
+                    {
+                        result.Success = false;
+                        result.Message = "当前工程工作簿中未检测到任何标准分类明细表，无法生成二次元件！";
+                        return result;
                     }
                 }
                 else
                 {
-                    // 全表模式：将所有已识别箱柜全部加入待处理队列
-                    targetCabinets.AddRange(validCabinets);
-                }
+                    // 单表模式（当前箱柜或当前分类表）: 必须校验当前活动表为有效分类表
+                    dynamic? activeSheet = null;
+                    try { activeSheet = app.ActiveSheet; } catch { }
+                    string sheetName = activeSheet != null ? (Convert.ToString(activeSheet.Name)?.Trim() ?? "") : "";
 
-                // 校验目标箱柜列表是否非空
-                if (targetCabinets.Count == 0)
-                {
-                    // 标记失败
-                    result.Success = false;
-                    // 返回未定位到箱柜提示
-                    result.Message = "未能定位到目标箱柜！";
-                    // 提前返回
-                    return result;
-                }
-
-                // 获取已启用的规则管道列表
-                var activeRules = config.Rules
-                    .Where(r => r.Enabled)
-                    .OrderBy(r => r.Priority)
-                    .ToList();
-
-                // 提取列映射配置
-                var map = config.ColumnMapping ?? new ComponentGroupColumnMapping();
-                // B 列为数据起始列 (列索引 2)
-                int colStart = 2; // --硬编码: B 列起始索引--
-                // 动态计算最大所需列，确保至少完整覆盖到 Z 列 (Col 26) 及 CAD 句柄列 AE (Col 31)
-                int colEnd = Math.Max(31, Math.Max(map.CurrentCol, Math.Max(map.PolesCol, map.AppendixCol)));
-                // 计算元器件读取总列数
-                int totalCols = colEnd - colStart + 1;
-
-                // 记录所有箱柜累计物理插入的新行数
-                int totalInsertedRowsAcrossCabinets = 0;
-                // 记录总待处理箱柜数
-                int totalCabinetsToProcess = targetCabinets.Count;
-
-                // 倒序遍历箱柜 (自底向上处理箱柜，下方箱柜插行绝对不影响上方箱柜的物理行号)
-                for (int cabIdx = totalCabinetsToProcess - 1; cabIdx >= 0; cabIdx--)
-                {
-                    // 提取当前箱柜序号 K
-                    int k = targetCabinets[cabIdx].Key;
-                    // 提取当前箱柜内存锚点模型
-                    var anchor = targetCabinets[cabIdx].Value;
-
-                    // 计算平滑进度百分比 (10% ~ 90%)
-                    int processedIndex = totalCabinetsToProcess - cabIdx;
-                    // 映射百分比到 10%~90% 区间
-                    int percent = 10 + (int)(processedIndex * 80.0 / Math.Max(1, totalCabinetsToProcess));
-                    // 实时通知当前处理进度
-                    progressCallback?.Invoke(percent, $"正在处理箱柜 [{k}] ({processedIndex}/{totalCabinetsToProcess})...");
-
-                    // 关键性能优化：直接复用已有锚点对象的行号，彻底消除循环内 O(N^2) 全簿定义名称重复扫描！
-                    int detRow = anchor.Det != null ? Convert.ToInt32(anchor.Det.Row) : 0;
-                    // 提取小计行行号
-                    int subsumRow = anchor.Subsum != null ? Convert.ToInt32(anchor.Subsum.Row) : 0;
-
-                    // 若行号异常则跳过
-                    if (detRow <= 0 || subsumRow <= 0) continue;
-
-                    // 计算元器件起始行 (Det 行下方第 2 行)
-                    int compStartRow = detRow + 2;
-                    // 计算元器件终止行 (Subsum 行上方第 1 行)
-                    int compEndRow = subsumRow - 1;
-
-                    // 若元器件区域非法则跳过
-                    if (compStartRow > compEndRow) continue;
-
-                    // 计算元器件总行数
-                    int totalRows = compEndRow - compStartRow + 1;
-                    // 一次性批量读取元器件区域数据矩阵
-                    dynamic range = sheet.Range[sheet.Cells[compStartRow, colStart], sheet.Cells[compEndRow, colEnd]];
-                    // 转换为二维数组
-                    object[,] data = ConvertTo2DArray(range.Value2, totalRows, totalCols);
-
-                    // 1. 内存中提取该箱柜的一次元件列表
-                    var components = new List<EleComponentDto>();
-                    // 声明已存在的二次元件组名称哈希表以备去重
-                    var existingGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    // 记录最后一个非空有效元器件行的相对索引 (1-based，对应 1 到 totalRows)
-                    int lastUsedIndex = 0;
-
-                    // 遍历元器件区域数据矩阵行
-                    for (int r = 1; r <= totalRows; r++)
+                    // 规则 9: 若活动表为空、系统保留表或非工程分类表，直接报错拒绝兜底
+                    if (activeSheet == null || string.IsNullOrWhiteSpace(sheetName) ||
+                        Tool.IsReservedOrReportSheet(sheetName) || !Tool.IsProjectCategorySheet(activeSheet, wb))
                     {
-                        // 计算各属性列在数组中的相对索引
-                        int nameRel = map.NameCol - colStart + 1;
-                        // 型号规格相对列
-                        int normsRel = map.NormsCol - colStart + 1;
-                        // 数量相对列
-                        int qtyRel = map.QuantityCol - colStart + 1;
-                        // 电流相对列
-                        int curRel = map.CurrentCol - colStart + 1;
-                        // 极数相对列
-                        int poleRel = map.PolesCol - colStart + 1;
-                        // 附件相对列
-                        int appRel = map.AppendixCol - colStart + 1;
-
-                        // 提取名称与规格型号
-                        string eleName = data[r, nameRel]?.ToString()?.Trim() ?? "";
-                        // 提取规格型号
-                        string eleNorms = data[r, normsRel]?.ToString()?.Trim() ?? "";
-                        // 提取原始数量文本
-                        string rawQty = data[r, qtyRel]?.ToString()?.Trim() ?? "0";
-                        // 提取电流与极数
-                        string eleCurrent = data[r, curRel]?.ToString()?.Trim() ?? "";
-                        // 提取极数
-                        string elePoles = data[r, poleRel]?.ToString()?.Trim() ?? "";
-                        // 计算脱扣相对列
-                        int tripRel = map.TrippingCol - colStart + 1;
-                        // 提取脱扣
-                        string eleTripping = data[r, tripRel]?.ToString()?.Trim() ?? "";
-                        // 提取附件
-                        string eleAppendix = data[r, appRel]?.ToString()?.Trim() ?? "";
-
-                        // 收集已有型号用于二次元件组查重
-                        if (!string.IsNullOrEmpty(eleNorms))
-                        {
-                            // 加入哈希集合
-                            existingGroupNames.Add(eleNorms);
-                        }
-
-                        // 跳过空白行
-                        if (string.IsNullOrEmpty(eleName) && string.IsNullOrEmpty(eleNorms)) continue;
-
-                        // 记录最后一个有效非空元器件行的相对位置
-                        lastUsedIndex = r;
-
-                        // 解析数量数值
-                        int.TryParse(rawQty, out int eleNums);
-                        // 兜底最小数量为 1
-                        if (eleNums <= 0) eleNums = 1;
-
-                        // 添加至一次元器件清单
-                        components.Add(new EleComponentDto
-                        {
-                            RowIndex = compStartRow + r - 1,
-                            EleName = eleName,
-                            EleNorms = eleNorms,
-                            EleNums = eleNums,
-                            EleCurrent = eleCurrent,
-                            ElePoles = elePoles,
-                            EleTripping = eleTripping,
-                            EleAppendix = eleAppendix
-                        });
+                        result.Success = false;
+                        result.Message = $"当前活动工作表【{sheetName}】不是分类明细表，无法直接生成二次元件！\n\n请先切换到对应的分类表后再点击生成，或在下拉菜单中选择【生成全部项目分类】。";
+                        return result;
                     }
 
-                    // 2. 评估规则管道 (支持多智能匹配组优先清零求解及动态资源池扣减回退机制)
-                    var poolResults = PipelineEvaluator.EvaluateRulesWithResourcePool(
+                    targetSheets.Add((activeSheet, sheetName));
+                }
+
+                // 1. 彻底冻结 Excel 重绘、公式重算与全局事件（核心性能护城河）
+                originalScreenUpdating = app.ScreenUpdating;
+                originalCalc = app.Calculation;
+                try { originalEnableEvents = app.EnableEvents; } catch { }
+
+                app.ScreenUpdating = false;
+                // 暂停自动重算设为手动模式 (-4135: xlCalculationManual)
+                app.Calculation = -4135; // --硬编码: Excel xlCalculationManual 枚举值--
+                // 彻底关闭事件触发，阻断 OnSheetChange 与智能学习级联风暴
+                app.EnableEvents = false;
+
+                // 2. 按目标分类表依次调度单表核心生成引擎
+                int totalSheets = targetSheets.Count;
+                for (int sIdx = 0; sIdx < totalSheets; sIdx++)
+                {
+                    var (targetSheet, targetSheetName) = targetSheets[sIdx];
+                    // 计算当前工作表分摊的进度起始值与跨度 (整体落在 8% ~ 96% 区间)
+                    int progressStart = 8 + (int)(sIdx * 88.0 / totalSheets);
+                    int progressSpan = Math.Max(1, (int)(88.0 / totalSheets));
+
+                    bool singleOk = ProcessSingleSheetComponentGroup(
+                        app,
+                        wb,
+                        targetSheet,
+                        targetSheetName,
+                        config,
                         activeRules,
-                        components,
-                        out var poolLogs,
-                        out _,
-                        config.SmartMatchGroups);
-                    // 存储去重后最终待生成的二次元件组集合
-                    var matchedList = new List<RuleMatchResult>();
+                        // 传入当前活动箱柜模式与多表空跳过标识 (避免在动态调用后使用命名参数)
+                        scope == ComponentGroupBatchScope.ActiveCabinet,
+                        scope == ComponentGroupBatchScope.AllCategories,
+                        result,
+                        progressCallback,
+                        progressStart,
+                        progressSpan);
 
-                    // 遍历命中的规则进行智能去重过滤
-                    foreach (var match in poolResults)
+                    // 单表模式下若校验或定位失败，直接中断并向上返回明确错误提示
+                    if (!singleOk)
                     {
-                        // 检查去重开关与名称重复
-                        if (config.EnableDeduplication && existingGroupNames.Contains(match.TargetGroup))
-                        {
-                            // 累加跳过计数
-                            result.SkippedDuplicateCount++;
-                            // 记录去重日志
-                            result.Details.Add($"箱柜 [{k}] 已存在元件组 [{match.TargetGroup}]，已自动跳过重复插入。");
-                            // 跳过本条
-                            continue;
-                        }
-                        // 加入有效生成列表
-                        matchedList.Add(match);
+                        sw.Stop();
+                        result.ElapsedMilliseconds = sw.ElapsedMilliseconds;
+                        return result;
                     }
-
-                    // 若未命中任何新规则
-                    if (matchedList.Count == 0)
-                    {
-                        // 记录日志并继续下一箱柜
-                        result.Details.Add($"箱柜 [{k}] 未匹配到任何新的二次元件组规则。");
-                        // 处理计数递增
-                        result.ProcessedCabinets++;
-                        // 进入下一个箱柜循环
-                        continue;
-                    }
-
-                    // 3. 用户指令: 元件组需要放在元器件的最下面，有空行就不要插入 (遵循规则 6)
-                    // 计算最后一个非空元器件所在绝对物理行号
-                    int lastUsedRow = lastUsedIndex > 0 ? (compStartRow + lastUsedIndex - 1) : (compStartRow - 1);
-                    // 计算元器件区域内部剩余可直接复用的空行总数
-                    int availableEmptyRows = Math.Max(0, compEndRow - lastUsedRow);
-                    // 待写入的二次元件组总数
-                    int reqCount = matchedList.Count;
-
-                    // 规则 6: 如果元器件数量多于区域行数，先要插入行；若空行足够，则绝不插入新行
-                    if (reqCount > availableEmptyRows)
-                    {
-                        // 仅当空行不足时，按差额计算需要插入的行数
-                        int rowsToInsert = reqCount - availableEmptyRows;
-                        // 在小计行上方一次性批量插入差额空行 (避免单行循环插入)
-                        dynamic insertRange = sheet.Range[$"A{subsumRow}:A{subsumRow + rowsToInsert - 1}"];
-                        // 执行下移插行 (-4121: xlShiftDown)
-                        insertRange.EntireRow.Insert(-4121); // --硬编码: xlShiftDown--
-                        // 插入后小计行行号相应下移
-                        subsumRow += rowsToInsert;
-                        // 同步更新元器件终止行号
-                        compEndRow = subsumRow - 1;
-                        // 累计全表插行总数
-                        totalInsertedRowsAcrossCabinets += rowsToInsert;
-                    }
-
-                    // 4. 关键性能优化（落实规则 7）：二维数组矩阵一次性批量写入二次元件组，消除几百次细碎 COM 往返！
-                    // 确定二次元件组起始写入物理行号
-                    int currentWriteRow = lastUsedRow + 1;
-                    // 提取箱柜表头 CAD 图元句柄 (AD/AE 列 = 30/31)
-                    string handleA = "";
-                    // 提取次要图元句柄
-                    string handleB = "";
-                    try { handleA = sheet.Cells[detRow, 30].Value?.ToString() ?? ""; } catch { }
-                    try { handleB = sheet.Cells[detRow, 31].Value?.ToString() ?? ""; } catch { }
-
-                    // 计算待写入二维矩阵的总列数 (从 B 列到 AE 列)
-                    int batchWriteCols = colEnd - colStart + 1;
-                    // 构造数据二维数组 (采用标准 0-based 矩阵，行数 reqCount，列数 batchWriteCols)
-                    object[,] batchValues = new object[reqCount, batchWriteCols];
-                    // 构造 A 列动态公式二维数组 (采用标准 0-based 向量，行数 reqCount，列数 1)
-                    object[,] formulaA = new object[reqCount, 1];
-
-                    // 在内存中高速组装全部数据矩阵 (0-based 索引)
-                    for (int mIdx = 0; mIdx < reqCount; mIdx++)
-                    {
-                        // 提取当前项
-                        var match = matchedList[mIdx];
-
-                        // A 列自适应动态序号公式 =ROW()-ROW(A${detRow+1}) (detRow+1 为表头行，第 0 列)
-                        formulaA[mIdx, 0] = $"=ROW()-ROW(A${detRow + 1})"; // --硬编码: 动态序号公式表达式--
-
-                        // B 列写入类别 (默认 "元件组"，列相对偏移从 0 开始)
-                        batchValues[mIdx, map.CategoryCol - colStart] = config.DefaultCategoryText;
-
-                        // C 列写入二次元件组名称 (如 *消防电源监控3v)
-                        batchValues[mIdx, map.NormsCol - colStart] = match.TargetGroup;
-
-                        // E 列写入计量单位 "套"
-                        batchValues[mIdx, map.UnitCol - colStart] = config.DefaultUnitText;
-
-                        // F 列写入计算得到的套数
-                        batchValues[mIdx, map.QuantityCol - colStart] = match.Quantity;
-
-                        // 继承 CAD 图元句柄 (AD 列 = 30，相对偏移 28)
-                        if (!string.IsNullOrEmpty(handleA)) batchValues[mIdx, 30 - colStart] = handleA;
-                        // 赋值次要句柄 (AE 列 = 31，相对偏移 29)
-                        if (!string.IsNullOrEmpty(handleB)) batchValues[mIdx, 31 - colStart] = handleB;
-
-                        // 统计生成行数
-                        result.InsertedGroupsCount++;
-                        // 记录执行明细日志
-                        result.Details.Add($"箱柜 [{k}] 成功在行 {currentWriteRow + mIdx} 写入二次元件组: [{match.TargetGroup}]，套数: {match.Quantity} 套");
-                    }
-
-                    // 一次性批量写入 A 列序号公式
-                    dynamic aRange = sheet.Range[sheet.Cells[currentWriteRow, 1], sheet.Cells[currentWriteRow + reqCount - 1, 1]];
-                    // 赋值公式向量
-                    aRange.Formula = formulaA;
-
-                    // 一次性批量写入 B 列至 AE 列数据矩阵 (单次跨进程 COM 搞定整箱柜全部二次元件组)
-                    dynamic dataRange = sheet.Range[sheet.Cells[currentWriteRow, colStart], sheet.Cells[currentWriteRow + reqCount - 1, colEnd]];
-                    // 赋值数值矩阵
-                    dataRange.Value2 = batchValues;
-
-                    // 箱柜处理完成计数递增
-                    result.ProcessedCabinets++;
-
-                    // 触发该箱柜元器件自愈与计费联动公式刷新，确保单价等核心公式不丢失 (规则 8)
-                    int tolsumRow = anchor.Tolsum != null ? Convert.ToInt32(anchor.Tolsum.Row) : (subsumRow + 5);
-                    RefreshCabinetFeeAreaFormulas(sheet, detRow, compStartRow, subsumRow, tolsumRow);
                 }
 
-                // 5. 规则 8: 仅当实际产生过物理插行时，才需要执行定义名称自愈刷新；若纯复用空行则 0ms 瞬间跳过！
-                if (totalInsertedRowsAcrossCabinets > 0)
+                // 全部项目分类模式下，若所有分类表均为空（0 台箱柜被处理），明确提示用户
+                if (scope == ComponentGroupBatchScope.AllCategories && result.ProcessedCabinets == 0)
                 {
-                    // 推送自愈进度
-                    progressCallback?.Invoke(95, "正在校准定义名称与公式自愈...");
-                    // 触发全表定义名称与计费区间自愈校准
-                    Tool.FixAndFillCabinetNamesForSheet(sheet);
+                    sw.Stop();
+                    result.ElapsedMilliseconds = sw.ElapsedMilliseconds;
+                    result.Success = false;
+                    result.Message = "已扫描当前工程全部项目分类表，但未发现任何可处理的有效箱柜！";
+                    return result;
                 }
 
                 // 标记处理完成 100% 进度
                 progressCallback?.Invoke(100, "二次元件组批量生成完毕！");
 
-                // 停止计时器
+                // 停止计时器并组织成功摘要文案
                 sw.Stop();
-                // 记录执行毫秒数
                 result.ElapsedMilliseconds = sw.ElapsedMilliseconds;
-                // 标记成功
                 result.Success = true;
-                // 组织成功信息
-                result.Message = $"批量生成成功! 共处理 {result.ProcessedCabinets} 台箱柜，生成二次元件组 {result.InsertedGroupsCount} 行，跳过重复项 {result.SkippedDuplicateCount} 项，耗时 {result.ElapsedMilliseconds} ms。";
+                if (scope == ComponentGroupBatchScope.AllCategories)
+                {
+                    // 全项目分类汇总文案 --硬编码: 结果提示文本--
+                    result.Message = $"批量生成成功! 共处理 {result.ProcessedSheets} 个分类表、{result.ProcessedCabinets} 台箱柜，生成二次元件组 {result.InsertedGroupsCount} 行，跳过重复项 {result.SkippedDuplicateCount} 项，耗时 {result.ElapsedMilliseconds} ms。";
+                }
+                else
+                {
+                    // 单表或单箱柜汇总文案 --硬编码: 结果提示文本--
+                    string activeSheetName = targetSheets[0].SheetName;
+                    result.Message = $"批量生成成功! 分类表【{activeSheetName}】共处理 {result.ProcessedCabinets} 台箱柜，生成二次元件组 {result.InsertedGroupsCount} 行，跳过重复项 {result.SkippedDuplicateCount} 项，耗时 {result.ElapsedMilliseconds} ms。";
+                }
             }
             catch (Exception ex)
             {
-                // 异常停止计时
+                // 异常停止计时并返回错误描述
                 sw.Stop();
-                // 标记失败
+                result.ElapsedMilliseconds = sw.ElapsedMilliseconds;
                 result.Success = false;
-                // 返回异常描述
                 result.Message = $"执行批量生成二次元件组时发生异常: {ex.Message}";
                 result.Details.Add($"异常堆栈: {ex.StackTrace}");
             }
@@ -657,11 +518,8 @@ namespace ExcelAddInDemo
                     {
                         // 统一触发一次公式重算
                         app.Calculate();
-                        // 恢复原始计算模式
                         if (originalCalc != null) app.Calculation = originalCalc;
-                        // 恢复屏幕重绘刷新
                         app.ScreenUpdating = originalScreenUpdating;
-                        // 恢复 Excel 全局事件触发监听
                         app.EnableEvents = originalEnableEvents;
                     }
                     catch { }
@@ -669,6 +527,256 @@ namespace ExcelAddInDemo
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 处理单个分类工作表的二次元件组识别、匹配与批量插行写入
+        /// </summary>
+        private static bool ProcessSingleSheetComponentGroup(
+            dynamic app,
+            dynamic wb,
+            dynamic sheet,
+            string sheetName,
+            ComponentGroupConfig config,
+            List<ComponentGroupRule> activeRules,
+            bool activeCabinetOnly,
+            bool allowEmptySheetSkip,
+            BatchGroupResultDto result,
+            Action<int, string>? progressCallback,
+            int progressStart,
+            int progressSpan)
+        {
+            // 推送工作表自愈校验进度
+            progressCallback?.Invoke(progressStart, $"[{sheetName}] 正在校验箱柜定义名称架构 (规则 8)...");
+
+            // 规则 8: 在操作/插行修改 Excel 表格前，先调用 FixAndFillCabinetNamesForSheet 确保规则 6 正确性
+            Tool.FixAndFillCabinetNamesForSheet(sheet);
+
+            // 获取当前工作表中所有有效箱柜锚点集合
+            var validCabinets = Tool.GetSheetValidCabinets(sheet, wb);
+            if (validCabinets == null || validCabinets.Count == 0)
+            {
+                // 全项目模式下跳过空分类表，单表模式下直接报错拦截
+                if (allowEmptySheetSkip)
+                {
+                    result.Details.Add($"分类表 [{sheetName}] 未识别到有效箱柜，已跳过。");
+                    return true;
+                }
+                result.Success = false;
+                result.Message = $"分类表【{sheetName}】中未识别到符合规范的箱柜定义名称 (Cab_Det/Cab_Subsum)！";
+                return false;
+            }
+
+            // 确定待处理的箱柜清单
+            var targetCabinets = new List<KeyValuePair<int, Models.CabinetAnchorModel>>();
+            if (activeCabinetOnly)
+            {
+                // 智能获取光标命中的活动箱柜实体 (显式强类型声明与阻断 DLR 动态调用传播)
+                KeyValuePair<int, Models.CabinetAnchorModel>? activeCab = Tool.GetActiveCabinet((object)app, validCabinets, fallbackSingle: true);
+                if (activeCab.HasValue)
+                {
+                    targetCabinets.Add(activeCab.Value);
+                }
+            }
+            else
+            {
+                // 全表模式: 将该分类表所有已识别箱柜加入待处理队列
+                targetCabinets.AddRange(validCabinets);
+            }
+
+            // 校验目标箱柜列表是否非空
+            if (targetCabinets.Count == 0)
+            {
+                if (allowEmptySheetSkip) return true;
+                result.Success = false;
+                result.Message = "未能定位到当前光标所在的箱柜，请将光标置于目标箱柜区域后再试！";
+                return false;
+            }
+
+            // 提取列映射配置
+            var map = config.ColumnMapping ?? new ComponentGroupColumnMapping();
+            // B 列为数据起始列 (列索引 2)
+            int colStart = 2; // --硬编码: B 列起始索引--
+            // 动态计算最大所需列，确保至少完整覆盖到 Z 列 (Col 26) 及 CAD 句柄列 AE (Col 31)
+            int colEnd = Math.Max(31, Math.Max(map.CurrentCol, Math.Max(map.PolesCol, map.AppendixCol)));
+            int totalCols = colEnd - colStart + 1;
+
+            // 记录本分类表累计物理插入的新行数
+            int totalInsertedRowsInSheet = 0;
+            int totalCabinetsToProcess = targetCabinets.Count;
+
+            // 倒序遍历箱柜 (自底向上处理箱柜，下方箱柜插行绝对不影响上方箱柜的物理行号)
+            for (int cabIdx = totalCabinetsToProcess - 1; cabIdx >= 0; cabIdx--)
+            {
+                int k = targetCabinets[cabIdx].Key;
+                var anchor = targetCabinets[cabIdx].Value;
+
+                // 计算平滑进度百分比并实时通知
+                int processedIndex = totalCabinetsToProcess - cabIdx;
+                int percent = Math.Min(98, progressStart + (int)(processedIndex * (double)progressSpan / Math.Max(1, totalCabinetsToProcess)));
+                progressCallback?.Invoke(percent, $"[{sheetName}] 正在处理箱柜 [{k}] ({processedIndex}/{totalCabinetsToProcess})...");
+
+                // 直接复用已有锚点对象的行号，避免循环内 O(N^2) 全簿定义名称重复扫描
+                int detRow = anchor.Det != null ? Convert.ToInt32(anchor.Det.Row) : 0;
+                int subsumRow = anchor.Subsum != null ? Convert.ToInt32(anchor.Subsum.Row) : 0;
+                if (detRow <= 0 || subsumRow <= 0) continue;
+
+                // 计算元器件起始行与终止行
+                int compStartRow = detRow + 2;
+                int compEndRow = subsumRow - 1;
+                if (compStartRow > compEndRow) continue;
+
+                // 规则 7: 一次性批量读取元器件区域数据矩阵
+                int totalRows = compEndRow - compStartRow + 1;
+                dynamic range = sheet.Range[sheet.Cells[compStartRow, colStart], sheet.Cells[compEndRow, colEnd]];
+                object[,] data = ConvertTo2DArray(range.Value2, totalRows, totalCols);
+
+                // 1. 内存中提取该箱柜的一次元件列表
+                var components = new List<EleComponentDto>();
+                var existingGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int lastUsedIndex = 0;
+
+                // 计算各属性列在二维数组中的相对索引
+                int nameRel = map.NameCol - colStart + 1;
+                int normsRel = map.NormsCol - colStart + 1;
+                int qtyRel = map.QuantityCol - colStart + 1;
+                int curRel = map.CurrentCol - colStart + 1;
+                int poleRel = map.PolesCol - colStart + 1;
+                int tripRel = map.TrippingCol - colStart + 1;
+                int appRel = map.AppendixCol - colStart + 1;
+
+                // 遍历解析每行一次元件
+                for (int r = 1; r <= totalRows; r++)
+                {
+                    string eleName = data[r, nameRel]?.ToString()?.Trim() ?? "";
+                    string eleNorms = data[r, normsRel]?.ToString()?.Trim() ?? "";
+                    string rawQty = data[r, qtyRel]?.ToString()?.Trim() ?? "0";
+                    string eleCurrent = data[r, curRel]?.ToString()?.Trim() ?? "";
+                    string elePoles = data[r, poleRel]?.ToString()?.Trim() ?? "";
+                    string eleTripping = data[r, tripRel]?.ToString()?.Trim() ?? "";
+                    string eleAppendix = data[r, appRel]?.ToString()?.Trim() ?? "";
+
+                    // 收集已有型号用于二次元件组查重
+                    if (!string.IsNullOrEmpty(eleNorms))
+                    {
+                        existingGroupNames.Add(eleNorms);
+                    }
+
+                    // 跳过空白行
+                    if (string.IsNullOrEmpty(eleName) && string.IsNullOrEmpty(eleNorms)) continue;
+
+                    lastUsedIndex = r;
+                    int.TryParse(rawQty, out int eleNums);
+                    if (eleNums <= 0) eleNums = 1;
+
+                    components.Add(new EleComponentDto
+                    {
+                        RowIndex = compStartRow + r - 1,
+                        EleName = eleName,
+                        EleNorms = eleNorms,
+                        EleNums = eleNums,
+                        EleCurrent = eleCurrent,
+                        ElePoles = elePoles,
+                        EleTripping = eleTripping,
+                        EleAppendix = eleAppendix
+                    });
+                }
+
+                // 2. 评估规则管道并按开关执行名称查重
+                var poolResults = PipelineEvaluator.EvaluateRulesWithResourcePool(
+                    activeRules,
+                    components,
+                    out _,
+                    out _,
+                    config.SmartMatchGroups);
+                var matchedList = new List<RuleMatchResult>();
+
+                foreach (var match in poolResults)
+                {
+                    if (config.EnableDeduplication && existingGroupNames.Contains(match.TargetGroup))
+                    {
+                        result.SkippedDuplicateCount++;
+                        result.Details.Add($"[{sheetName}] 箱柜 [{k}] 已存在元件组 [{match.TargetGroup}]，已自动跳过重复插入。");
+                        continue;
+                    }
+                    matchedList.Add(match);
+                }
+
+                // 若未命中任何新规则则计入已处理箱柜并继续下一台
+                if (matchedList.Count == 0)
+                {
+                    result.Details.Add($"[{sheetName}] 箱柜 [{k}] 未匹配到任何新的二次元件组规则。");
+                    result.ProcessedCabinets++;
+                    continue;
+                }
+
+                // 3. 规则 6: 元件组放在元器件最下方，优先复用现有空行，仅空行不足时按差额插行
+                int lastUsedRow = lastUsedIndex > 0 ? (compStartRow + lastUsedIndex - 1) : (compStartRow - 1);
+                int availableEmptyRows = Math.Max(0, compEndRow - lastUsedRow);
+                int reqCount = matchedList.Count;
+
+                if (reqCount > availableEmptyRows)
+                {
+                    int rowsToInsert = reqCount - availableEmptyRows;
+                    dynamic insertRange = sheet.Range[$"A{subsumRow}:A{subsumRow + rowsToInsert - 1}"];
+                    // 执行下移插行 (-4121: xlShiftDown)
+                    insertRange.EntireRow.Insert(-4121); // --硬编码: xlShiftDown--
+                    subsumRow += rowsToInsert;
+                    compEndRow = subsumRow - 1;
+                    totalInsertedRowsInSheet += rowsToInsert;
+                }
+
+                // 4. 规则 7: 二维数组矩阵一次性批量写入二次元件组
+                int currentWriteRow = lastUsedRow + 1;
+                string handleA = "";
+                string handleB = "";
+                try { handleA = sheet.Cells[detRow, 30].Value?.ToString() ?? ""; } catch { }
+                try { handleB = sheet.Cells[detRow, 31].Value?.ToString() ?? ""; } catch { }
+
+                int batchWriteCols = colEnd - colStart + 1;
+                object[,] batchValues = new object[reqCount, batchWriteCols];
+                object[,] formulaA = new object[reqCount, 1];
+
+                // 在内存中组装序号公式向量与数值二维矩阵
+                for (int mIdx = 0; mIdx < reqCount; mIdx++)
+                {
+                    var match = matchedList[mIdx];
+                    formulaA[mIdx, 0] = $"=ROW()-ROW(A${detRow + 1})"; // --硬编码: 动态序号公式表达式--
+                    batchValues[mIdx, map.CategoryCol - colStart] = config.DefaultCategoryText;
+                    batchValues[mIdx, map.NormsCol - colStart] = match.TargetGroup;
+                    batchValues[mIdx, map.UnitCol - colStart] = config.DefaultUnitText;
+                    batchValues[mIdx, map.QuantityCol - colStart] = match.Quantity;
+                    if (!string.IsNullOrEmpty(handleA)) batchValues[mIdx, 30 - colStart] = handleA;
+                    if (!string.IsNullOrEmpty(handleB)) batchValues[mIdx, 31 - colStart] = handleB;
+
+                    result.InsertedGroupsCount++;
+                    result.Details.Add($"[{sheetName}] 箱柜 [{k}] 成功在行 {currentWriteRow + mIdx} 写入二次元件组: [{match.TargetGroup}]，套数: {match.Quantity} 套");
+                }
+
+                // 一次性写入 A 列序号公式与 B~AE 列数据矩阵
+                dynamic aRange = sheet.Range[sheet.Cells[currentWriteRow, 1], sheet.Cells[currentWriteRow + reqCount - 1, 1]];
+                aRange.Formula = formulaA;
+                dynamic dataRange = sheet.Range[sheet.Cells[currentWriteRow, colStart], sheet.Cells[currentWriteRow + reqCount - 1, colEnd]];
+                dataRange.Value2 = batchValues;
+
+                result.ProcessedCabinets++;
+
+                // 刷新该箱柜明细与计费区域联动公式 (规则 8)
+                int tolsumRow = anchor.Tolsum != null ? Convert.ToInt32(anchor.Tolsum.Row) : (subsumRow + 5);
+                RefreshCabinetFeeAreaFormulas(sheet, detRow, compStartRow, subsumRow, tolsumRow);
+            }
+
+            // 5. 仅当本表实际产生过物理插行时，刷新本表定义名称并失效缓存
+            if (totalInsertedRowsInSheet > 0)
+            {
+                progressCallback?.Invoke(Math.Min(98, progressStart + progressSpan), $"[{sheetName}] 正在校准定义名称与公式自愈...");
+                Tool.FixAndFillCabinetNamesForSheet(sheet);
+                Tool.InvalidateSheetCabinetsCache(sheetName);
+            }
+
+            // 记录已成功处理的分类工作表计数
+            result.ProcessedSheets++;
+            return true;
         }
 
         /// <summary>

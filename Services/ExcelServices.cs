@@ -139,6 +139,18 @@ namespace ExcelAddInDemo
         // 智能辅材与壳体计算窗口静态单例引用 (可空)
         private static Forms.CabinetAuxCalcForm? _cabinetAuxCalcForm;
 
+        // 辅材壳体更新参数确认小窗静态单例引用 (可空)
+        private static Forms.CabinetAuxQuickUpdateForm? _cabinetAuxQuickUpdateForm;
+
+        // 当前箱柜填写 360x700 伴随式瀑布流小窗静态单例引用 (可空)
+        private static Forms.CabinetAuxQuickPanelForm? _cabinetAuxQuickPanelForm;
+
+        /// <summary>
+        /// 指示「当前箱柜填写」360×700 伴随小窗当前是否处于打开且可见状态 (供事件钩子快速短路)
+        /// </summary>
+        public static bool IsCabinetAuxQuickPanelVisible =>
+            _cabinetAuxQuickPanelForm != null && !_cabinetAuxQuickPanelForm.IsDisposed && _cabinetAuxQuickPanelForm.Visible;
+
         /// <summary>
         /// 安全展示非模态窗体，保证弹出时 Excel 依然处于可编辑交互状态
         /// </summary>
@@ -320,6 +332,103 @@ namespace ExcelAddInDemo
             {
                 // 捕获异常防止程序闪退
                 System.Windows.Forms.MessageBox.Show($"弹出智能辅材与壳体计算窗口失败: {ex.Message}", "系统提示", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
+        /// 弹出「更新当前分类 / 更新所有分类」参数确认小窗 (前置严格合规校验，不符合直接弹窗阻断)
+        /// </summary>
+        /// <param name="allCategories">true=更新所有分类，false=更新当前分类</param>
+        public static void ShowCabinetAuxQuickUpdateDialog(bool allCategories)
+        {
+            try
+            {
+                // 1. 执行前置合规校验，不合法直接弹窗阻断而不打开确认小窗
+                var check = ValidateAuxBatchUpdateTarget(allCategories);
+                if (!check.Valid)
+                {
+                    System.Windows.Forms.MessageBox.Show(check.ErrorMessage, "合规校验提示", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // 2. 若窗体已打开且未释放，直接切换更新范围并置前激活
+                if (_cabinetAuxQuickUpdateForm != null && !_cabinetAuxQuickUpdateForm.IsDisposed)
+                {
+                    _cabinetAuxQuickUpdateForm.SwitchScope(allCategories, check.TargetSheetName);
+                    if (_cabinetAuxQuickUpdateForm.WindowState == System.Windows.Forms.FormWindowState.Minimized)
+                    {
+                        _cabinetAuxQuickUpdateForm.WindowState = System.Windows.Forms.FormWindowState.Normal;
+                    }
+                    _cabinetAuxQuickUpdateForm.Activate();
+                    return;
+                }
+
+                // 3. 创建并展示非模态确认小窗
+                ShowModelessForm(ref _cabinetAuxQuickUpdateForm, () => new Forms.CabinetAuxQuickUpdateForm(allCategories, check.TargetSheetName));
+            }
+            catch (Exception ex)
+            {
+                // 全局捕获异常防止闪退
+                System.Windows.Forms.MessageBox.Show($"弹出辅材壳体更新确认小窗失败: {ex.Message}", "系统提示", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
+        /// 弹出「当前箱柜填写」360×700px 瀑布流伴随联动小窗 (非模态置顶，随 Excel 选区自动刷新)
+        /// </summary>
+        public static void ShowCabinetAuxQuickPanelDialog()
+        {
+            try
+            {
+                // 以非模态方式展示 360x700 伴随小窗，保持 Excel 处于自由选区交互状态
+                ShowModelessForm(ref _cabinetAuxQuickPanelForm, () => new Forms.CabinetAuxQuickPanelForm());
+            }
+            catch (Exception ex)
+            {
+                // 捕获异常防止程序闪退
+                System.Windows.Forms.MessageBox.Show($"弹出当前箱柜填写小窗失败: {ex.Message}", "系统提示", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
+        /// 通知 360×700 当前箱柜小窗：Excel 选区发生变动
+        /// </summary>
+        public static void NotifyCabinetAuxQuickPanelSelectionChanged(string sheetName, int row)
+        {
+            // 仅当小窗处于打开可见状态时转发防抖刷新请求
+            if (!IsCabinetAuxQuickPanelVisible) return;
+            _cabinetAuxQuickPanelForm!.OnExcelSelectionChanged(sheetName, row);
+        }
+
+        /// <summary>
+        /// 通知 360×700 当前箱柜小窗：Excel 活动工作表切换
+        /// </summary>
+        public static void NotifyCabinetAuxQuickPanelSheetActivated(string sheetName)
+        {
+            // 仅当小窗处于打开可见状态时转发刷新请求
+            if (!IsCabinetAuxQuickPanelVisible) return;
+            _cabinetAuxQuickPanelForm!.OnExcelSheetActivated(sheetName);
+        }
+
+        /// <summary>
+        /// 通知 360×700 当前箱柜小窗：Excel 单元格内容编辑变动
+        /// </summary>
+        public static void NotifyCabinetAuxQuickPanelSheetChanged(string sheetName, int row)
+        {
+            // 仅当小窗处于打开可见状态时转发强制重算请求
+            if (!IsCabinetAuxQuickPanelVisible) return;
+            _cabinetAuxQuickPanelForm!.OnExcelSheetCellChanged(sheetName, row);
+        }
+
+        /// <summary>
+        /// 通知 360×700 当前箱柜小窗：定额规则已被外部（原大界面或批量更新小窗）修改并保存
+        /// </summary>
+        public static void NotifyCabinetAuxRulesChanged()
+        {
+            // 若 360×700 小窗未销毁且可见，立即同步最新规则并重算当前箱柜
+            if (_cabinetAuxQuickPanelForm != null && !_cabinetAuxQuickPanelForm.IsDisposed)
+            {
+                _cabinetAuxQuickPanelForm.NotifyRulesExternallyUpdated();
             }
         }
 

@@ -1306,11 +1306,15 @@
 
         <!-- 底部主生成按钮与流光动效进度条区 -->
         <div class="sandbox-footer">
-          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px;">
-            <span>生成范围:</span>
-            <el-radio-group v-model="batchScope" size="small" :disabled="isExecuting">
-              <el-radio :label="true">当前选中箱柜</el-radio>
-              <el-radio :label="false">全表所有箱柜</el-radio>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px;">
+            <span style="white-space: nowrap;">生成范围:</span>
+            <el-radio-group v-model="batchScope" size="small" :disabled="isExecuting" style="display: flex; flex-wrap: wrap; gap: 4px;">
+              <!-- 单柜生成 -->
+              <el-radio label="activeCabinet" style="margin-right: 6px;">当前选中箱柜</el-radio>
+              <!-- 当前分类表全表生成 -->
+              <el-radio label="currentSheet" style="margin-right: 6px;">当前分类全部</el-radio>
+              <!-- 全部项目分类表批量生成 -->
+              <el-radio label="allCategories" style="margin-right: 0;">全部项目分类</el-radio>
             </el-radio-group>
           </div>
 
@@ -1627,8 +1631,8 @@
         const testComponents = ref([]);
         // 沙盒测试结果
         const testResult = ref({ totalComponents: 0, matchedRules: [], logs: [] });
-        // 生成范围 (true: 仅当前箱柜, false: 全表)
-        const batchScope = ref(true);
+        // 生成范围 ('activeCabinet': 仅当前箱柜, 'currentSheet': 当前分类全部, 'allCategories': 全部项目分类)
+        const batchScope = ref('activeCabinet');
         // 是否正在执行批量生成
         const isExecuting = ref(false);
         // 批量生成动态进度对象
@@ -2404,16 +2408,35 @@
         const executeBatchGenerate = () => {
           // 防重复点击拦截
           if (isExecuting.value) return;
-          // 激活加载执行状态
-          isExecuting.value = true;
-          // 初始化进度状态
-          execProgress.value = { percent: 0, statusText: '正在准备执行环境与箱柜锚点...' };
-          // 发送批量执行指令
-          postMessageToHost({
-            action: 'executeBatch',
-            config: config.value,
-            activeCabinetOnly: batchScope.value
-          });
+          // 真正投递执行任务给宿主
+          const dispatchExecute = () => {
+            // 激活加载执行状态
+            isExecuting.value = true;
+            // 初始化进度状态
+            execProgress.value = { percent: 0, statusText: '正在准备执行环境与箱柜锚点...' };
+            // 发送批量执行指令 (传递三态作用域)
+            postMessageToHost({
+              action: 'executeBatch',
+              config: config.value,
+              scope: batchScope.value
+            });
+          };
+
+          // 全项目分类批量生成前二次确认，防止误触全表插行
+          if (batchScope.value === 'allCategories') {
+            ElementPlus.ElMessageBox.confirm(
+              '即将按当前规则配置遍历工程中的【全部项目分类表】批量生成二次元件组，是否继续？',
+              '确认生成全部项目分类',
+              { confirmButtonText: '确定生成', cancelButtonText: '取消', type: 'warning' }
+            ).then(() => {
+              // 确认后启动执行
+              dispatchExecute();
+            }).catch(() => {});
+            return;
+          }
+
+          // 其余范围直接启动生成
+          dispatchExecute();
         };
 
         // 窗口无模态平滑拖拽处理 (基于 PointerEvents + rAF 节流，彻底杜绝 Win32 模态循环死锁与 Excel 崩溃)

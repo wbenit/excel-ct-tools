@@ -36,6 +36,54 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 点击 Ribbon「识别极数电流」主按钮：读取本地配置直接识别选中单列并写回 Excel（成功写状态栏，失败弹窗）
+        /// </summary>
+        public static void ExecuteQuickModelParamParse()
+        {
+            try
+            {
+                // 加载并规范化当前本地保存的型号识别配置
+                var controller = new Controllers.ModelParamParserController();
+                var activeConfig = controller.LoadConfig();
+
+                // 调用批量识别引擎处理当前选区并回填结果
+                var batchResult = ExecuteBatchModelParse(activeConfig);
+                if (batchResult.Success)
+                {
+                    // 成功时仅在 Excel 左下角状态栏轻量提示，不弹窗打断用户操作
+                    try
+                    {
+                        dynamic? app = ExcelDna.Integration.ExcelDnaUtil.Application;
+                        if (app != null)
+                        {
+                            app.StatusBar = $"✓ {batchResult.Message}";
+                        }
+                    }
+                    catch { }
+                }
+                else
+                {
+                    // 校验不通过或执行失败时弹窗提醒原因
+                    System.Windows.Forms.MessageBox.Show(
+                        batchResult.Message,
+                        "识别极数电流",
+                        System.Windows.Forms.MessageBoxButtons.OK,
+                        System.Windows.Forms.MessageBoxIcon.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录异常日志并弹出错误提示
+                LogHelper.WriteLog($"[ExcelServices] ExecuteQuickModelParamParse 异常: {ex.Message}");
+                System.Windows.Forms.MessageBox.Show(
+                    $"识别极数电流失败: {ex.Message}",
+                    "错误",
+                    System.Windows.Forms.MessageBoxButtons.OK,
+                    System.Windows.Forms.MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
         /// 元器件名称/类别解析核心逻辑: 中文强直通 -> 清洗预处理 -> 漏电预检 -> 全字典长词降序优先匹配 -> 单双字母边界防护 -> 漏电自动升格
         /// </summary>
         /// <param name="rawModel">原始型号文本</param>
@@ -204,6 +252,41 @@ namespace ExcelAddInDemo
 
             // 兜底返回原文本
             return rawModel;
+        }
+
+        /// <summary>
+        /// 仅移除已识别的元器件名称代号（保留壳架后缀如 -40），并折叠多余空白
+        /// </summary>
+        private static string RemoveCategoryCodeForParams(string rawModel, string matchedCode)
+        {
+            // 先执行代号精准遮蔽替换为空格
+            string masked = MaskMatchedCategoryCode(rawModel, matchedCode);
+            // 将连续空白折叠为单个空格并去除首尾空白
+            return Regex.Replace(masked, @"\s+", " ").Trim();
+        }
+
+        /// <summary>
+        /// 在电流匹配前将已识别到的极数原始文本替换为空，并折叠多余空白
+        /// </summary>
+        private static string RemoveMatchedPoleText(string sourceText, string matchedPoleRaw)
+        {
+            if (string.IsNullOrWhiteSpace(sourceText)) return string.Empty;
+            // 未捕获到具体原始文本时直接返回清理空白后的源串
+            if (string.IsNullOrWhiteSpace(matchedPoleRaw))
+            {
+                return Regex.Replace(sourceText, @"\s+", " ").Trim();
+            }
+
+            // 查找极数原始匹配文本的首次出现位置（不区分大小写）
+            int idx = sourceText.IndexOf(matchedPoleRaw, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                // 将极数片段替换为空格，防止两侧字符直接粘连
+                string replaced = sourceText.Substring(0, idx) + " " + sourceText.Substring(idx + matchedPoleRaw.Length);
+                return Regex.Replace(replaced, @"\s+", " ").Trim();
+            }
+
+            return Regex.Replace(sourceText, @"\s+", " ").Trim();
         }
 
         /// <summary>
@@ -449,11 +532,13 @@ namespace ExcelAddInDemo
         /// <param name="rawModel">原始型号文本</param>
         /// <param name="config">配置对象</param>
         /// <param name="hitRuleTitle">命中的规则标题</param>
-        /// <returns>提取出的极数结果（如 3P 或 3）</returns>
-        public static string ParsePoles(string rawModel, ModelParserConfig config, out string hitRuleTitle)
+        /// <param name="matchedRawText">在文本中实际命中的极数原始片段 (供电流识别前移除)</param>
+        /// <returns>提取出的极数结果（如 3, 1N, 3N）</returns>
+        public static string ParsePoles(string rawModel, ModelParserConfig config, out string hitRuleTitle, out string matchedRawText)
         {
-            // 初始化命中规则输出变量
+            // 初始化命中规则与原始匹配文本输出变量
             hitRuleTitle = string.Empty;
+            matchedRawText = string.Empty;
             // 校验输入字符串是否为空
             if (string.IsNullOrWhiteSpace(rawModel)) return string.Empty;
 
@@ -468,8 +553,8 @@ namespace ExcelAddInDemo
                     // 若当前顺位规则被用户禁用，则跳过
                     if (!rule.Enabled) continue;
 
-                    // 尝试使用当前规则提取极数
-                    string extracted = TryExtractPoleByRule(cleanText, rule);
+                    // 尝试使用当前规则提取极数及命中的原始片段
+                    string extracted = TryExtractPoleByRule(cleanText, rule, out string rawMatchedSpan);
 
                     // 检查是否提取到了非空内容
                     if (!string.IsNullOrWhiteSpace(extracted))
@@ -477,9 +562,10 @@ namespace ExcelAddInDemo
                         // 3. 后置标称白名单校验 (如过滤 8P, 99P 等非标极数)
                         if (ValidatePoleWhitelist(extracted, config))
                         {
-                            // 记录命中的顺位规则标题
+                            // 记录命中的顺位规则标题与原始匹配片段
                             hitRuleTitle = rule.Title;
-                            // 格式化输出 (3P 或 3)
+                            matchedRawText = rawMatchedSpan;
+                            // 格式化输出 (统一去除 P、+ 和空格，如 3, 1N, 3N)
                             return FormatPoleOutput(extracted, config.PoleFormat);
                         }
                     }
@@ -491,13 +577,21 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 电流解析核心逻辑: 提取出最小电流与最大电流 (支持区间 2.5-4A 分流及单值 100A 同值)
+        /// 兼容保留原有 3 参数 ParsePoles 接口签名
         /// </summary>
-        /// <param name="rawModel">原始型号文本</param>
+        public static string ParsePoles(string rawModel, ModelParserConfig config, out string hitRuleTitle)
+        {
+            return ParsePoles(rawModel, config, out hitRuleTitle, out _);
+        }
+
+        /// <summary>
+        /// 电流解析核心逻辑: 经历前置排除 -> 按顺位短路匹配 (首条合规规则即停止) -> 取绝对值与白名单校验 -> 取最小值
+        /// </summary>
+        /// <param name="rawModel">已去除名称与极数的型号文本</param>
         /// <param name="config">配置对象</param>
         /// <param name="hitRuleTitle">命中的规则标题</param>
-        /// <param name="candidateList">所有被成功提取并符合白名单的候选电流值</param>
-        /// <returns>提取出的最小电流与最大电流元组 (MinCurrent, MaxCurrent)</returns>
+        /// <param name="candidateList">命中顺位规则内通过白名单的候选电流值</param>
+        /// <returns>提取出的最小电流与空最大电流元组 (MinCurrent, "")</returns>
         public static (string MinCurrent, string MaxCurrent) ParseCurrentMinMax(string rawModel, ModelParserConfig config, out string hitRuleTitle, out List<string> candidateList)
         {
             // 初始化命中规则输出变量
@@ -511,10 +605,10 @@ namespace ExcelAddInDemo
             // 1. 前置必去项与负向排除过滤 (如将 100mA, 10kA, 220V 掩码，避免误提取为额定电流)
             string cleanText = MaskCurrentExclusions(rawModel, config.CurrentExcludeKeywords);
 
-            // 存储收集到的所有合法数值及其规则来源
+            // 存储首条合规顺位规则命中的所有合法数值
             var validCandidates = new List<(double Value, string OriginalStr, string RuleTitle)>();
 
-            // 2. 依次遍历用户配置的所有启用电流顺位规则
+            // 2. 依次遍历用户配置的所有启用电流顺位规则，命中即停止 (顺位短路)
             if (config.CurrentPipeline != null)
             {
                 foreach (var rule in config.CurrentPipeline)
@@ -524,26 +618,34 @@ namespace ExcelAddInDemo
 
                     // 从清洗后的文本中提取符合该规则的所有候选原始字符串
                     var rawMatches = ExtractRawCurrentCandidatesByRule(cleanText, rule);
+                    var ruleCandidates = new List<(double Value, string OriginalStr, string RuleTitle)>();
 
                     foreach (var rawMatch in rawMatches)
                     {
-                        // 若无法转为 int，固定提取数字；若为区间，则展开两个端点数字
+                        // 提取数值并统一取绝对值 (防止连字符被解析为负数)
                         var numericValues = ExtractPureNumbersFromMatch(rawMatch);
 
                         foreach (var numVal in numericValues)
                         {
                             string numStr = numVal.ToString("0.###", CultureInfo.InvariantCulture);
 
-                            // 3. 后置标称范围白名单校验 (如过滤 99 等非标数值)
+                            // 3. 后置标称范围白名单校验 (如过滤 0.03、99 等非标数值)
                             if (ValidateCurrentWhitelist(numStr, config))
                             {
                                 // 防止同一规则重复添加完全相同的值
-                                if (!validCandidates.Exists(c => Math.Abs(c.Value - numVal) < 0.0001))
+                                if (!ruleCandidates.Exists(c => Math.Abs(c.Value - numVal) < 0.0001))
                                 {
-                                    validCandidates.Add((numVal, numStr, rule.Title));
+                                    ruleCandidates.Add((numVal, numStr, rule.Title));
                                 }
                             }
                         }
+                    }
+
+                    // 只要当前顺位规则产生了合规候选，立即采用并停止后续顺位规则
+                    if (ruleCandidates.Count > 0)
+                    {
+                        validCandidates.AddRange(ruleCandidates);
+                        break;
                     }
                 }
             }
@@ -560,31 +662,22 @@ namespace ExcelAddInDemo
                 candidateList.Add(item.OriginalStr);
             }
 
-            // 4. 计算最小电流与最大电流候选
+            // 4. 在命中规则的候选中取最小电流
             var minItem = validCandidates[0];
-            var maxItem = validCandidates[0];
             for (int i = 1; i < validCandidates.Count; i++)
             {
-                // 寻找最小值
                 if (validCandidates[i].Value < minItem.Value)
                 {
                     minItem = validCandidates[i];
-                }
-                // 寻找最大值
-                if (validCandidates[i].Value > maxItem.Value)
-                {
-                    maxItem = validCandidates[i];
                 }
             }
 
             // 记录命中的规则名称
             hitRuleTitle = minItem.RuleTitle;
 
-            // 5. 格式化输出 (根据配置决定是否带 A)
-            string minFormatted = FormatCurrentOutput(minItem.OriginalStr, config.CurrentFormat);
-            string maxFormatted = FormatCurrentOutput(maxItem.OriginalStr, config.CurrentFormat);
-
-            return (minFormatted, maxFormatted);
+            // 5. 统一输出纯数字格式，最大电流已废弃固定置空
+            string minFormatted = FormatCurrentOutput(minItem.OriginalStr, "NumberOnly");
+            return (minFormatted, string.Empty);
         }
 
         /// <summary>
@@ -700,30 +793,33 @@ namespace ExcelAddInDemo
                 return result;
             }
 
-            // 0.2 核心防护：对原始型号中已识别命中的系列代号（如 CJ20, DZ47）进行安全遮蔽
-            // 使 CJ20 中的数字 20 彻底不参与后续极数与电流流水线的提取计算，彻底根治误判
-            string textForParams = MaskMatchedCategoryCode(rawModel ?? string.Empty, matchedCode);
+            // 0.2 核心防护：先仅移除已识别命中的名称特征代号（保留壳架后缀如 -40）
+            string textAfterCategory = RemoveCategoryCodeForParams(rawModel ?? string.Empty, matchedCode);
 
-            // 1. 执行极数流水线解析 (使用遮蔽后的安全文本)
-            result.Pole = ParsePoles(textForParams, config, out string hitPole);
+            // 1. 执行极数流水线解析，同时获取实际命中的极数原始片段
+            result.Pole = ParsePoles(textAfterCategory, config, out string hitPole, out string matchedPoleRaw);
             result.HitPoleRule = hitPole;
 
-            // 2. 执行电流流水线解析 (使用遮蔽后的安全文本，分别提取最小电流与最大电流)
-            var (minCur, maxCur) = ParseCurrentMinMax(textForParams, config, out string hitCurrent, out var candidateList);
+            // 2. 电流匹配前将极数原始片段也替换为空，得到干净的电流待匹配文本
+            string textForCurrent = RemoveMatchedPoleText(textAfterCategory, matchedPoleRaw);
+            result.CurrentCleanModel = textForCurrent;
+
+            // 3. 执行电流流水线解析 (顺位短路 + 绝对值提取 + 纯数字最小电流)
+            var (minCur, _) = ParseCurrentMinMax(textForCurrent, config, out string hitCurrent, out var candidateList);
             result.MinCurrent = minCur;
-            result.MaxCurrent = maxCur;
+            result.MaxCurrent = string.Empty;
             result.Current = minCur; // 兼容旧字段
             result.HitCurrentRule = hitCurrent;
             result.CandidateCurrents = candidateList;
 
-            // 3. 执行脱扣方式流水线解析 (使用遮蔽后的安全文本)
-            result.TripMode = ParseTripMode(textForParams, config, out string hitTrip);
+            // 4. 执行脱扣方式流水线解析 (基于去名称后的文本，避免 33002/3200 等代号被极数清洗误删)
+            result.TripMode = ParseTripMode(textAfterCategory, config, out string hitTrip);
             result.HitTripModeRule = hitTrip;
 
             // 综合评估解析结果状态
             bool hasCat = !string.IsNullOrWhiteSpace(result.Category);
             bool hasPole = !string.IsNullOrWhiteSpace(result.Pole);
-            bool hasCur = !string.IsNullOrWhiteSpace(result.MinCurrent) || !string.IsNullOrWhiteSpace(result.MaxCurrent);
+            bool hasCur = !string.IsNullOrWhiteSpace(result.MinCurrent);
             bool hasTrip = !string.IsNullOrWhiteSpace(result.TripMode);
 
             // 四项核心要素判定：若识别到类别且极数与电流均有效识别，记为 Success
@@ -780,36 +876,62 @@ namespace ExcelAddInDemo
                     return batchResult;
                 }
 
-                // 规范化列名 (分类明细表标准: B=Name, W=Current, X=Poles, Y=trip)
-                string colSrc = string.IsNullOrWhiteSpace(config.SourceColumn) ? "C" : config.SourceColumn.Trim().ToUpper();
-                string colCat = string.IsNullOrWhiteSpace(config.CategoryColumn) ? string.Empty : config.CategoryColumn.Trim().ToUpper();
-                string colMinCur = string.IsNullOrWhiteSpace(config.MinCurrentColumn) ? "W" : config.MinCurrentColumn.Trim().ToUpper();
-                string colMaxCur = string.IsNullOrWhiteSpace(config.MaxCurrentColumn) ? string.Empty : config.MaxCurrentColumn.Trim().ToUpper();
-                string colPole = string.IsNullOrWhiteSpace(config.PoleColumn) ? "X" : config.PoleColumn.Trim().ToUpper();
-                string colTrip = string.IsNullOrWhiteSpace(config.TripModeColumn) ? "Y" : config.TripModeColumn.Trim().ToUpper();
-
-                // 校验列映射冲突，防止相互覆盖
-                string? conflictErr = CheckColumnConflicts(colSrc, colCat, colMinCur, colMaxCur, colPole, colTrip);
-                // 若存在重复列则终止执行
-                if (conflictErr != null)
+                // 0. 根据当前活动工作表类型路由写死输出列 (不支持的工作表直接报错阻断)
+                if (!ResolveWorksheetOutputColumns(activeWb, activeSheet, out string sheetTypeLabel, out string colCat, out string colMinCur, out string colPole, out string colTrip, out string routeErr))
                 {
-                    // 记录失败状态
                     batchResult.Success = false;
-                    // 记录冲突原因
-                    batchResult.Message = conflictErr;
-                    // 返回错误结果
+                    batchResult.Message = routeErr;
                     return batchResult;
                 }
-
-                // ==================== 0. 自动根据配置在工作表第 5 行对应列写入表头 ====================
-                AddModelParserHeadersToExcel(config);
 
                 // 获取用户在 Excel 中当前选中的区域 (Selection)
                 dynamic? selection = app.Selection;
                 if (selection == null)
                 {
                     batchResult.Success = false;
-                    batchResult.Message = "请先在 Excel 中选择需要识别的单元格或行区域";
+                    batchResult.Message = "请先在 Excel 中选中单列源型号单元格区域";
+                    return batchResult;
+                }
+
+                // 1. 校验选区必须为单列且所有多选区处于同一列
+                int srcColIndex = -1;
+                foreach (dynamic area in selection.Areas)
+                {
+                    int areaColCount = (int)area.Columns.Count;
+                    int areaCol = (int)area.Column;
+                    // 不允许选中多列，避免目标列错位
+                    if (areaColCount != 1)
+                    {
+                        batchResult.Success = false;
+                        batchResult.Message = "请仅选中单列源型号单元格区域，不支持跨多列同时识别！";
+                        return batchResult;
+                    }
+                    if (srcColIndex < 0)
+                    {
+                        srcColIndex = areaCol;
+                    }
+                    else if (srcColIndex != areaCol)
+                    {
+                        batchResult.Success = false;
+                        batchResult.Message = "多个选区必须位于同一列，请重新选择单列源型号区域！";
+                        return batchResult;
+                    }
+                }
+
+                if (srcColIndex <= 0)
+                {
+                    batchResult.Success = false;
+                    batchResult.Message = "未检测到有效的源型号选区";
+                    return batchResult;
+                }
+
+                // 将选中列索引转为列字母，并与当前工作表写死输出列做冲突校验
+                string colSrc = GetExcelColumnLetter(srcColIndex);
+                string? conflictErr = CheckColumnConflicts(colSrc, colCat, colMinCur, string.Empty, colPole, colTrip);
+                if (conflictErr != null)
+                {
+                    batchResult.Success = false;
+                    batchResult.Message = $"选中的源型号列 [{colSrc}] 与当前【{sheetTypeLabel}】固定输出列冲突：{conflictErr}";
                     return batchResult;
                 }
 
@@ -821,7 +943,7 @@ namespace ExcelAddInDemo
                 // 判断名称覆盖模式是否仅填充空单元格
                 bool onlyEmptyCat = string.Equals(config.CategoryOverwriteMode, "OnlyEmpty", StringComparison.OrdinalIgnoreCase);
 
-                // 遍历当前选择的所有选区 (支持单个连续选区或按住 Ctrl 的多选区)
+                // 遍历当前选择的所有选区 (支持单个连续选区或按住 Ctrl 的同列多选区)
                 foreach (dynamic area in selection.Areas)
                 {
                     // 获取当前选区的起始物理行号与总行数
@@ -837,32 +959,16 @@ namespace ExcelAddInDemo
                     dynamic srcRange = activeSheet.Range[$"{colSrc}{startRow}:{colSrc}{endRow}"];
                     object[,] rawArray = ConvertTo2DArray(srcRange.Value2, rowCount);
 
-                    // 若配置了名称输出列，提前整块读入已有名称数据 (供覆盖模式判断)
-                    object[,]? existCatArray = null;
-                    if (!string.IsNullOrWhiteSpace(colCat))
-                    {
-                        dynamic catRange = activeSheet.Range[$"{colCat}{startRow}:{colCat}{endRow}"];
-                        existCatArray = ConvertTo2DArray(catRange.Value2, rowCount);
-                    }
-
-                    // 预先整块读入各参数列原有数据 (针对“仅匹配名称”元器件，严格遵循【内容不变】原则保留原有单元格值)
-                    object[,]? existMinCurArray = !string.IsNullOrWhiteSpace(colMinCur)
-                        ? ConvertTo2DArray(activeSheet.Range[$"{colMinCur}{startRow}:{colMinCur}{endRow}"].Value2, rowCount)
-                        : null;
-                    object[,]? existMaxCurArray = (!string.IsNullOrWhiteSpace(colMaxCur) && colMaxCur != colMinCur)
-                        ? ConvertTo2DArray(activeSheet.Range[$"{colMaxCur}{startRow}:{colMaxCur}{endRow}"].Value2, rowCount)
-                        : null;
-                    object[,]? existPoleArray = !string.IsNullOrWhiteSpace(colPole)
-                        ? ConvertTo2DArray(activeSheet.Range[$"{colPole}{startRow}:{colPole}{endRow}"].Value2, rowCount)
-                        : null;
-                    object[,]? existTripArray = !string.IsNullOrWhiteSpace(colTrip)
-                        ? ConvertTo2DArray(activeSheet.Range[$"{colTrip}{startRow}:{colTrip}{endRow}"].Value2, rowCount)
-                        : null;
+                    // 整块读入已有名称数据 (供覆盖模式判断)
+                    object[,] existCatArray = ConvertTo2DArray(activeSheet.Range[$"{colCat}{startRow}:{colCat}{endRow}"].Value2, rowCount);
+                    // 预先整块读入各参数列原有数据 (针对“仅匹配名称”元器件，保留原有单元格值)
+                    object[,] existMinCurArray = ConvertTo2DArray(activeSheet.Range[$"{colMinCur}{startRow}:{colMinCur}{endRow}"].Value2, rowCount);
+                    object[,] existPoleArray = ConvertTo2DArray(activeSheet.Range[$"{colPole}{startRow}:{colPole}{endRow}"].Value2, rowCount);
+                    object[,] existTripArray = ConvertTo2DArray(activeSheet.Range[$"{colTrip}{startRow}:{colTrip}{endRow}"].Value2, rowCount);
 
                     // ==================== 2. 在内存中创建当前选区对应的目标二维数组 ====================
                     object[,] categoryArray = new object[rowCount, 1];
                     object[,] minCurrentArray = new object[rowCount, 1];
-                    object[,] maxCurrentArray = new object[rowCount, 1];
                     object[,] poleArray = new object[rowCount, 1];
                     object[,] tripArray = new object[rowCount, 1];
 
@@ -876,11 +982,10 @@ namespace ExcelAddInDemo
                         // 若为空行则继承并保留各列原有单元格内容，绝不盲目清空
                         if (string.IsNullOrWhiteSpace(rawModel))
                         {
-                            categoryArray[i, 0] = existCatArray != null ? (existCatArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            minCurrentArray[i, 0] = existMinCurArray != null ? (existMinCurArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            maxCurrentArray[i, 0] = existMaxCurArray != null ? (existMaxCurArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            poleArray[i, 0] = existPoleArray != null ? (existPoleArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            tripArray[i, 0] = existTripArray != null ? (existTripArray[i + 1, 1] ?? string.Empty) : string.Empty;
+                            categoryArray[i, 0] = existCatArray[i + 1, 1] ?? string.Empty;
+                            minCurrentArray[i, 0] = existMinCurArray[i + 1, 1] ?? string.Empty;
+                            poleArray[i, 0] = existPoleArray[i + 1, 1] ?? string.Empty;
+                            tripArray[i, 0] = existTripArray[i + 1, 1] ?? string.Empty;
                             continue;
                         }
 
@@ -893,7 +998,7 @@ namespace ExcelAddInDemo
                             config.NameOnlyCategories.Exists(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase));
 
                         // 填充名称二维数组 (根据覆盖策略判断: 仅填空白或强制覆盖)
-                        if (onlyEmptyCat && existCatArray != null)
+                        if (onlyEmptyCat)
                         {
                             object existVal = existCatArray[i + 1, 1];
                             string existStr = existVal?.ToString()?.Trim() ?? string.Empty;
@@ -909,16 +1014,10 @@ namespace ExcelAddInDemo
                         // 分支处理：若属于“仅匹配名称”分类，极数与电流严格保持原有内容不变
                         if (isNameOnly)
                         {
-                            // 继承原有最小电流内容
-                            minCurrentArray[i, 0] = existMinCurArray != null ? (existMinCurArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            // 继承原有最大电流内容
-                            maxCurrentArray[i, 0] = existMaxCurArray != null ? (existMaxCurArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            // 继承原有极数内容
-                            poleArray[i, 0] = existPoleArray != null ? (existPoleArray[i + 1, 1] ?? string.Empty) : string.Empty;
-                            // 继承原有脱扣方式内容
-                            tripArray[i, 0] = existTripArray != null ? (existTripArray[i + 1, 1] ?? string.Empty) : string.Empty;
+                            minCurrentArray[i, 0] = existMinCurArray[i + 1, 1] ?? string.Empty;
+                            poleArray[i, 0] = existPoleArray[i + 1, 1] ?? string.Empty;
+                            tripArray[i, 0] = existTripArray[i + 1, 1] ?? string.Empty;
 
-                            // 纯名称元器件识别出名称即视为成功
                             if (!string.IsNullOrWhiteSpace(category))
                             {
                                 successCount++;
@@ -930,23 +1029,24 @@ namespace ExcelAddInDemo
                             continue;
                         }
 
-                        // 常规有参元器件处理：对原始型号中已识别命中的系列代号进行安全遮蔽
-                        string textForParams = MaskMatchedCategoryCode(rawModel, matchedCode);
-                        // 基于遮蔽后的安全文本解析极数
-                        string pole = ParsePoles(textForParams, config, out _);
-                        // 基于遮蔽后的安全文本解析最小与最大电流
-                        var (minCurrent, maxCurrent) = ParseCurrentMinMax(textForParams, config, out _, out _);
-                        // 基于遮蔽后的安全文本解析脱扣方式
-                        string tripMode = ParseTripMode(textForParams, config, out _);
+                        // 常规有参元器件处理：先仅去除名称特征代号（保留壳架后缀如 -40）
+                        string textAfterCategory = RemoveCategoryCodeForParams(rawModel, matchedCode);
+                        // 解析极数并获取命中的原始文本片段
+                        string pole = ParsePoles(textAfterCategory, config, out _, out string matchedPoleRaw);
+                        // 电流匹配前再去除极数原始片段
+                        string textForCurrent = RemoveMatchedPoleText(textAfterCategory, matchedPoleRaw);
+                        // 解析最小电流 (顺位短路 + 绝对值 + 纯数字)
+                        var (minCurrent, _) = ParseCurrentMinMax(textForCurrent, config, out _, out _);
+                        // 基于去名称后的文本解析脱扣方式
+                        string tripMode = ParseTripMode(textAfterCategory, config, out _);
 
                         // 填充常规参数内存二维数组
                         minCurrentArray[i, 0] = minCurrent;
-                        maxCurrentArray[i, 0] = maxCurrent;
                         poleArray[i, 0] = pole;
                         tripArray[i, 0] = tripMode;
 
                         // 统计识别成功与失败数 (类别、极数、电流任意有效识别算成功)
-                        if (!string.IsNullOrWhiteSpace(category) || !string.IsNullOrWhiteSpace(pole) || (!string.IsNullOrWhiteSpace(minCurrent) || !string.IsNullOrWhiteSpace(maxCurrent)))
+                        if (!string.IsNullOrWhiteSpace(category) || !string.IsNullOrWhiteSpace(pole) || !string.IsNullOrWhiteSpace(minCurrent))
                         {
                             successCount++;
                         }
@@ -956,41 +1056,11 @@ namespace ExcelAddInDemo
                         }
                     }
 
-                    // ==================== 3. 一次性将二维数组整块写回当前选区目标列 (符合规范第 7 条) ====================
-                    // 写回元器件名称列
-                    if (!string.IsNullOrWhiteSpace(colCat))
-                    {
-                        dynamic catRange = activeSheet.Range[$"{colCat}{startRow}:{colCat}{endRow}"];
-                        catRange.Value2 = categoryArray;
-                    }
-
-                    // 写回最小电流列
-                    if (!string.IsNullOrWhiteSpace(colMinCur))
-                    {
-                        dynamic minCurRange = activeSheet.Range[$"{colMinCur}{startRow}:{colMinCur}{endRow}"];
-                        minCurRange.Value2 = minCurrentArray;
-                    }
-
-                    // 写回最大电流列 (若配置了独立列)
-                    if (!string.IsNullOrWhiteSpace(colMaxCur) && colMaxCur != colMinCur)
-                    {
-                        dynamic maxCurRange = activeSheet.Range[$"{colMaxCur}{startRow}:{colMaxCur}{endRow}"];
-                        maxCurRange.Value2 = maxCurrentArray;
-                    }
-
-                    // 写回极数列
-                    if (!string.IsNullOrWhiteSpace(colPole))
-                    {
-                        dynamic poleRange = activeSheet.Range[$"{colPole}{startRow}:{colPole}{endRow}"];
-                        poleRange.Value2 = poleArray;
-                    }
-
-                    // 写回脱扣方式列
-                    if (!string.IsNullOrWhiteSpace(colTrip))
-                    {
-                        dynamic tripRange = activeSheet.Range[$"{colTrip}{startRow}:{colTrip}{endRow}"];
-                        tripRange.Value2 = tripArray;
-                    }
+                    // ==================== 3. 一次性将二维数组整块写回当前选区目标列 ====================
+                    activeSheet.Range[$"{colCat}{startRow}:{colCat}{endRow}"].Value2 = categoryArray;
+                    activeSheet.Range[$"{colMinCur}{startRow}:{colMinCur}{endRow}"].Value2 = minCurrentArray;
+                    activeSheet.Range[$"{colPole}{startRow}:{colPole}{endRow}"].Value2 = poleArray;
+                    activeSheet.Range[$"{colTrip}{startRow}:{colTrip}{endRow}"].Value2 = tripArray;
                 }
 
                 // 检查选区内是否有有效数据行
@@ -1009,7 +1079,7 @@ namespace ExcelAddInDemo
                 batchResult.SuccessCount = successCount;
                 batchResult.FailedCount = failedCount;
                 batchResult.ElapsedMilliseconds = stopwatch.ElapsedMilliseconds;
-                batchResult.Message = $"选中区域处理完成：共处理 {totalRows} 行，有效识别 {successCount} 行，耗时 {stopwatch.ElapsedMilliseconds} ms";
+                batchResult.Message = $"【{sheetTypeLabel}】识别完成 (源={colSrc} -> 名称={colCat},电流={colMinCur},极数={colPole},脱扣={colTrip})：共 {totalRows} 行，有效 {successCount} 行，耗时 {stopwatch.ElapsedMilliseconds} ms";
             }
             catch (Exception ex)
             {
@@ -1023,126 +1093,110 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 根据配置的列映射在当前工作表第 5 行添加表头 (型号、最小电流、最大电流、极数、脱扣方式)
+        /// 按当前活动工作表类型写死输出列路由 (分类明细表 / 元件汇总表 / 元器件数据管理；其余表直接报错)
         /// </summary>
-        /// <param name="config">型号参数识别配置对象</param>
-        /// <returns>操作结果元组 (Success: 是否成功, Message: 提示信息)</returns>
-        public static (bool Success, string Message) AddModelParserHeadersToExcel(ModelParserConfig config)
+        private static bool ResolveWorksheetOutputColumns(
+            dynamic activeWb,
+            dynamic activeSheet,
+            out string sheetTypeLabel,
+            out string colCat,
+            out string colMinCur,
+            out string colPole,
+            out string colTrip,
+            out string errorMsg)
         {
-            try
+            sheetTypeLabel = string.Empty;
+            colCat = string.Empty;
+            colMinCur = string.Empty;
+            colPole = string.Empty;
+            colTrip = string.Empty;
+            errorMsg = string.Empty;
+
+            // 读取当前活动工作表名称
+            string sheetName = activeSheet.Name != null ? Convert.ToString(activeSheet.Name).Trim() : string.Empty;
+            if (string.IsNullOrWhiteSpace(sheetName))
             {
-                // 获取当前正在运行的 Excel 顶级 Application 实例
-                dynamic? app = ExcelDna.Integration.ExcelDnaUtil.Application;
-                if (app == null)
-                {
-                    // 未检测到运行中的 Excel 实例
-                    return (false, "未检测到运行中的 Excel 应用程序实例");
-                }
-
-                // 获取当前活动工作表
-                dynamic? activeSheet = app.ActiveSheet;
-                if (activeSheet == null)
-                {
-                    // 未激活工作表提示
-                    return (false, "请先在 Excel 中打开或激活一个工作表");
-                }
-
-                // 固定设置表头所在的行号为第 5 行
-                const int HEADER_ROW = 5; // --硬编码-- 固定表头设置在第 5 行
-
-                // 规范化列名 (转为大写且去除多余首尾空格)
-                string colSrc = string.IsNullOrWhiteSpace(config.SourceColumn) ? string.Empty : config.SourceColumn.Trim().ToUpper();
-                string colCat = string.IsNullOrWhiteSpace(config.CategoryColumn) ? string.Empty : config.CategoryColumn.Trim().ToUpper();
-                string colMinCur = string.IsNullOrWhiteSpace(config.MinCurrentColumn) ? string.Empty : config.MinCurrentColumn.Trim().ToUpper();
-                string colMaxCur = string.IsNullOrWhiteSpace(config.MaxCurrentColumn) ? string.Empty : config.MaxCurrentColumn.Trim().ToUpper();
-                string colPole = string.IsNullOrWhiteSpace(config.PoleColumn) ? string.Empty : config.PoleColumn.Trim().ToUpper();
-                string colTrip = string.IsNullOrWhiteSpace(config.TripModeColumn) ? string.Empty : config.TripModeColumn.Trim().ToUpper();
-
-                // 存储待写入表头的列与对应标题文本列表
-                var headersToSet = new List<(string Col, string HeaderText)>();
-
-                // 1. 添加源型号列表头
-                if (!string.IsNullOrWhiteSpace(colSrc))
-                {
-                    // 源型号列默认表头为“型号”
-                    headersToSet.Add((colSrc, "型号")); // --硬编码-- 默认源型号列表头
-                }
-
-                // 1.5 添加元器件名称列表头 (若配置了名称列)
-                if (!string.IsNullOrWhiteSpace(colCat))
-                {
-                    // 元器件名称列默认表头为“名称”
-                    headersToSet.Add((colCat, "名称")); // --硬编码-- 默认元器件名称列表头
-                }
-
-                // 2. 添加最小电流列表头
-                if (!string.IsNullOrWhiteSpace(colMinCur))
-                {
-                    // 最小电流列默认表头为“最小电流”
-                    headersToSet.Add((colMinCur, "最小电流")); // --硬编码-- 默认最小电流列表头
-                }
-
-                // 3. 添加最大电流列表头 (若已配置且与最小电流列不重复)
-                if (!string.IsNullOrWhiteSpace(colMaxCur) && colMaxCur != colMinCur)
-                {
-                    // 最大电流列默认表头为“最大电流”
-                    headersToSet.Add((colMaxCur, "最大电流")); // --硬编码-- 默认最大电流列表头
-                }
-
-                // 4. 添加极数输出列表头
-                if (!string.IsNullOrWhiteSpace(colPole))
-                {
-                    // 极数输出列默认表头为“极数”
-                    headersToSet.Add((colPole, "极数")); // --硬编码-- 默认极数输出列表头
-                }
-
-                // 5. 添加脱扣方式输出列表头
-                if (!string.IsNullOrWhiteSpace(colTrip))
-                {
-                    // 脱扣方式输出列默认表头为“脱扣方式”
-                    headersToSet.Add((colTrip, "脱扣方式")); // --硬编码-- 默认脱扣方式列表头
-                }
-
-                // 检查是否有有效列配置
-                if (headersToSet.Count == 0)
-                {
-                    // 无有效列配置提示
-                    return (false, "未配置任何有效的列映射，无法添加表头");
-                }
-
-                // 记录成功写入的表头描述清单
-                var successList = new List<string>();
-
-                // 逐个向第 5 行对应列写入表头并应用格式
-                foreach (var (col, headerText) in headersToSet)
-                {
-                    // 获取目标第 5 行单元格 Range 对象
-                    dynamic cell = activeSheet.Range[$"{col}{HEADER_ROW}"];
-
-                    // 写入表头文本内容
-                    cell.Value2 = headerText;
-
-                    // 设置水平居中对齐 (xlCenter = -4108)
-                    cell.HorizontalAlignment = -4108; // --硬编码-- 居中对齐常量
-
-                    // 设置垂直居中对齐 (xlCenter = -4108)
-                    cell.VerticalAlignment = -4108; // --硬编码-- 居中对齐常量
-
-                    // 设置字体加粗
-                    cell.Font.Bold = true;
-
-                    // 记录写入描述
-                    successList.Add($"{col}列 [{headerText}]");
-                }
-
-                // 返回成功消息
-                return (true, $"已在第 {HEADER_ROW} 行成功添加表头：{string.Join("，", successList)}");
+                errorMsg = "当前活动工作表名称为空，无法识别表类型！";
+                return false;
             }
-            catch (Exception ex)
+
+            // 1. 【元器件数据管理】写死输出：名称 C，最小电流 F，极数 G，脱扣 H
+            if (string.Equals(sheetName, Models.ComponentManageDefaults.DefaultSheetName, StringComparison.OrdinalIgnoreCase))
             {
-                // 捕获并返回异常信息
-                return (false, $"添加表头失败: {ex.Message}");
+                sheetTypeLabel = "元器件数据管理";
+                colCat = "C";    // --硬编码-- 元器件数据管理名称列 C
+                colMinCur = "F"; // --硬编码-- 元器件数据管理最小电流列 F
+                colPole = "G";   // --硬编码-- 元器件数据管理极数列 G
+                colTrip = "H";   // --硬编码-- 元器件数据管理脱扣列 H
+                return true;
             }
+
+            // 2. 【元件汇总表】写死输出：名称 B，最小电流 T，极数 U，脱扣 V
+            if (string.Equals(sheetName, Models.ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase) ||
+                (sheetName.Contains("元件汇总") && !sheetName.Contains("分布") && !sheetName.Contains("调价清单")))
+            {
+                sheetTypeLabel = "元件汇总表";
+                colCat = "B";    // --硬编码-- 元件汇总表名称列 B
+                colMinCur = "T"; // --硬编码-- 元件汇总表最小电流列 T
+                colPole = "U";   // --硬编码-- 元件汇总表极数列 U
+                colTrip = "V";   // --硬编码-- 元件汇总表脱扣列 V
+                return true;
+            }
+
+            // 3. 排除系统非分类辅助表
+            string[] excludedSheets = new string[]
+            {
+                "项目信息", "封面", "材料分布表", "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表" // --硬编码-- 非分类系统表名单
+            };
+            foreach (var excluded in excludedSheets)
+            {
+                if (string.Equals(sheetName, excluded, StringComparison.OrdinalIgnoreCase))
+                {
+                    errorMsg = $"当前工作表【{sheetName}】为系统辅助表，不支持型号参数识别回填！";
+                    return false;
+                }
+            }
+
+            // 4. 校验是否为【分类明细表】：登记在【项目信息】分类表清单中，或工作表内含 Cab_Det 定义名称
+            bool isCategorySheet = false;
+            var wb = activeWb as Microsoft.Office.Interop.Excel.Workbook;
+            if (wb != null && Tool.IsProjectWorkbook(wb))
+            {
+                var categorySheets = Tool.GetProjectCategorySheetNames(wb);
+                if (categorySheets != null && categorySheets.Contains(sheetName))
+                {
+                    isCategorySheet = true;
+                }
+            }
+
+            // 兜底检查工作表私有定义名称是否包含箱柜明细前缀
+            if (!isCategorySheet && activeSheet.Names != null)
+            {
+                string detPrefix = Models.CabinetPrefixConfig.Current.DetPrefix;
+                foreach (dynamic n in activeSheet.Names)
+                {
+                    string nName = n?.Name != null ? Convert.ToString(n.Name) : string.Empty;
+                    if (!string.IsNullOrEmpty(nName) && nName.IndexOf(detPrefix, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        isCategorySheet = true;
+                        break;
+                    }
+                }
+            }
+
+            if (isCategorySheet)
+            {
+                sheetTypeLabel = "分类明细表";
+                colCat = "B";    // --硬编码-- 分类明细表名称列 B
+                colMinCur = "W"; // --硬编码-- 分类明细表最小电流列 W
+                colPole = "X";   // --硬编码-- 分类明细表极数列 X
+                colTrip = "Y";   // --硬编码-- 分类明细表脱扣列 Y
+                return true;
+            }
+
+            // 5. 不属于上述三类工作表时直接报错阻断，不做替代兜底
+            errorMsg = $"当前工作表【{sheetName}】不属于分类明细表、元件汇总表或元器件数据管理表，无法执行参数识别回填！";
+            return false;
         }
 
         /// <summary>
@@ -1226,70 +1280,18 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 根据指定的顺位规则尝试提取极数
+        /// 根据指定的顺位规则尝试提取极数（去除映射输出，仅保留正则表达式与固定值，匹配后统一二次清理）
         /// </summary>
-        private static string TryExtractPoleByRule(string text, PipelineRuleItem rule)
+        private static string TryExtractPoleByRule(string text, PipelineRuleItem rule, out string matchedRawText)
         {
+            matchedRawText = string.Empty;
             switch (rule.Mode)
             {
-                // 顺位模式 1: 寻找 "P" 前面的数字 (支持 1P, 2P, 3P, 4P, 1P+N, 3P+N 等)
-                case "FindBeforeP":
-                case "NumberWithP":
-                    var matchP = Regex.Match(text, @"(?i)(?:^|[^a-zA-Z0-9])([1-4]\s*P(?:\s*\+\s*N)?)(?:[^a-zA-Z0-9]|$)");
-                    if (matchP.Success)
-                    {
-                        return matchP.Groups[1].Value.Replace(" ", "").ToUpper();
-                    }
-                    break;
-
-                // 顺位模式: 空格+数字+空格 (如独立的 " 3 " 或 " 4 ")
-                case "SpaceNumberSpace":
-                    var matchSpace = Regex.Match(text, @"(?:^|\s)([1-4])(?:\s|$)");
-                    if (matchSpace.Success)
-                    {
-                        return matchSpace.Groups[1].Value + "P";
-                    }
-                    break;
-
-                // 顺位模式 2: 脱扣代号或特殊特征对照表映射 (如 /3300 -> 3P)，区分大小写
-                case "CodeMapping":
-                    if (rule.Mapping != null)
-                    {
-                        foreach (var kvp in rule.Mapping)
-                        {
-                            // 严格区分大小写匹配代号关键词
-                            if (!string.IsNullOrWhiteSpace(kvp.Key) &&
-                                text.IndexOf(kvp.Key, StringComparison.Ordinal) >= 0)
-                            {
-                                return kvp.Value?.Trim() ?? string.Empty;
-                            }
-                        }
-                    }
-                    break;
-
-                // 顺位模式 3: 寻找中文“极”前面的数字 (如 3极, 4极)
-                case "FindBeforeJi":
-                    var matchJi = Regex.Match(text, @"([1-4])\s*极");
-                    if (matchJi.Success)
-                    {
-                        return matchJi.Groups[1].Value + "P";
-                    }
-                    break;
-
-                // 顺位模式 4: 斜杠后的单数字极数 (如 /3, /4)
-                case "FrameCode":
-                    var matchFrame = Regex.Match(text, @"\/([1-4])(?:\s|$|[A-Za-z])");
-                    if (matchFrame.Success)
-                    {
-                        return matchFrame.Groups[1].Value + "P";
-                    }
-                    break;
-
-                // 顺位模式 5: 固定极数值 (如固定为 1P+N, 3P)
+                // 模式 1: 固定极数值 (直接返回二次清理后的值，不从源文本移除片段)
                 case "FixedValue":
-                    return rule.FixedValue?.Trim() ?? string.Empty;
+                    return CleanPoleValue(rule.FixedValue);
 
-                // 顺位模式 6: 自定义正则表达式 (支持 (?<pole>...) 命名捕获组或首个括号捕获)
+                // 模式 2: 正则表达式 (优先取捕获组，无捕获组取完整匹配，再执行二次清理)
                 case "CustomRegex":
                     if (!string.IsNullOrWhiteSpace(rule.CustomRegex))
                     {
@@ -1298,15 +1300,39 @@ namespace ExcelAddInDemo
                             var matchCustom = Regex.Match(text, rule.CustomRegex);
                             if (matchCustom.Success)
                             {
+                                // 确定用于提取极数的捕获组 (优先命名组 pole，其次第 1 捕获组)
+                                Group? capturedGroup = null;
                                 if (matchCustom.Groups["pole"].Success)
                                 {
-                                    return matchCustom.Groups["pole"].Value.Trim();
+                                    capturedGroup = matchCustom.Groups["pole"];
                                 }
-                                if (matchCustom.Groups.Count > 1)
+                                else if (matchCustom.Groups.Count > 1 && matchCustom.Groups[1].Success)
                                 {
-                                    return matchCustom.Groups[1].Value.Trim();
+                                    capturedGroup = matchCustom.Groups[1];
                                 }
-                                return matchCustom.Value.Trim();
+
+                                // 原始待清理文本：有捕获组取捕获组，无捕获组取完整匹配
+                                string rawForPole = capturedGroup != null ? capturedGroup.Value : matchCustom.Value;
+                                string cleanedPole = CleanPoleValue(rawForPole);
+                                if (string.IsNullOrEmpty(cleanedPole))
+                                {
+                                    return string.Empty;
+                                }
+
+                                // 确定电流前需移除的完整极数词段 (如整段 3300、1P+N、3极、/4)
+                                string spanToRemove = matchCustom.Value;
+                                if (capturedGroup != null)
+                                {
+                                    int endOffset = (capturedGroup.Index - matchCustom.Index) + capturedGroup.Length;
+                                    // 若尾部多吞入了字母 (如旧式消费边界把 C16 的 C 吞入)，截断至捕获组末尾
+                                    if (endOffset > 0 && endOffset < spanToRemove.Length && char.IsLetter(spanToRemove[endOffset]))
+                                    {
+                                        spanToRemove = spanToRemove.Substring(0, endOffset);
+                                    }
+                                }
+                                matchedRawText = spanToRemove.Trim();
+
+                                return cleanedPole;
                             }
                         }
                         catch { }
@@ -1315,6 +1341,15 @@ namespace ExcelAddInDemo
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// 极数二次数据清理：转大写后仅保留数字 0-9 与字母 N (剔除 P、+、/、空格及中文等其余字符)
+        /// </summary>
+        private static string CleanPoleValue(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            return Regex.Replace(raw.Trim().ToUpperInvariant(), @"[^0-9N]", "");
         }
 
         /// <summary>
@@ -1338,7 +1373,7 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 根据规则提取清洗后文本中的所有原始候选匹配项
+        /// 根据规则提取清洗后文本中的所有原始候选匹配项（仅保留正则表达式 CustomRegex 与固定值 FixedValue）
         /// </summary>
         private static List<string> ExtractRawCurrentCandidatesByRule(string text, PipelineRuleItem rule)
         {
@@ -1347,64 +1382,7 @@ namespace ExcelAddInDemo
 
             switch (rule.Mode)
             {
-                // 顺位模式 1: 寻找带单位 "A" 的数字 (如 100A, 63A, 0.03A)
-                case "NumberWithA":
-                    var matchesA = Regex.Matches(text, @"(?i)(?:^|[^a-zA-Z0-9\.])(\d+(?:\.\d+)?)\s*A(?:[^a-zA-Z0-9]|$)");
-                    foreach (Match m in matchesA)
-                    {
-                        if (m.Success && m.Groups.Count > 1)
-                        {
-                            list.Add(m.Groups[1].Value.Trim());
-                        }
-                    }
-                    break;
-
-                // 顺位模式 2: 寻找脱扣曲线字母 [C/D/K/Z] 后面的数字 (如 C32, D16)
-                case "CurveLetterNumber":
-                    var matchesCurve = Regex.Matches(text, @"(?i)(?:^|[^a-zA-Z0-9])[CDKZ](\d+(?:\.\d+)?)(?:[^\d\.]|$)");
-                    foreach (Match m in matchesCurve)
-                    {
-                        if (m.Success && m.Groups.Count > 1)
-                        {
-                            list.Add(m.Groups[1].Value.Trim());
-                        }
-                    }
-                    break;
-
-                // 顺位模式 3: 寻找整定电流可调区间 (如 2.5-4A, 0.63-1A)
-                case "CurrentRange":
-                    var matchesRange = Regex.Matches(text, @"(?i)(\d+(?:\.\d+)?\s*[-~～至]\s*\d+(?:\.\d+)?)\s*A?");
-                    foreach (Match m in matchesRange)
-                    {
-                        if (m.Success && m.Groups.Count > 1)
-                        {
-                            list.Add(m.Groups[1].Value.Replace(" ", "").Trim());
-                        }
-                    }
-                    break;
-
-                // 顺位模式: 空格+数字+空格 (如独立的纯数字电流 " 100 " 或 " 63 ")
-                case "SpaceNumberSpace":
-                    var matchesSpace = Regex.Matches(text, @"(?:^|\s)(\d+(?:\.\d+)?)(?:\s|$)");
-                    foreach (Match m in matchesSpace)
-                    {
-                        if (m.Success && m.Groups.Count > 1)
-                        {
-                            list.Add(m.Groups[1].Value.Trim());
-                        }
-                    }
-                    break;
-
-                // 顺位模式 4: 寻找末尾纯数字 (如 NM1-125 100)
-                case "TrailingNumber":
-                    var matchTail = Regex.Match(text, @"(?i)(?:^|\s|-|_|/)(\d+(?:\.\d+)?)\s*$");
-                    if (matchTail.Success && matchTail.Groups.Count > 1)
-                    {
-                        list.Add(matchTail.Groups[1].Value.Trim());
-                    }
-                    break;
-
-                // 顺位模式 5: 固定电流值 (如固定 100A)
+                // 模式 1: 固定电流值 (如固定 100)
                 case "FixedValue":
                     if (!string.IsNullOrWhiteSpace(rule.FixedValue))
                     {
@@ -1412,7 +1390,7 @@ namespace ExcelAddInDemo
                     }
                     break;
 
-                // 顺位模式 6: 自定义正则表达式 (支持 (?<current>...) 命名捕获组或首个括号捕获)
+                // 模式 2: 正则表达式 (去除映射输出，优先取捕获组或完整匹配，交由后续二次清理提取数字部分)
                 case "CustomRegex":
                     if (!string.IsNullOrWhiteSpace(rule.CustomRegex))
                     {
@@ -1422,11 +1400,12 @@ namespace ExcelAddInDemo
                             foreach (Match m in matchesCustom)
                             {
                                 if (!m.Success) continue;
+                                // 有捕获组优先取捕获组，否则取完整匹配交由 ExtractPureNumbersFromMatch 清理数字
                                 if (m.Groups["current"].Success)
                                 {
                                     list.Add(m.Groups["current"].Value.Trim());
                                 }
-                                else if (m.Groups.Count > 1)
+                                else if (m.Groups.Count > 1 && m.Groups[1].Success)
                                 {
                                     list.Add(m.Groups[1].Value.Trim());
                                 }
@@ -1445,10 +1424,10 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 从正则匹配到的候选文本中提取纯数字；若无法直接转为 int，则固定提取其中包含的数字；若是区间则展开端点
+        /// 从正则匹配到的候选文本中提取纯数字；统一取绝对值 Math.Abs 防止连字符被解析为负数；若是区间则展开端点
         /// </summary>
-        /// <param name="rawMatch">匹配到的原始文本 (如 200A, C32, 2.5-4A)</param>
-        /// <returns>提取出的浮点数值集合</returns>
+        /// <param name="rawMatch">匹配到的原始文本 (如 200A, C32, 2.5-4A, -40)</param>
+        /// <returns>提取出的非负浮点数值集合</returns>
         private static List<double> ExtractPureNumbersFromMatch(string rawMatch)
         {
             var results = new List<double>();
@@ -1456,42 +1435,42 @@ namespace ExcelAddInDemo
 
             string clean = rawMatch.Trim();
 
-            // 1. 先检查是否为区间格式 (如 2.5-4A, 6~10A)
+            // 1. 先检查是否为区间格式 (如 2.5-4A, 6~10A)，两端数值取绝对值
             var rangeMatch = Regex.Match(clean, @"(\d+(?:\.\d+)?)\s*[-~～至]\s*(\d+(?:\.\d+)?)");
             if (rangeMatch.Success && rangeMatch.Groups.Count > 2)
             {
                 if (double.TryParse(rangeMatch.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out double lowVal))
                 {
-                    results.Add(lowVal);
+                    results.Add(Math.Abs(lowVal));
                 }
                 if (double.TryParse(rangeMatch.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out double highVal))
                 {
-                    results.Add(highVal);
+                    results.Add(Math.Abs(highVal));
                 }
                 return results;
             }
 
-            // 2. 检查是否可直接转为整数 int
+            // 2. 检查是否可直接转为整数 int，取绝对值
             if (int.TryParse(clean, out int intVal))
             {
-                results.Add(intVal);
+                results.Add(Math.Abs((double)intVal));
                 return results;
             }
 
-            // 3. 检查是否可直接转为浮点数 double
+            // 3. 检查是否可直接转为浮点数 double，取绝对值
             if (double.TryParse(clean, NumberStyles.Any, CultureInfo.InvariantCulture, out double doubleVal))
             {
-                results.Add(doubleVal);
+                results.Add(Math.Abs(doubleVal));
                 return results;
             }
 
-            // 4. 若无法转为 int/double (如匹配到 200A, C32 等非纯数字)，固定正则提取其中的纯数字
-            var numMatches = Regex.Matches(clean, @"\d+(?:\.\d+)?");
+            // 4. 若无法直接解析为数值，固定正则提取其中的数字并统一取绝对值
+            var numMatches = Regex.Matches(clean, @"-?\d+(?:\.\d+)?");
             foreach (Match nm in numMatches)
             {
                 if (nm.Success && double.TryParse(nm.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out double parsedVal))
                 {
-                    results.Add(parsedVal);
+                    results.Add(Math.Abs(parsedVal));
                 }
             }
 
@@ -1499,7 +1478,7 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 校验极数是否命中白名单
+        /// 校验极数是否命中白名单 (统一执行仅保留数字与 N 的二次清理后再比对)
         /// </summary>
         private static bool ValidatePoleWhitelist(string pole, ModelParserConfig config)
         {
@@ -1507,9 +1486,9 @@ namespace ExcelAddInDemo
             if (!config.EnableStrictPoleWhitelist) return true;
             if (string.IsNullOrWhiteSpace(pole)) return false;
 
-            // 规范化待校验极数字符串
-            string cleanPole = pole.Trim().ToUpper();
-            string numOnly = cleanPole.Replace("P", "").Trim();
+            // 规范化待校验极数字符串 (只保留数字和 N)
+            string cleanPole = CleanPoleValue(pole);
+            if (string.IsNullOrEmpty(cleanPole)) return false;
 
             // 遍历白名单项校验
             if (config.PoleAllowedValues != null)
@@ -1517,8 +1496,8 @@ namespace ExcelAddInDemo
                 foreach (var item in config.PoleAllowedValues)
                 {
                     if (string.IsNullOrWhiteSpace(item)) continue;
-                    string standardItem = item.Trim().ToUpper();
-                    if (cleanPole == standardItem || numOnly == standardItem)
+                    string standardItem = CleanPoleValue(item);
+                    if (cleanPole == standardItem)
                     {
                         return true;
                     }
@@ -1568,47 +1547,24 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 格式化极数输出 (根据配置决定是否带 P，保护 1P+N 等复合极数)
+        /// 格式化极数输出 (执行二次清理：仅保留数字和 N，例如 3P -> 3、1P+N -> 1N、3极 -> 3)
         /// </summary>
         private static string FormatPoleOutput(string pole, string format)
         {
-            if (string.IsNullOrWhiteSpace(pole)) return string.Empty;
-            string upper = pole.Trim().ToUpper();
-
-            // 若为 1P+N, 3P+N 等包含 + 或 N 的复合极数，保持原样输出，避免被截断
-            if (upper.Contains("+") || upper.Contains("N"))
-            {
-                return upper;
-            }
-
-            if (format == "NumberOnly")
-            {
-                return upper.Replace("P", "").Trim();
-            }
-            else
-            {
-                return upper.EndsWith("P") ? upper : upper + "P";
-            }
+            return CleanPoleValue(pole);
         }
 
         /// <summary>
-        /// 格式化电流输出 (根据配置决定是否带 A)
+        /// 格式化电流输出 (固定输出纯数字，去除末尾单位 A)
         /// </summary>
         private static string FormatCurrentOutput(string current, string format)
         {
             if (string.IsNullOrWhiteSpace(current)) return string.Empty;
             string clean = current.Trim();
-
-            if (format == "WithA")
-            {
-                return clean.EndsWith("A", StringComparison.OrdinalIgnoreCase) ? clean : clean + "A";
-            }
-            else
-            {
-                return clean.EndsWith("A", StringComparison.OrdinalIgnoreCase)
-                    ? clean.Substring(0, clean.Length - 1).Trim()
-                    : clean;
-            }
+            // 统一去除末尾电流单位 A
+            return clean.EndsWith("A", StringComparison.OrdinalIgnoreCase)
+                ? clean.Substring(0, clean.Length - 1).Trim()
+                : clean;
         }
 
         /// <summary>
@@ -1630,42 +1586,17 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 根据指定的顺位规则尝试提取脱扣方式简写代号
+        /// 根据指定的顺位规则尝试提取脱扣方式简写代号（仅保留正则表达式 CustomRegex 与固定值 FixedValue）
         /// </summary>
         private static string TryExtractTripModeByRule(string text, PipelineRuleItem rule)
         {
             switch (rule.Mode)
             {
-                // 顺位模式 1 & 2: 代号与特征对照表映射 (如 /3300->TM, TMD->TMD)，区分大小写
-                case "CodeMapping":
-                    if (rule.Mapping != null)
-                    {
-                        foreach (var kvp in rule.Mapping)
-                        {
-                            // 严格区分大小写匹配代号关键词
-                            if (!string.IsNullOrWhiteSpace(kvp.Key) &&
-                                text.IndexOf(kvp.Key, StringComparison.Ordinal) >= 0)
-                            {
-                                return kvp.Value?.Trim() ?? string.Empty;
-                            }
-                        }
-                    }
-                    break;
-
-                // 顺位模式 3: 微断脱扣特性曲线提取 (C/D/B/K/Z)
-                case "CurveLetter":
-                    var matchCurve = Regex.Match(text, @"(?i)(?:^|[^a-zA-Z0-9])([CDBKZ])\d+(?:[^\d\.]|$)");
-                    if (matchCurve.Success && matchCurve.Groups.Count > 1)
-                    {
-                        return matchCurve.Groups[1].Value.ToUpper();
-                    }
-                    break;
-
-                // 顺位模式: 固定脱扣方式简写
+                // 模式 1: 固定脱扣方式简写
                 case "FixedValue":
                     return rule.FixedValue?.Trim() ?? string.Empty;
 
-                // 顺位模式: 自定义正则表达式提取
+                // 模式 2: 正则表达式提取 (支持可选 OutputValue 映射输出值)
                 case "CustomRegex":
                     if (!string.IsNullOrWhiteSpace(rule.CustomRegex))
                     {
@@ -1674,11 +1605,16 @@ namespace ExcelAddInDemo
                             var matchCustom = Regex.Match(text, rule.CustomRegex);
                             if (matchCustom.Success)
                             {
+                                // 若配置了映射输出值，优先返回 OutputValue
+                                if (!string.IsNullOrWhiteSpace(rule.OutputValue))
+                                {
+                                    return rule.OutputValue.Trim();
+                                }
                                 if (matchCustom.Groups["trip"].Success)
                                 {
                                     return matchCustom.Groups["trip"].Value.Trim();
                                 }
-                                if (matchCustom.Groups.Count > 1)
+                                if (matchCustom.Groups.Count > 1 && matchCustom.Groups[1].Success)
                                 {
                                     return matchCustom.Groups[1].Value.Trim();
                                 }
