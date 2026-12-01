@@ -69,6 +69,11 @@ namespace ExcelAddInDemo
                     if (string.Equals(sName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(sName, "采购清单", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(sName, "领料清单", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(sName, "人工清单", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(sName, "成品交接单", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(sName, "尺寸安装方式", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(sName, "9x41标签", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(sName, "二次元器件汇总", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(sName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(sName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(sName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
@@ -182,36 +187,7 @@ namespace ExcelAddInDemo
                 }
 
                 // 3. 提取项目基础信息 (公司名称与项目名称)
-                string projectName = Path.GetFileNameWithoutExtension(Convert.ToString(activeWb.Name) ?? "");
-                string companyName = string.Empty;
-
-                try
-                {
-                    // 尝试从【项目信息】工作表读取工程信息 --硬编码: 工作表名称--
-                    dynamic? infoSheet = null;
-                    try { infoSheet = activeWb.Sheets["项目信息"]; } catch { }
-
-                    if (infoSheet != null)
-                    {
-                        // 规则 7: 一次性读取 A1:C30 区域至内存二维数组
-                        dynamic infoRange = infoSheet.Range["A1:C30"];
-                        object[,] infoMatrix = (object[,])infoRange.Value2;
-
-                        // 提取项目名称 (Cell B5)
-                        string pName = Convert.ToString(infoMatrix[5, 2])?.Trim() ?? "";
-                        if (!string.IsNullOrWhiteSpace(pName)) projectName = pName;
-
-                        // 提取公司名称 (优先 Cell B22 供货单位，次选 Cell B1 公司名称)
-                        string comp = Convert.ToString(infoMatrix[22, 2])?.Trim() ?? "";
-                        if (string.IsNullOrWhiteSpace(comp)) comp = Convert.ToString(infoMatrix[1, 2])?.Trim() ?? "";
-                        companyName = comp;
-                    }
-                }
-                catch (Exception exInfo)
-                {
-                    // 记录读取项目信息微小异常但继续流程
-                    LogHelper.WriteLog($"[采购清单] 读取项目信息容错: {exInfo.Message}");
-                }
+                ReadWorkbookProjectAndCompanyInfo(activeWb, out string projectName, out string companyName);
 
                 // 构建所选分类快速查找哈希表
                 HashSet<string>? selectedSheetSet = null;
@@ -232,14 +208,7 @@ namespace ExcelAddInDemo
                     string sName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
 
                     // 精准排除系统保留工作表与非分类报表 --硬编码: 系统保留表名--
-                    if (string.Equals(sName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "采购清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "领料清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
+                    if (IsNonCategoryReportSheet(sName))
                     {
                         continue;
                     }
@@ -346,50 +315,8 @@ namespace ExcelAddInDemo
                                         // 计算该元器件在该箱柜中的总用量: 单台数量 * 箱柜台数
                                         decimal subTotalQty = singleQty * cabinetQty;
 
-                                        // 核心聚合键：严格按照【名称+型号】唯一确定采购项，彻底杜绝因单位或品牌微小差异导致同物料被拆分
-                                        string aggKey = $"{compName}___{compModel}";
-
-                                        if (aggregatedDict.TryGetValue(aggKey, out var existingItem))
-                                        {
-                                            // 采购总数量累计求和
-                                            existingItem.TotalQuantity += subTotalQty;
-
-                                            // 智能单位优先保障: 若后续出现标准"台"或原单位为空，优先更新
-                                            if (string.Equals(compUnit, "台", StringComparison.OrdinalIgnoreCase) && !string.Equals(existingItem.Unit, "台", StringComparison.OrdinalIgnoreCase))
-                                            {
-                                                existingItem.Unit = "台";
-                                            }
-
-                                            // 品牌多源并存智能拼接: 若存在不同品牌，去重合并至品牌列
-                                            if (!string.IsNullOrWhiteSpace(compBrand))
-                                            {
-                                                if (string.IsNullOrWhiteSpace(existingItem.Brand))
-                                                {
-                                                    existingItem.Brand = compBrand;
-                                                }
-                                                else
-                                                {
-                                                    // 检测是否已包含当前品牌 (大小写不敏感)
-                                                    var existingBrands = existingItem.Brand.Split(new[] { '/', ',', '、' }, StringSplitOptions.RemoveEmptyEntries).Select(b => b.Trim());
-                                                    if (!existingBrands.Contains(compBrand, StringComparer.OrdinalIgnoreCase))
-                                                    {
-                                                        existingItem.Brand = $"{existingItem.Brand}/{compBrand}";
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        else
-                                        {
-                                            // 新增聚合记录项
-                                            aggregatedDict[aggKey] = new PurchaseListItem
-                                            {
-                                                Name = compName,
-                                                Model = compModel,
-                                                Unit = compUnit,
-                                                Brand = compBrand,
-                                                TotalQuantity = subTotalQty
-                                            };
-                                        }
+                                        // 调用公共聚合方法按【名称+型号】累计采购数量与品牌
+                                        AggregateMaterialItem(aggregatedDict, compName, compModel, compBrand, compUnit, subTotalQty, "台");
                                     }
                                 }
                             }
@@ -404,315 +331,28 @@ namespace ExcelAddInDemo
                     return result;
                 }
 
-                // 依据用户选择的排序策略进行自然排序
-                List<PurchaseListItem> sortedItems;
-                if (string.Equals(sortBy, "name_model", StringComparison.OrdinalIgnoreCase))
+                // 按指定规则排序并生成连续序号
+                List<PurchaseListItem> sortedItems = SortAndIndexMaterialItems(aggregatedDict, sortBy);
+
+                // 5. 克隆【采购清单】模板并批量写出数据至工作簿最后一页 (显式转 object 阻断 dynamic 分派)
+                if (!CloneAndWritePurchaseTemplateSheet(
+                        (object)app,
+                        (object)activeWb,
+                        "采购清单",
+                        null,
+                        projectName,
+                        companyName,
+                        sortedItems,
+                        out string writeErr))
                 {
-                    // 排序模式 1: 按【名称 + 型号规格】排序
-                    sortedItems = aggregatedDict.Values
-                        .OrderBy(x => x.Name)
-                        .ThenBy(x => x.Model)
-                        .ToList();
-                }
-                else
-                {
-                    // 排序模式 2 (默认): 按【品牌 + 名称 + 型号规格】多级优先排序
-                    sortedItems = aggregatedDict.Values
-                        .OrderBy(x => x.Brand)
-                        .ThenBy(x => x.Name)
-                        .ThenBy(x => x.Model)
-                        .ToList();
+                    result.Message = writeErr;
+                    return result;
                 }
 
-                // 赋予连续自增序号 (1, 2, 3...)
-                for (int idx = 0; idx < sortedItems.Count; idx++)
-                {
-                    sortedItems[idx].Index = idx + 1;
-                }
-
-                // 5. 挂起屏幕刷新、事件响应与警告弹窗，提升表格操作性能与杜绝事件交叉干扰
-                app.ScreenUpdating = false;
-                app.EnableEvents = false;
-                app.DisplayAlerts = false;
-
-                try
-                {
-                    // 6. 定位或从母版克隆【采购清单】工作表
-                    dynamic? purchaseSheet = null;
-                    foreach (dynamic ws in activeWb.Worksheets)
-                    {
-                        if (string.Equals(Convert.ToString(ws.Name)?.Trim(), "采购清单", StringComparison.OrdinalIgnoreCase))
-                        {
-                            purchaseSheet = ws;
-                            break;
-                        }
-                    }
-
-                    // 若当前工作簿已存在旧的【采购清单】，静默安全移除旧工作表
-                    // 彻底解决旧数据行残留堆叠、第 7 行占位符失效以及品牌列丢失的缺陷
-                    if (purchaseSheet != null)
-                    {
-                        try
-                        {
-                            purchaseSheet.Delete();
-                            purchaseSheet = null;
-                        }
-                        catch (Exception exDel)
-                        {
-                            LogHelper.WriteLog($"[采购清单] 移除旧采购清单工作表容错: {exDel.Message}");
-                        }
-                    }
-
-                    // 统一从标准母版动态克隆全新纯净的【采购清单】工作表
-                    // 获取模板物理文件路径 (统一检索 CabinetTemplate.xlsx)
-                    string templatePath = Controllers.ProjectController.EnsureCabinetTemplate(app);
-                    if (!File.Exists(templatePath))
-                    {
-                        result.Message = $"未找到标准模板文件: {templatePath}";
-                        return result;
-                    }
-
-                    // 只读方式快速打开母版工作簿
-                    dynamic templateWb = app.Workbooks.Open(templatePath, ReadOnly: true);
-                    try
-                    {
-                        dynamic? tplSheet = null;
-                        foreach (dynamic sh in templateWb.Worksheets)
-                        {
-                            if (string.Equals(Convert.ToString(sh.Name)?.Trim(), "采购清单", StringComparison.OrdinalIgnoreCase))
-                            {
-                                tplSheet = sh;
-                                break;
-                            }
-                        }
-
-                        if (tplSheet == null)
-                        {
-                            result.Message = "母版 CabinetTemplate.xlsx 中未包含【采购清单】模板工作表！";
-                            return result;
-                        }
-
-                        // 将母版中的【采购清单】工作表复制到当前工作簿最末尾
-                        tplSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
-                        // 获取最新复制的工作表实例
-                        purchaseSheet = activeWb.Sheets[activeWb.Sheets.Count];
-                        try { purchaseSheet.Name = "采购清单"; } catch { }
-                    }
-                    finally
-                    {
-                        // 严格遵循启发式规则 12: 复制完成后立即关闭模板工作簿句柄
-                        try { templateWb.Close(false); } catch { }
-                    }
-
-                    // 7. 解析第 7 行模板占位符 (自适应零硬编码列映射)
-                    var colMap = new PurchaseListTemplateColumnMap();
-                    try
-                    {
-                        // 一次性读取第 7 行 A 列至 O 列 (前 15 列)
-                        dynamic row7Range = purchaseSheet.Range["A7:O7"];
-                        object[,] row7Matrix = (object[,])row7Range.Value2;
-
-                        for (int col = 1; col <= 15; col++)
-                        {
-                            string cellText = Convert.ToString(row7Matrix[1, col])?.Trim() ?? "";
-
-                            // 匹配元器件名称占位符 [元器件名称] 或 [名称]
-                            if (cellText.Contains("[元器件名称]") || cellText.Contains("[名称]"))
-                            {
-                                colMap.NameCol = col;
-                            }
-                            // 匹配型号规格占位符 [型号] 或 [型号规格]
-                            else if (cellText.Contains("[型号]") || cellText.Contains("[型号规格]"))
-                            {
-                                colMap.ModelCol = col;
-                            }
-                            // 匹配计量单位占位符 [单位]
-                            else if (cellText.Contains("[单位]"))
-                            {
-                                colMap.UnitCol = col;
-                            }
-                            // 匹配采购数量占位符 [数量] 或 [单数]
-                            else if (cellText.Contains("[数量]") || cellText.Contains("[单数]"))
-                            {
-                                colMap.QuantityCol = col;
-                            }
-                            // 匹配生产厂家/品牌占位符 [品牌] 或 [厂家] 或 [生产厂家]
-                            else if (cellText.Contains("[品牌]") || cellText.Contains("[厂家]") || cellText.Contains("[生产厂家]"))
-                            {
-                                colMap.BrandCol = col;
-                            }
-                        }
-
-                        // 动态计算最大受控列宽
-                        int detectedMaxCol = Math.Max(colMap.MaxCol, Math.Max(colMap.QuantityCol, colMap.BrandCol));
-                        colMap.MaxCol = Math.Max(9, detectedMaxCol);
-                    }
-                    catch (Exception exMap)
-                    {
-                        LogHelper.WriteLog($"[采购清单] 模板列解析容错: {exMap.Message}");
-                    }
-
-                    // 8. 填充抬头大标题与工程信息
-                    try
-                    {
-                        // 替换 A1 公司名称占位符 (若已读取到实际公司名称)
-                        if (!string.IsNullOrWhiteSpace(companyName))
-                        {
-                            string a1Val = Convert.ToString(purchaseSheet.Range["A1"].Value2) ?? "";
-                            if (a1Val.Contains("[公司名称]") || string.IsNullOrWhiteSpace(a1Val))
-                            {
-                                purchaseSheet.Range["A1"].Value2 = companyName;
-                            }
-                        }
-
-                        // 替换 A4 项目名称占位符
-                        string a4Val = Convert.ToString(purchaseSheet.Range["A4"].Value2) ?? "";
-                        if (a4Val.Contains("[项目名称]"))
-                        {
-                            // 保留原有前缀并替换占位符
-                            purchaseSheet.Range["A4"].Value2 = a4Val.Replace("[项目名称]", projectName);
-                        }
-                        else if (string.IsNullOrWhiteSpace(a4Val))
-                        {
-                            purchaseSheet.Range["A4"].Value2 = $"项目名称: {projectName}";
-                        }
-                    }
-                    catch (Exception exHeader)
-                    {
-                        LogHelper.WriteLog($"[采购清单] 替换标题信息容错: {exHeader.Message}");
-                    }
-
-                    // 9. 数据行智能排版与批量回写 (规则 7)
-                    int itemCount = sortedItems.Count;
-                    int startRow = 7; // 模板首个数据行起始物理行号 --硬编码: 首行--
-                    int defaultTemplateRows = 6; // 模板中预留的 7~12 行共 6 行网格 --硬编码: 预留行数--
-
-                    // 若数据项超过模板预留的 6 行，在第 12 行下方批量插入行并沿用第 7 行样式
-                    if (itemCount > defaultTemplateRows)
-                    {
-                        int needInsert = itemCount - defaultTemplateRows;
-                        int insertStartRow = startRow + defaultTemplateRows; // 第 13 行
-                        int insertEndRow = insertStartRow + needInsert - 1;
-
-                        // 整块向下推挤插入空行 (xlShiftDown = -4121)
-                        dynamic insertRows = purchaseSheet.Rows[$"{insertStartRow}:{insertEndRow}"];
-                        insertRows.Insert(-4121);
-
-                        // 复制第 7 行的单元格格式 (xlPasteFormats = -4122)
-                        purchaseSheet.Rows[7].Copy();
-                        dynamic formatTarget = purchaseSheet.Rows[$"{insertStartRow}:{insertEndRow}"];
-                        formatTarget.PasteSpecial(-4122);
-                        app.CutCopyMode = 0;
-                    }
-
-                    // 构造数据写入矩阵 (大小: itemCount 行 x maxCol 列)
-                    object[,] writeMatrix = new object[itemCount, colMap.MaxCol];
-
-                    for (int i = 0; i < itemCount; i++)
-                    {
-                        var it = sortedItems[i];
-
-                        // A 列 (序号)
-                        if (colMap.IndexCol >= 1 && colMap.IndexCol <= colMap.MaxCol)
-                        {
-                            writeMatrix[i, colMap.IndexCol - 1] = it.Index;
-                        }
-
-                        // B 列 (名称)
-                        if (colMap.NameCol >= 1 && colMap.NameCol <= colMap.MaxCol)
-                        {
-                            writeMatrix[i, colMap.NameCol - 1] = it.Name;
-                        }
-
-                        // C 列 (型号规格)
-                        if (colMap.ModelCol >= 1 && colMap.ModelCol <= colMap.MaxCol)
-                        {
-                            writeMatrix[i, colMap.ModelCol - 1] = it.Model;
-                        }
-
-                        // D 列 (单位)
-                        if (colMap.UnitCol >= 1 && colMap.UnitCol <= colMap.MaxCol)
-                        {
-                            writeMatrix[i, colMap.UnitCol - 1] = it.Unit;
-                        }
-
-                        // E 列 (采购总数量)
-                        if (colMap.QuantityCol >= 1 && colMap.QuantityCol <= colMap.MaxCol)
-                        {
-                            writeMatrix[i, colMap.QuantityCol - 1] = it.TotalQuantity;
-                        }
-
-                        // 若模板匹配到了品牌列 (如 I 列备注下 [品牌])
-                        if (colMap.BrandCol >= 1 && colMap.BrandCol <= colMap.MaxCol)
-                        {
-                            writeMatrix[i, colMap.BrandCol - 1] = it.Brand;
-                        }
-                    }
-
-                    // 规则 7: 采用内存二维数组一次性回写全部采购物料数据
-                    int endDataRow = startRow + itemCount - 1;
-                    dynamic targetDataRange = purchaseSheet.Range[purchaseSheet.Cells[startRow, 1], purchaseSheet.Cells[endDataRow, colMap.MaxCol]];
-                    targetDataRange.Value2 = writeMatrix;
-
-                    // 设置统一行高与边框自愈
-                    try
-                    {
-                        // 细实线边框 (xlContinuous = 1, xlThin = 2)
-                        targetDataRange.Borders.LineStyle = 1;
-                        targetDataRange.Borders.Weight = 2;
-                        // 统一设置舒适行高
-                        targetDataRange.RowHeight = 22;
-
-                        // 序号、单位、数量列居中对齐 (xlCenter = -4108)
-                        if (colMap.IndexCol >= 1) purchaseSheet.Range[purchaseSheet.Cells[startRow, colMap.IndexCol], purchaseSheet.Cells[endDataRow, colMap.IndexCol]].HorizontalAlignment = -4108;
-                        if (colMap.UnitCol >= 1) purchaseSheet.Range[purchaseSheet.Cells[startRow, colMap.UnitCol], purchaseSheet.Cells[endDataRow, colMap.UnitCol]].HorizontalAlignment = -4108;
-                        if (colMap.QuantityCol >= 1) purchaseSheet.Range[purchaseSheet.Cells[startRow, colMap.QuantityCol], purchaseSheet.Cells[endDataRow, colMap.QuantityCol]].HorizontalAlignment = -4108;
-                        // 品牌列居中对齐
-                        if (colMap.BrandCol >= 1) purchaseSheet.Range[purchaseSheet.Cells[startRow, colMap.BrandCol], purchaseSheet.Cells[endDataRow, colMap.BrandCol]].HorizontalAlignment = -4108;
-
-                        // 名称与型号列靠左对齐 (xlLeft = -4131)
-                        if (colMap.NameCol >= 1) purchaseSheet.Range[purchaseSheet.Cells[startRow, colMap.NameCol], purchaseSheet.Cells[endDataRow, colMap.NameCol]].HorizontalAlignment = -4131;
-                        if (colMap.ModelCol >= 1) purchaseSheet.Range[purchaseSheet.Cells[startRow, colMap.ModelCol], purchaseSheet.Cells[endDataRow, colMap.ModelCol]].HorizontalAlignment = -4131;
-                    }
-                    catch (Exception exStyle)
-                    {
-                        LogHelper.WriteLog($"[采购清单] 格式与边框美化容错: {exStyle.Message}");
-                    }
-
-                    // 10. 若实际项数小于模板预留的 6 行，清空多余预留占位行的残留文本 (保留边框网格)
-                    if (itemCount < defaultTemplateRows)
-                    {
-                        int cleanStartRow = startRow + itemCount;
-                        int cleanEndRow = startRow + defaultTemplateRows - 1;
-                        dynamic cleanRange = purchaseSheet.Range[purchaseSheet.Cells[cleanStartRow, 1], purchaseSheet.Cells[cleanEndRow, colMap.MaxCol]];
-                        cleanRange.ClearContents();
-                    }
-
-                    // 11. 激活聚焦到【采购清单】工作表并滚屏至首行
-                    purchaseSheet.Activate();
-                    try
-                    {
-                        app.ActiveWindow.ScrollRow = 1;
-                        app.ActiveWindow.ScrollColumn = 1;
-                    }
-                    catch { }
-
-                    // 标记成功并记录项数
-                    result.Success = true;
-                    result.ItemCount = itemCount;
-                    result.Message = $"采购清单自动导出成功！\n共汇总工程物料 {itemCount} 项，已完成所有箱柜台数的综合累计。";
-                }
-                finally
-                {
-                    // 恢复 Excel 屏幕渲染、事件响应与警告对话框
-                    try
-                    {
-                        app.DisplayAlerts = true;
-                        app.ScreenUpdating = true;
-                        app.EnableEvents = true;
-                    }
-                    catch { }
-                }
+                // 标记成功并记录项数
+                result.Success = true;
+                result.ItemCount = sortedItems.Count;
+                result.Message = $"采购清单自动导出成功！\n共汇总工程物料 {sortedItems.Count} 项，已完成所有箱柜台数的综合累计。";
             }
             catch (Exception ex)
             {
@@ -723,6 +363,365 @@ namespace ExcelAddInDemo
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 统一从当前工作簿读取工程项目名称与供货单位名称 (供采购清单与二次元器件汇总复用)
+        /// </summary>
+        private static void ReadWorkbookProjectAndCompanyInfo(dynamic activeWb, out string projectName, out string companyName)
+        {
+            // 默认以工作簿文件名作为项目名兜底
+            projectName = Path.GetFileNameWithoutExtension(Convert.ToString(activeWb.Name) ?? "");
+            companyName = string.Empty;
+
+            try
+            {
+                // 查找【项目信息】工作表 --硬编码: 工作表名称--
+                dynamic? infoSheet = FindWorksheetByName(activeWb, "项目信息");
+                if (infoSheet == null) return;
+
+                // 规则 7: 一次性读取 A1:C30 区域至内存二维数组
+                dynamic infoRange = infoSheet.Range["A1:C30"];
+                object[,] infoMatrix = (object[,])infoRange.Value2;
+
+                // 提取项目名称 (Cell B5)
+                string pName = Convert.ToString(infoMatrix[5, 2])?.Trim() ?? "";
+                if (!string.IsNullOrWhiteSpace(pName)) projectName = pName;
+
+                // 提取公司名称 (优先 Cell B22 供货单位，次选 Cell B1 公司名称)
+                string comp = Convert.ToString(infoMatrix[22, 2])?.Trim() ?? "";
+                if (string.IsNullOrWhiteSpace(comp)) comp = Convert.ToString(infoMatrix[1, 2])?.Trim() ?? "";
+                companyName = comp;
+            }
+            catch (Exception exInfo)
+            {
+                // 记录读取项目信息容错日志
+                LogHelper.WriteLog($"[报表公共] 读取项目信息容错: {exInfo.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 严格按【名称+型号规格】聚合累加物料数量，并去重拼接多品牌
+        /// </summary>
+        private static void AggregateMaterialItem(
+            Dictionary<string, PurchaseListItem> aggregatedDict,
+            string compName,
+            string compModel,
+            string compBrand,
+            string compUnit,
+            decimal subTotalQty,
+            string preferredUnit)
+        {
+            // 构建大小写不敏感聚合键：名称___型号
+            string aggKey = $"{compName}___{compModel}";
+
+            if (aggregatedDict.TryGetValue(aggKey, out var existingItem))
+            {
+                // 累加总数量
+                existingItem.TotalQuantity += subTotalQty;
+
+                // 优先采用目标标准单位
+                if (!string.IsNullOrWhiteSpace(preferredUnit) &&
+                    string.Equals(compUnit, preferredUnit, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(existingItem.Unit, preferredUnit, StringComparison.OrdinalIgnoreCase))
+                {
+                    existingItem.Unit = preferredUnit;
+                }
+
+                // 品牌去重拼接
+                if (!string.IsNullOrWhiteSpace(compBrand))
+                {
+                    if (string.IsNullOrWhiteSpace(existingItem.Brand))
+                    {
+                        existingItem.Brand = compBrand;
+                    }
+                    else
+                    {
+                        var existingBrands = existingItem.Brand
+                            .Split(new[] { '/', ',', '、' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(b => b.Trim());
+                        if (!existingBrands.Contains(compBrand, StringComparer.OrdinalIgnoreCase))
+                        {
+                            existingItem.Brand = $"{existingItem.Brand}/{compBrand}";
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // 新增物料聚合项
+                aggregatedDict[aggKey] = new PurchaseListItem
+                {
+                    Name = compName,
+                    Model = compModel,
+                    Unit = string.IsNullOrWhiteSpace(compUnit) ? preferredUnit : compUnit,
+                    Brand = compBrand,
+                    TotalQuantity = subTotalQty
+                };
+            }
+        }
+
+        /// <summary>
+        /// 按指定排序模式对聚合物料列表进行排序并填充连续序号 (1, 2, 3...)
+        /// </summary>
+        private static List<PurchaseListItem> SortAndIndexMaterialItems(
+            Dictionary<string, PurchaseListItem> aggregatedDict,
+            string sortBy)
+        {
+            List<PurchaseListItem> sortedItems = string.Equals(sortBy, "name_model", StringComparison.OrdinalIgnoreCase)
+                ? aggregatedDict.Values.OrderBy(x => x.Name).ThenBy(x => x.Model).ToList()
+                : aggregatedDict.Values.OrderBy(x => x.Brand).ThenBy(x => x.Name).ThenBy(x => x.Model).ToList();
+
+            // 赋予连续自增序号
+            for (int idx = 0; idx < sortedItems.Count; idx++)
+            {
+                sortedItems[idx].Index = idx + 1;
+            }
+            return sortedItems;
+        }
+
+        /// <summary>
+        /// 克隆【采购清单】模板至工作簿最后一页，替换抬头标题与占位符并批量写入物料数据
+        /// </summary>
+        private static bool CloneAndWritePurchaseTemplateSheet(
+            dynamic app,
+            dynamic activeWb,
+            string targetSheetName,
+            string? overrideA2Title,
+            string projectName,
+            string companyName,
+            List<PurchaseListItem> sortedItems,
+            out string errorMsg)
+        {
+            errorMsg = string.Empty;
+
+            // 挂起屏幕刷新、事件与系统提示，提升表格性能并杜绝事件互锁
+            app.ScreenUpdating = false;
+            app.EnableEvents = false;
+            app.DisplayAlerts = false;
+
+            try
+            {
+                // 若当前工作簿已存在同名目标工作表，先静默移除以杜绝旧数据堆叠
+                dynamic? existingSheet = FindWorksheetByName(activeWb, targetSheetName);
+                if (existingSheet != null)
+                {
+                    try { existingSheet.Delete(); } catch (Exception exDel) { LogHelper.WriteLog($"[{targetSheetName}] 删除旧表容错: {exDel.Message}"); }
+                }
+
+                // 获取标准模板文件 CabinetTemplate.xlsx 物理路径
+                string templatePath = Controllers.ProjectController.EnsureCabinetTemplate(app);
+                if (!File.Exists(templatePath))
+                {
+                    errorMsg = $"未找到标准模板文件: {templatePath}";
+                    return false;
+                }
+
+                // 只读打开模板工作簿并将【采购清单】克隆到当前工作簿最末尾
+                dynamic? targetSheet = null;
+                dynamic templateWb = app.Workbooks.Open(templatePath, ReadOnly: true);
+                try
+                {
+                    dynamic? tplSheet = FindWorksheetByName(templateWb, "采购清单");
+                    if (tplSheet == null)
+                    {
+                        errorMsg = "母版 CabinetTemplate.xlsx 中未包含【采购清单】模板工作表！";
+                        return false;
+                    }
+
+                    tplSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
+                    targetSheet = activeWb.Sheets[activeWb.Sheets.Count];
+                    try { targetSheet.Name = targetSheetName; } catch { }
+                }
+                finally
+                {
+                    // 复制完成后立即关闭模板工作簿句柄
+                    try { templateWb.Close(false); } catch { }
+                }
+
+                // 解析第 7 行模板占位符列映射 (A~O 列)
+                var colMap = ParsePurchaseTemplateRow7Map(targetSheet);
+
+                // 填充抬头公司名称、A2 报表主标题与工程项目名称
+                FillPurchaseTemplateHeaders(targetSheet, overrideA2Title, companyName, projectName);
+
+                // 自适应扩展数据行、写入矩阵并清空多余预留行
+                WritePurchaseTemplateDataRows(app, targetSheet, colMap, sortedItems);
+
+                // 激活聚焦到目标工作表并滚屏至首行
+                targetSheet.Activate();
+                try
+                {
+                    app.ActiveWindow.ScrollRow = 1;
+                    app.ActiveWindow.ScrollColumn = 1;
+                }
+                catch { }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errorMsg = $"导出【{targetSheetName}】失败: {ex.Message}";
+                LogHelper.WriteLog($"[{targetSheetName}] 写入异常: {ex}");
+                return false;
+            }
+            finally
+            {
+                // 恢复 Excel 屏幕渲染、事件监听与警告提示
+                try
+                {
+                    app.DisplayAlerts = true;
+                    app.ScreenUpdating = true;
+                    app.EnableEvents = true;
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>
+        /// 解析采购清单模板第 7 行占位符以动态定位各字段列索引
+        /// </summary>
+        private static PurchaseListTemplateColumnMap ParsePurchaseTemplateRow7Map(dynamic targetSheet)
+        {
+            var colMap = new PurchaseListTemplateColumnMap();
+            try
+            {
+                // 规则 7: 一次性读取第 7 行 A~O 列
+                dynamic row7Range = targetSheet.Range["A7:O7"];
+                object[,] row7Matrix = (object[,])row7Range.Value2;
+
+                for (int col = 1; col <= 15; col++)
+                {
+                    string cellText = Convert.ToString(row7Matrix[1, col])?.Trim() ?? "";
+                    if (cellText.Contains("[元器件名称]") || cellText.Contains("[名称]")) colMap.NameCol = col;
+                    else if (cellText.Contains("[型号]") || cellText.Contains("[型号规格]")) colMap.ModelCol = col;
+                    else if (cellText.Contains("[单位]")) colMap.UnitCol = col;
+                    else if (cellText.Contains("[数量]") || cellText.Contains("[单数]")) colMap.QuantityCol = col;
+                    else if (cellText.Contains("[品牌]") || cellText.Contains("[厂家]") || cellText.Contains("[生产厂家]")) colMap.BrandCol = col;
+                }
+
+                // 动态计算最大受控列宽
+                int detectedMaxCol = Math.Max(colMap.MaxCol, Math.Max(colMap.QuantityCol, colMap.BrandCol));
+                colMap.MaxCol = Math.Max(9, detectedMaxCol);
+            }
+            catch (Exception exMap)
+            {
+                LogHelper.WriteLog($"[报表公共] 模板列解析容错: {exMap.Message}");
+            }
+            return colMap;
+        }
+
+        /// <summary>
+        /// 填充采购模板 A1 公司名称、可选 A2 主标题与 A4 项目名称占位符
+        /// </summary>
+        private static void FillPurchaseTemplateHeaders(dynamic targetSheet, string? overrideA2Title, string companyName, string projectName)
+        {
+            try
+            {
+                // 若指定了新报表主标题，覆写 A2 标题文本
+                if (!string.IsNullOrWhiteSpace(overrideA2Title))
+                {
+                    targetSheet.Range["A2"].Value2 = overrideA2Title;
+                }
+
+                // 替换 A1 公司名称占位符
+                if (!string.IsNullOrWhiteSpace(companyName))
+                {
+                    string a1Val = Convert.ToString(targetSheet.Range["A1"].Value2) ?? "";
+                    if (a1Val.Contains("[公司名称]") || string.IsNullOrWhiteSpace(a1Val))
+                    {
+                        targetSheet.Range["A1"].Value2 = companyName;
+                    }
+                }
+
+                // 替换 A4 项目名称占位符
+                string a4Val = Convert.ToString(targetSheet.Range["A4"].Value2) ?? "";
+                if (a4Val.Contains("[项目名称]"))
+                {
+                    targetSheet.Range["A4"].Value2 = a4Val.Replace("[项目名称]", projectName);
+                }
+                else if (string.IsNullOrWhiteSpace(a4Val))
+                {
+                    targetSheet.Range["A4"].Value2 = $"项目名称: {projectName}";
+                }
+            }
+            catch (Exception exHeader)
+            {
+                LogHelper.WriteLog($"[报表公共] 替换标题信息容错: {exHeader.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 自适应插入扩展行、二维数组写入数据并统一设置边框对齐样式
+        /// </summary>
+        private static void WritePurchaseTemplateDataRows(dynamic app, dynamic targetSheet, PurchaseListTemplateColumnMap colMap, List<PurchaseListItem> sortedItems)
+        {
+            int itemCount = sortedItems.Count;
+            int startRow = 7; // 模板首个数据行起始物理行号 --硬编码: 首行--
+            int defaultTemplateRows = 6; // 模板预留 7~12 行共 6 行网格 --硬编码: 预留行数--
+
+            // 数据项超出预留行数时向下插入行并沿用第 7 行样式
+            if (itemCount > defaultTemplateRows)
+            {
+                int needInsert = itemCount - defaultTemplateRows;
+                int insertStartRow = startRow + defaultTemplateRows;
+                int insertEndRow = insertStartRow + needInsert - 1;
+
+                dynamic insertRows = targetSheet.Rows[$"{insertStartRow}:{insertEndRow}"];
+                insertRows.Insert(-4121);
+
+                targetSheet.Rows[7].Copy();
+                dynamic formatTarget = targetSheet.Rows[$"{insertStartRow}:{insertEndRow}"];
+                formatTarget.PasteSpecial(-4122);
+                app.CutCopyMode = 0;
+            }
+
+            // 构造写入二维矩阵
+            object[,] writeMatrix = new object[itemCount, colMap.MaxCol];
+            for (int i = 0; i < itemCount; i++)
+            {
+                var it = sortedItems[i];
+                if (colMap.IndexCol >= 1 && colMap.IndexCol <= colMap.MaxCol) writeMatrix[i, colMap.IndexCol - 1] = it.Index;
+                if (colMap.NameCol >= 1 && colMap.NameCol <= colMap.MaxCol) writeMatrix[i, colMap.NameCol - 1] = it.Name;
+                if (colMap.ModelCol >= 1 && colMap.ModelCol <= colMap.MaxCol) writeMatrix[i, colMap.ModelCol - 1] = it.Model;
+                if (colMap.UnitCol >= 1 && colMap.UnitCol <= colMap.MaxCol) writeMatrix[i, colMap.UnitCol - 1] = it.Unit;
+                if (colMap.QuantityCol >= 1 && colMap.QuantityCol <= colMap.MaxCol) writeMatrix[i, colMap.QuantityCol - 1] = it.TotalQuantity;
+                if (colMap.BrandCol >= 1 && colMap.BrandCol <= colMap.MaxCol) writeMatrix[i, colMap.BrandCol - 1] = it.Brand;
+            }
+
+            // 规则 7: 一次性批量回写数据区域
+            int endDataRow = startRow + itemCount - 1;
+            dynamic targetDataRange = targetSheet.Range[targetSheet.Cells[startRow, 1], targetSheet.Cells[endDataRow, colMap.MaxCol]];
+            targetDataRange.Value2 = writeMatrix;
+
+            // 设置统一样式与边框
+            try
+            {
+                targetDataRange.Borders.LineStyle = 1;
+                targetDataRange.Borders.Weight = 2;
+                targetDataRange.RowHeight = 22;
+
+                if (colMap.IndexCol >= 1) targetSheet.Range[targetSheet.Cells[startRow, colMap.IndexCol], targetSheet.Cells[endDataRow, colMap.IndexCol]].HorizontalAlignment = -4108;
+                if (colMap.UnitCol >= 1) targetSheet.Range[targetSheet.Cells[startRow, colMap.UnitCol], targetSheet.Cells[endDataRow, colMap.UnitCol]].HorizontalAlignment = -4108;
+                if (colMap.QuantityCol >= 1) targetSheet.Range[targetSheet.Cells[startRow, colMap.QuantityCol], targetSheet.Cells[endDataRow, colMap.QuantityCol]].HorizontalAlignment = -4108;
+                if (colMap.BrandCol >= 1) targetSheet.Range[targetSheet.Cells[startRow, colMap.BrandCol], targetSheet.Cells[endDataRow, colMap.BrandCol]].HorizontalAlignment = -4108;
+
+                if (colMap.NameCol >= 1) targetSheet.Range[targetSheet.Cells[startRow, colMap.NameCol], targetSheet.Cells[endDataRow, colMap.NameCol]].HorizontalAlignment = -4131;
+                if (colMap.ModelCol >= 1) targetSheet.Range[targetSheet.Cells[startRow, colMap.ModelCol], targetSheet.Cells[endDataRow, colMap.ModelCol]].HorizontalAlignment = -4131;
+            }
+            catch (Exception exStyle)
+            {
+                LogHelper.WriteLog($"[报表公共] 格式与边框美化容错: {exStyle.Message}");
+            }
+
+            // 清空多余预留占位行内容
+            if (itemCount < defaultTemplateRows)
+            {
+                int cleanStartRow = startRow + itemCount;
+                int cleanEndRow = startRow + defaultTemplateRows - 1;
+                dynamic cleanRange = targetSheet.Range[targetSheet.Cells[cleanStartRow, 1], targetSheet.Cells[cleanEndRow, colMap.MaxCol]];
+                cleanRange.ClearContents();
+            }
         }
 
         /// <summary>

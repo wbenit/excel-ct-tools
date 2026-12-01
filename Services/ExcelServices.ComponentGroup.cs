@@ -759,11 +759,31 @@ namespace ExcelAddInDemo
                 dynamic dataRange = sheet.Range[sheet.Cells[currentWriteRow, colStart], sheet.Cells[currentWriteRow + reqCount - 1, colEnd]];
                 dataRange.Value2 = batchValues;
 
-                result.ProcessedCabinets++;
+                // 仅针对本次新写入的二次元件行补充 G/H/J/K/L/N 标准联动公式（不再重刷整柜与小计公式）
+                int endWriteRow = currentWriteRow + reqCount - 1;
+                object[,] formulaGH = new object[reqCount, 2];
+                // 成本单价、成本总价与报出系数公式矩阵
+                object[,] formulaJKL = new object[reqCount, 3];
+                object[,] formulaN = new object[reqCount, 1];
+                for (int mIdx = 0; mIdx < reqCount; mIdx++)
+                {
+                    // 当前新增行的实际物理行号
+                    int curRow = currentWriteRow + mIdx;
+                    formulaGH[mIdx, 0] = $"=IF(AND(B{curRow}=\"\",C{curRow}=\"\"),\"\",ROUND(M{curRow}*L{curRow}*N{curRow},2))";
+                    formulaGH[mIdx, 1] = $"=IF(AND(B{curRow}=\"\",C{curRow}=\"\"),\"\",ROUND(F{curRow}*G{curRow},2))";
+                    // 成本单价、成本总价及默认报出系数 1
+                    formulaJKL[mIdx, 0] = $"=IF(AND(B{curRow}=\"\",C{curRow}=\"\"),\"\",ROUND(M{curRow}*N{curRow},2))";
+                    formulaJKL[mIdx, 1] = $"=IF(AND(B{curRow}=\"\",C{curRow}=\"\"),\"\",ROUND(J{curRow}*F{curRow},2))";
+                    formulaJKL[mIdx, 2] = $"=IF(AND(B{curRow}=\"\",C{curRow}=\"\"),\"\",1)";
+                    // 默认采购折扣系数 1
+                    formulaN[mIdx, 0] = $"=IF(AND(B{curRow}=\"\",C{curRow}=\"\"),\"\",1)";
+                }
+                // 批量写回新增行的价格与系数联动公式
+                sheet.Range[$"G{currentWriteRow}:H{endWriteRow}"].Formula = formulaGH;
+                sheet.Range[$"J{currentWriteRow}:L{endWriteRow}"].Formula = formulaJKL;
+                sheet.Range[$"N{currentWriteRow}:N{endWriteRow}"].Formula = formulaN;
 
-                // 刷新该箱柜明细与计费区域联动公式 (规则 8)
-                int tolsumRow = anchor.Tolsum != null ? Convert.ToInt32(anchor.Tolsum.Row) : (subsumRow + 5);
-                RefreshCabinetFeeAreaFormulas(sheet, detRow, compStartRow, subsumRow, tolsumRow);
+                result.ProcessedCabinets++;
             }
 
             // 5. 仅当本表实际产生过物理插行时，刷新本表定义名称并失效缓存

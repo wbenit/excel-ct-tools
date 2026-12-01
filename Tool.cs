@@ -978,7 +978,7 @@ namespace ExcelAddInDemo
                 {
                     if (item.TotalPriceFormula == "[总价小计]")
                     {
-                        // 动态汇总元器件销售总价区域 (自适应插入行并保留两位小数)
+                        // 动态汇总元器件销售总价区域 (从表头总价行到小计上一行，防首行上方插行漏算并保留两位小数)
                         feeMatrix[i, 7] = $"=ROUND(SUM(H{compStartRow - 1}:INDEX(H:H,ROW()-1)),2)";
                     }
                     else if (item.TotalPriceFormula.StartsWith("="))
@@ -2274,7 +2274,7 @@ namespace ExcelAddInDemo
             {
                 "项目信息", "封面", "元件汇总表", "材料分布表",
                 "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理", "汇总调价表",
-                "采购清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签"
+                "采购清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签", "二次元器件汇总"
             };
             // 匹配黑名单中的保留表名
             if (reservedSheets.Contains(trimmed)) return true;
@@ -2716,7 +2716,7 @@ namespace ExcelAddInDemo
                                 }
                             }
                             catch { }
-                            
+
                             if (isHealthy)
                             {
                                 // 逐个箱柜校验锚点有效性
@@ -3517,8 +3517,8 @@ namespace ExcelAddInDemo
                                 {
                                     // 提取元器件起始行 (detRow + 2)
                                     int compStartRow = curDetRow + 2;
-                                    // 调用公共业务服务自愈元器件行动态公式及小计求和公式 (规则 7 内存批量执行)
-                                    ExcelServices.RefreshCabinetFeeAreaFormulas(sheet, curDetRow, compStartRow, curSubsumRow, curTolsumRow);
+                                    // 调用公共业务服务自愈元器件行动态公式，并在小计公式损坏时自动补齐 (规则 7 内存批量执行)
+                                    ExcelServices.RefreshCabinetFeeAreaFormulas(sheet, curDetRow, compStartRow, curSubsumRow, curTolsumRow, skipComponentArea: false, repairSubtotalIfBroken: true);
                                 }
                                 catch { }
                             }

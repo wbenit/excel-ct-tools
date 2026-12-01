@@ -360,6 +360,7 @@ namespace ExcelAddInDemo
                    string.Equals(sheetName, "成品交接单", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(sheetName, "尺寸安装方式", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(sheetName, DoorLabelSheetName, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(sheetName, "二次元器件汇总", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(sheetName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(sheetName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(sheetName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||

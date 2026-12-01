@@ -284,12 +284,9 @@ namespace ExcelAddInDemo
                         dynamic insertRange = ws.Range[$"A{subsumRow}:A{subsumRow + rowsToInsert - 1}"];
                         insertRange.EntireRow.Insert(-4121);
 
-                        // 小计行下移
+                        // 小计行下移（自适应小计公式随插行自动伸缩，无需覆写）
                         subsumRow += rowsToInsert;
                         compEndRow = subsumRow - 1;
-
-                        // 维护真正小计行的求和公式（保持自适应）
-                        ws.Cells[subsumRow, 8].Formula = $"=ROUND(SUM(H{compStartRow}:INDEX(H:H,ROW()-1)),2)";
                     }
 
                     // 计算写入起始物理行号

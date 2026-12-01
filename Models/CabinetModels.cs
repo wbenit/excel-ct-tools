@@ -362,15 +362,15 @@ namespace ExcelAddInDemo.Models
             // 替换 [总价小计] 动态范围公式
             if (rawFormula.Contains("[总价小计]"))
             {
-                // 生成自适应动态求和公式并保留两位小数 (如 =ROUND(SUM(H8:INDEX(H:H,ROW()-1)),2))
-                return $"=ROUND(SUM(H{componentStartRow}:INDEX(H:H,ROW()-1)),2)";
+                // 生成自适应动态求和公式并保留两位小数 (起点为表头总价行，防止首行上方插行漏算)
+                return $"=ROUND(SUM(H{componentStartRow - 1}:INDEX(H:H,ROW()-1)),2)";
             }
 
             // 替换 [成本总价] 或 [成本总价小计] 动态范围公式
             if (rawFormula.Contains("[成本总价]") || rawFormula.Contains("[成本总价小计]"))
             {
-                // 生成自适应成本动态求和公式并保留两位小数 (如 =ROUND(SUM(K8:INDEX(K:K,ROW()-1)),2))
-                return $"=ROUND(SUM(K{componentStartRow}:INDEX(K:K,ROW()-1)),2)";
+                // 生成自适应成本动态求和公式并保留两位小数 (起点为表头总价行，防止首行上方插行漏算)
+                return $"=ROUND(SUM(K{componentStartRow - 1}:INDEX(K:K,ROW()-1)),2)";
             }
 
             // 若不是以等号开头的表达式，原样返回文本

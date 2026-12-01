@@ -286,6 +286,8 @@ namespace ExcelAddInDemo
             <button id='btnDimensionsInstallModeSub' label='尺寸安装方式' imageMso='ShowRuler' onAction='OnMenuAction' screentip='生成尺寸安装方式表' supertip='基于各分类表明细中的箱柜台套、外形尺寸(宽高深)与安装方式，一键生成尺寸安装方式表' />
             <!-- 门板标签项 (统计所选分类明细中绑定元件组的门板标签，生成 9x41 标签打印页及数量汇总表) -->
             <button id='btnDoorLabelsSub' label='门板标签' imageMso='TagMarkComplete' onAction='OnMenuAction' screentip='统计门板标签' supertip='统计所选分类明细中绑定二次方案的元件组门板标签（乘以数量），并在最后一页生成 9x41标签 排版与统计表' />
+            <!-- 二次元器件汇总项 (展开所选分类明细中绑定元件组的二次方案子 BOM，生成二次元器件汇总采购表) -->
+            <button id='btnSecondaryComponentsSub' label='二次元器件汇总' imageMso='TableSelectAll' onAction='OnMenuAction' screentip='二次元器件汇总' supertip='统计所选分类明细中绑定二次方案的元件组内全部子元器件（乘以台数与套数），并在最后一页生成【二次元器件汇总】工作表' />
           </menu>
         </group>
         <!-- 辅助项 功能分组 -->
@@ -934,6 +936,12 @@ namespace ExcelAddInDemo
             {
                 // 调度业务服务分部类：智能分流或弹出分类选择向导统计门板标签
                 ExcelServices.ShowDoorLabelDialogOrExport();
+            }
+            // 响应“二次元器件汇总”按钮指令 (展开绑定元件组子 BOM 并在最后一页生成【二次元器件汇总】)
+            else if (controlId == "btnSecondaryComponentsSub")
+            {
+                // 调度业务服务分部类：智能分流或弹出分类选择向导汇总二次元器件
+                ExcelServices.ShowSecondaryComponentSummaryDialogOrExport();
             }
             // 响应“撤销”按钮指令 (标记内容，不使用快捷键)
             else if (controlId == "btnUndoAction" || controlId == "btnUndoRedoSub")

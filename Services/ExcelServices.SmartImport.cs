@@ -676,25 +676,20 @@ namespace ExcelAddInDemo
                 int feeRows = tolsumRow - subsumRow;
                 if (feeRows > 0)
                 {
-                    // 读取计费区 B 列定位小计行并批量修正 A 列序号公式
-                    object[,]? bArr = sheet.Range[$"B{subsumRow}:B{tolsumRow - 1}"].Value2 as object[,];
+                    // 读取计费区 A 列原始公式以仅修正动态序号（保留模板原有小计 H/K 公式）
                     object[,]? aRaw = sheet.Range[$"A{subsumRow}:A{tolsumRow - 1}"].Formula as object[,];
                     object[,] aNew = new object[feeRows, 1];
-                    int actualSubsumRow = subsumRow;
 
                     for (int r = 0; r < feeRows; r++)
                     {
-                        string bVal = (bArr != null && r + 1 <= bArr.GetLength(0)) ? (Convert.ToString(bArr[r + 1, 1])?.Trim() ?? "") : "";
-                        if (bVal.Contains("小计")) actualSubsumRow = subsumRow + r;
+                        // 提取当前行原始公式并按需重构为当前箱柜序号公式
                         string aFormula = (aRaw != null && r + 1 <= aRaw.GetLength(0)) ? (Convert.ToString(aRaw[r + 1, 1])?.Trim() ?? "") : "";
                         aNew[r, 0] = (aFormula.IndexOf("ROW(", StringComparison.OrdinalIgnoreCase) >= 0 || string.IsNullOrEmpty(aFormula))
                             ? $"=ROW()-ROW(A${detRow + 1})"
                             : aFormula;
                     }
+                    // 批量写回计费区 A 列序号公式
                     sheet.Range[$"A{subsumRow}:A{tolsumRow - 1}"].Formula = aNew;
-                    // 刷新小计行 H/K 列求和公式
-                    sheet.Cells[actualSubsumRow, 8].Formula = $"=ROUND(SUM(H{compStartRow}:INDEX(H:H,ROW()-1)),2)";
-                    sheet.Cells[actualSubsumRow, 11].Formula = $"=ROUND(SUM(K{compStartRow}:INDEX(K:K,ROW()-1)),2)";
                 }
                 // 确保总计行 A 列标签与 F 列台数联动
                 sheet.Cells[tolsumRow, 1].Value2 = "总计";

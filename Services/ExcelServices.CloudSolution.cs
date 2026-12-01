@@ -631,38 +631,10 @@ namespace ExcelAddInDemo
                 dynamic insertRange = ws.Range[$"A{subsumRow}:A{subsumRow + rowsToInsert - 1}"];
                 insertRange.EntireRow.Insert(-4121);
 
-                // 小计行、元器件终止行及总计行相应下移
+                // 小计行、元器件终止行及总计行相应下移（小计自适应公式自动伸缩，无需扫描覆写）
                 subsumRow += rowsToInsert;
                 compEndRow = subsumRow - 1;
                 if (tolsumRow > 0) tolsumRow += rowsToInsert;
-
-                // 规则 6: 计费区第一行不一定为小计行 (可能为柜体/母排/外壳等前置费用项)
-                // 在当前计费区区间 [subsumRow, tolsumRow] 内部精准搜寻真正的“小计”所在行
-                int actualSubtotalRow = 0;
-                int feeEndScanRow = tolsumRow > subsumRow ? tolsumRow : (subsumRow + 10);
-                for (int r = subsumRow; r <= feeEndScanRow; r++)
-                {
-                    // 提取 B 列名称与 A 列特征 (通常 B 列为费用名称)
-                    string bText = ws.Range[$"B{r}"].Text?.ToString()?.Trim() ?? "";
-                    string aText = ws.Range[$"A{r}"].Text?.ToString()?.Trim() ?? "";
-                    // 只要单元格包含“小计”字样，精准锁定真正的小计求和行
-                    if (bText.Contains("小计") || aText.Contains("小计"))
-                    {
-                        actualSubtotalRow = r;
-                        break;
-                    }
-                }
-
-                // 仅当明确匹配到真正的“小计”行时，才对其刷新求和公式；绝不盲目破坏第一行原有费用
-                if (actualSubtotalRow > 0)
-                {
-                    string curFormula = ws.Range[$"H{actualSubtotalRow}"].Formula?.ToString() ?? "";
-                    // 若原公式已具备 INDEX 自适应能力则保持原样，否则注入自适应求和公式
-                    if (!curFormula.Contains("INDEX(H:H"))
-                    {
-                        ws.Cells[actualSubtotalRow, 8].Formula = $"=ROUND(SUM(H{compStartRow}:INDEX(H:H,ROW()-1)),2)";
-                    }
-                }
             }
 
             // 3. 确定新元器件的写入物理起始行
@@ -917,41 +889,8 @@ namespace ExcelAddInDemo
                 {
                     // 无原本空行可扣减，小计行与总计行全量下移 reqCount
                     subsumRow += reqCount;
-                    // 总计行同步下移
+                    // 总计行同步下移（小计自适应公式自动伸缩，无需扫描覆写）
                     if (tolsumRow > 0) tolsumRow += reqCount;
-                }
-
-                // 确保小计行求和公式联动
-                int actualSubtotalRow = 0;
-                // 费用区扫描终点
-                int feeEndScanRow = tolsumRow > subsumRow ? tolsumRow : (subsumRow + 10);
-                // 遍历定位真正的小计行
-                for (int r = subsumRow; r <= feeEndScanRow; r++)
-                {
-                    // 提取 B 列文本
-                    string bText = ws.Range[$"B{r}"].Text?.ToString()?.Trim() ?? "";
-                    // 提取 A 列文本
-                    string aText = ws.Range[$"A{r}"].Text?.ToString()?.Trim() ?? "";
-                    // 匹配小计标识
-                    if (bText.Contains("小计") || aText.Contains("小计"))
-                    {
-                        // 锁定真正的小计行
-                        actualSubtotalRow = r;
-                        // 跳出循环
-                        break;
-                    }
-                }
-                // 若定位到了真正的小计行
-                if (actualSubtotalRow > 0)
-                {
-                    // 读取现有公式
-                    string curFormula = ws.Range[$"H{actualSubtotalRow}"].Formula?.ToString() ?? "";
-                    // 若无自适应公式则注入
-                    if (!curFormula.Contains("INDEX(H:H"))
-                    {
-                        // 注入自适应求和公式
-                        ws.Cells[actualSubtotalRow, 8].Formula = $"=ROUND(SUM(H{compStartRow}:INDEX(H:H,ROW()-1)),2)";
-                    }
                 }
             }
 

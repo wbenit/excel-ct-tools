@@ -1035,16 +1035,6 @@ namespace ExcelAddInDemo
                         activeSheet.Range[$"A{newCompStartRow}:Q{newCompEndRow}"].Formula = compMatrix;
                     }
 
-                    // 8. 刷新计费区域小计行公式为自适应求和公式 (H 列与 K 列)
-                    try
-                    {
-                        // 销售总价小计自适应求和公式
-                        activeSheet.Cells[newSubsumRow, 8].Formula = $"=ROUND(SUM(H{newCompStartRow}:INDEX(H:H,ROW()-1)),2)";
-                        // 成本总价小计自适应求和公式
-                        activeSheet.Cells[newSubsumRow, 11].Formula = $"=ROUND(SUM(K{newCompStartRow}:INDEX(K:K,ROW()-1)),2)";
-                    }
-                    catch { }
-
                     // 9. 注册规则 6 要求的 4 个定义名称
                     string sumNameTag = $"{sumPrefix}{cabinetK}";
                     string detNameTag = $"{detPrefix}{cabinetK}";
@@ -1101,8 +1091,8 @@ namespace ExcelAddInDemo
                     activeSheet.Cells[insertRow, 5].Value = "台";
                     // 写入明细行箱柜名称
 
-                    // 刷新明细块元器件 A 列序号与计费区域公式
-                    RefreshCabinetFeeAreaFormulas(activeSheet, newDetRow, newCompStartRow, newSubsumRow, newTolsumRow);
+                    // 仅刷新计费区域 A 列序号公式 (元器件区已在上一步由 BuildComponentRowsMatrix 完整写入)
+                    RefreshCabinetFeeAreaFormulas(activeSheet, newDetRow, newCompStartRow, newSubsumRow, newTolsumRow, skipComponentArea: true);
                     // 保留明细表头 C 列静态标签(型号:)，清空明细表头备注旧数据
                     activeSheet.Cells[newDetRow, 9].Value = string.Empty;
 
@@ -2679,8 +2669,8 @@ namespace ExcelAddInDemo
                 // 确保新克隆箱柜明细表头绑定 Cab_Sum_{cabinetK} 而非母版的 Cab_Sum_1
                 sheet.Cells[detRow + 1, 1].Formula = $"=\"序号\" & {sumNameTag}"; // --硬编码: 明细表头序号公式--
 
-                // 9. 刷新小计行自适应求和公式与计费区域 A 列序号公式 (抽取独立方法，契合规则 6 & 规则 7)
-                RefreshCabinetFeeAreaFormulas(sheet, detRow, compStartRow, subsumRow, tolsumRow);
+                // 9. 仅刷新计费区域 A 列序号公式 (元器件区已在步骤 4 完整写入，跳过重复读写与小计覆写)
+                RefreshCabinetFeeAreaFormulas(sheet, detRow, compStartRow, subsumRow, tolsumRow, skipComponentArea: true);
 
                 // 10. 用户需求：在 tolsum 行 (总计行) 的 F 列 (第 6 列) 自动绑定动态联动公式指向顶部汇总行
                 // 保证底表明细总计行数量与顶部汇总行 F 列双向自适应联动，修改顶部台数时底表明细自动生效
@@ -2717,6 +2707,7 @@ namespace ExcelAddInDemo
         /// <param name="subsumRow">明细小计物理行号 (Cab_Subsum)</param>
         /// <param name="tolsumRow">明细总计物理行号 (Cab_Tolsum)</param>
         /// <param name="skipComponentArea">是否跳过元器件区自愈（当刚由 BuildComponentRowsMatrix 全新写入后设为 true 以免重复读写）</param>
+        /// <param name="repairSubtotalIfBroken">仅当为 true 且小计行公式缺失或报错时才补齐小计公式（默认 false 不覆写）</param>
         /// <returns>修复/刷新的元器件总行数</returns>
         public static int RefreshCabinetFeeAreaFormulas(
             dynamic sheet,
@@ -2724,7 +2715,8 @@ namespace ExcelAddInDemo
             int compStartRow,
             int subsumRow,
             int tolsumRow,
-            bool skipComponentArea = false)
+            bool skipComponentArea = false,
+            bool repairSubtotalIfBroken = false)
         {
             // 校验工作表与行号有效性
             if (sheet == null || tolsumRow <= subsumRow) return 0;
@@ -2919,49 +2911,34 @@ namespace ExcelAddInDemo
                     sheet.Range[$"N{compStartRow}:N{compEndRow}"].Formula = colN;
                 }
 
-                // 2 & 3. 规则 7：一次性提取计费区域 (subsumRow 到 tolsumRow - 1) 的 A~B 列数值与 A 列公式，避免逐行 COM 读取
-                int actualSubsumRow = subsumRow;
+                // 2. 规则 7：一次性提取计费区域 A 列公式与数值，仅修正 A 列序号公式（默认不覆写小计 H/K 公式）
                 int feeRowCount = tolsumRow - subsumRow;
                 if (feeRowCount > 0)
                 {
-                    // 单次读取计费区域 A~B 列数值矩阵与 A 列公式矩阵
+                    // 单次读取计费区域 A 列范围
                     dynamic feeRangeA = sheet.Range[$"A{subsumRow}:A{tolsumRow - 1}"];
-                    dynamic feeRangeAB = sheet.Range[$"A{subsumRow}:B{tolsumRow - 1}"];
-                    object[,]? rawFormulas = null;
-                    // 安全读取单元格原始公式矩阵
-                    try { rawFormulas = feeRangeA.Formula as object[,]; } catch { }
-                    object[,]? rawValuesAB = null;
-                    // 安全读取单元格 A~B 列原始数值矩阵
-                    try { rawValuesAB = feeRangeAB.Value2 as object[,]; } catch { }
+                    // 兼容单行 COM 标量与多行二维数组的本地读取器
+                    object? rawFormulasObj = null;
+                    object? rawValuesObj = null;
+                    try { rawFormulasObj = feeRangeA.Formula; } catch { }
+                    try { rawValuesObj = feeRangeA.Value2; } catch { }
 
-                    // 在内存二维数组中寻找包含“小计”关键字的真实行号
-                    if (rawValuesAB != null)
+                    // 从二维数组或单行标量中提取单元格文本
+                    string ReadSingleColCell(object? raw, int rowIdx)
                     {
-                        for (int f = 0; f < feeRowCount; f++)
-                        {
-                            string bVal = f + 1 <= rawValuesAB.GetLength(0) && rawValuesAB.GetLength(1) >= 2
-                                ? Convert.ToString(rawValuesAB[f + 1, 2])?.Trim() ?? ""
-                                : "";
-                            // 只要 B 列包含“小计”关键字即精准锁定真正的求和小计行
-                            if (bVal.Contains("小计"))
-                            {
-                                actualSubsumRow = subsumRow + f;
-                                break;
-                            }
-                        }
+                        if (raw is object[,] arr)
+                            return rowIdx <= arr.GetLength(0) ? (Convert.ToString(arr[rowIdx, 1])?.Trim() ?? "") : "";
+                        // 单行区域 Excel COM 直接返回标量值
+                        return rowIdx == 1 ? (Convert.ToString(raw)?.Trim() ?? "") : "";
                     }
 
-                    // 构建最终待回写的 A 列矩阵 (规则 7: 数组批量写回)
+                    // 构建最终待回写的 A 列序号矩阵 (规则 7: 数组批量写回)
                     object[,] feeSeqMatrix = new object[feeRowCount, 1];
                     for (int f = 0; f < feeRowCount; f++)
                     {
                         // 提取当前行对应的原始公式文本与显示文本
-                        string fFormula = rawFormulas != null && f + 1 <= rawFormulas.GetLength(0)
-                            ? Convert.ToString(rawFormulas[f + 1, 1])?.Trim() ?? ""
-                            : "";
-                        string fValue = rawValuesAB != null && f + 1 <= rawValuesAB.GetLength(0)
-                            ? Convert.ToString(rawValuesAB[f + 1, 1])?.Trim() ?? ""
-                            : "";
+                        string fFormula = ReadSingleColCell(rawFormulasObj, f + 1);
+                        string fValue = ReadSingleColCell(rawValuesObj, f + 1);
 
                         // 用户自定义为[序号]、原公式包含ROW(、或文本留空时，才动态生成序号公式
                         if (fValue == "[序号]" || fFormula == "[序号]" || fFormula.IndexOf("ROW(", StringComparison.OrdinalIgnoreCase) >= 0 || (string.IsNullOrWhiteSpace(fFormula) && string.IsNullOrWhiteSpace(fValue)))
@@ -2984,12 +2961,46 @@ namespace ExcelAddInDemo
                     }
                     // 一次性批量写回计费区域 A 列
                     feeRangeA.Formula = feeSeqMatrix;
-                }
 
-                // 仅对锁定的小计行刷新求和公式，确保元器件与前置辅材费用完整汇总入小计
-                sheet.Cells[actualSubsumRow, 8].Formula = $"=ROUND(SUM(H{compStartRow}:INDEX(H:H,ROW()-1)),2)";
-                // K 列成本总价自适应求和公式
-                sheet.Cells[actualSubsumRow, 11].Formula = $"=ROUND(SUM(K{compStartRow}:INDEX(K:K,ROW()-1)),2)";
+                    // 3. 仅在显式要求自愈（如强制全量修复定义名称）时，才检查并补齐已损坏的小计公式
+                    if (repairSubtotalIfBroken)
+                    {
+                        // 默认定位在计费首行，优先按 B 列“小计”关键字精确锁定
+                        int actualSubsumRow = subsumRow;
+                        object? rawBObj = null;
+                        try { rawBObj = sheet.Range[$"B{subsumRow}:B{tolsumRow - 1}"].Value2; } catch { }
+                        for (int f = 0; f < feeRowCount; f++)
+                        {
+                            // 兼容单行标量与多行数组读取 B 列项目名称
+                            string bVal = ReadSingleColCell(rawBObj, f + 1);
+                            if (bVal.Contains("小计"))
+                            {
+                                // 锁定真实小计行并退出扫描
+                                actualSubsumRow = subsumRow + f;
+                                break;
+                            }
+                        }
+
+                        // 判断公式是否缺失或已损坏（绝不覆盖健康公式）
+                        bool IsBrokenFormula(string? f) =>
+                            string.IsNullOrWhiteSpace(f) || !f.StartsWith("=") ||
+                            f.Contains("#REF") || f.Contains("#VALUE") || f.Contains("#NAME?") || f.Contains("#N/A");
+
+                        // 分别检查 H 列销售总价与 K 列成本总价小计公式
+                        string curH = Convert.ToString(sheet.Cells[actualSubsumRow, 8].Formula)?.Trim() ?? "";
+                        string curK = Convert.ToString(sheet.Cells[actualSubsumRow, 11].Formula)?.Trim() ?? "";
+                        if (IsBrokenFormula(curH))
+                        {
+                            // H 列损坏时补齐自表头总价行起的自适应求和公式
+                            sheet.Cells[actualSubsumRow, 8].Formula = $"=ROUND(SUM(H{compStartRow - 1}:INDEX(H:H,ROW()-1)),2)";
+                        }
+                        if (IsBrokenFormula(curK))
+                        {
+                            // K 列损坏时补齐自表头总价行起的自适应求和公式
+                            sheet.Cells[actualSubsumRow, 11].Formula = $"=ROUND(SUM(K{compStartRow - 1}:INDEX(K:K,ROW()-1)),2)";
+                        }
+                    }
+                }
 
                 // 4. 确保总计行 A 列显式设为“总计”
                 sheet.Cells[tolsumRow, 1].Value2 = "总计"; // --硬编码: 总计行标签--

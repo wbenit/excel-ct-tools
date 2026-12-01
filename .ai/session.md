@@ -1,6 +1,15 @@
-- **【Ribbon 选项卡标题修改为 `XR成套报价`】([`RibbonController.cs`](file:///e:/Ace/excel-ct-tools/RibbonController.cs))**：
-  1. **Ribbon XML 改造**：将 `GetCustomUI` 中的 `<tab id='tabDemo' label='鑫壬'>` 修改为 `<tab id='tabDemo' label='XR成套报价'>`。
-  2. **编译验证**：检测到 `EXCEL.EXE`（PID `10828`）运行中，隔离输出编译 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false /p:OutDir=bin\VerifyRibbon\ --no-restore -v:q` 通过（**0 错误**，561 条历史可空警告，临时目录已清理）。
+- **【全仓统一小计公式起点为 `compStartRow - 1` 并取消非必要计费区公式覆写】([`Tool.cs`](file:///e:/Ace/excel-ct-tools/Tool.cs), [`Services/ExcelServices.Cabinet.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.Cabinet.cs), [`Services/ExcelServices.ComponentGroup.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.ComponentGroup.cs), [`Services/ExcelServices.CopperBusbar.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.CopperBusbar.cs), [`Services/ExcelServices.CloudSolution.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.CloudSolution.cs), [`Services/ExcelServices.SmartImport.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.SmartImport.cs), [`Models/CabinetModels.cs`](file:///e:/Ace/excel-ct-tools/Models/CabinetModels.cs))**：
+  1. **统一起点 (`Tool.cs`, `Models/CabinetModels.cs`, `Services/ExcelServices.Cabinet.cs`)**：将 `Tool.BuildFeeMatrix`、`FormulaEngine.ConvertToExcelFormula` 与 `RefreshCabinetFeeAreaFormulas` 自愈补齐逻辑中的小计求和公式起点全部统一为 `compStartRow - 1`（`componentStartRow - 1`，即表头「总 价」行，防止在首行元器件上方插行漏算）。
+  2. **取消冗余计费区覆写与元器件全表重刷**：
+     - `RefreshCabinetFeeAreaFormulas` 新增 `bool repairSubtotalIfBroken = false`（默认仅刷新计费区 A 列序号与总计行 `"总计"`，跳过 B 列扫描与小计 H/K 覆写；仅 `Tool.FixAndFillCabinetNamesForSheet(..., forceRebuild: true)` 传入 `repairSubtotalIfBroken: true` 且检测公式损坏/缺失时才补写）。
+     - `ExcelServices.Cabinet.cs` 删除第 1038~1046 行重复小计覆写，复制/追加箱柜（1105 行）与导出单柜明细（2683 行）均改为 `skipComponentArea: true`。
+     - `ExcelServices.ComponentGroup.cs` 移除 `RefreshCabinetFeeAreaFormulas` 调用，改为仅对本次新增二次元件行批量写入 `G:H`、`J:L`、`N` 联动公式。
+     - `ExcelServices.CopperBusbar.cs`、`ExcelServices.CloudSolution.cs`（两处）及 `ExcelServices.SmartImport.cs` 移除插行/降级分支对小计行 H/K 公式的扫描与覆写。
+  3. **检索、编译与同步**：全局静态检索确认所有保留的 `INDEX(H:H` / `INDEX(K:K` 均已统一为 `compStartRow - 1`（`componentStartRow - 1`）；检测到 `EXCEL.EXE`（PID `15496`）运行中，执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 通过（**0 错误**，566 条历史可空警告）；已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\`（SHA256 一致：`F6C81136FFFC4069AFBDE13A27EEE88C1132BE88AB55A5496C6EEE01F667752C`）。
+
+- **【`[总价小计]` 公式起点由 `compStartRow - 1` 调整为 `compStartRow`】([`Tool.cs`](file:///e:/Ace/excel-ct-tools/Tool.cs#L979-L983))**：
+  1. **代码修改**：在 `Tool.BuildFeeMatrix` 中将 `[总价小计]` 转换逻辑 `feeMatrix[i, 7]` 由 `$"=ROUND(SUM(H{compStartRow - 1}:INDEX(H:H,ROW()-1)),2)"` 修改为 `$"=ROUND(SUM(H{compStartRow}:INDEX(H:H,ROW()-1)),2)"`（K 列 `[成本总价小计]` 暂保持原样未动）。
+  2. **编译与同步**：执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 通过（**0 错误**，565 条历史可空警告）；已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\`（SHA256 一致）。
 
 - **【Ribbon 选项卡标题修改为 `XR成套报价`】([`RibbonController.cs`](file:///e:/Ace/excel-ct-tools/RibbonController.cs))**：
   1. **Ribbon XML 改造**：将 `GetCustomUI` 中的 `<tab id='tabDemo' label='鑫壬'>` 修改为 `<tab id='tabDemo' label='XR成套报价'>`。
@@ -3691,3 +3700,35 @@
   4. **编译构建与产物同步**：
      - 执行 `dotnet build ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:DebugType=none` 编译通过：**0 错误**；
      - 已将 `XingRenQuote.dll` 与 `Resources/door_labels.html` 同步至 `publish/` 目录。
+
+- **【需求分析与设计对齐 (/grill-me)】二次元器件汇总（元件组中元器件汇总）功能规格确认**：
+  1. **入口与目标工作表命名**：
+     - Ribbon 入口置于 `④出报表` -> `材料统计` 下拉菜单末尾（`门板标签` 下方），按钮名称为“二次元器件汇总”；
+     - 导出的工作表置于当前活动工作簿最后一页，工作表名称为 `二次元器件汇总`（同时纳入 `Tool.IsReservedOrReportSheet` 系统保留名单，防止被误判为分类表）。
+  2. **模板与输出样式**：
+     - 复用 `CabinetTemplate.xlsx` 中的 `采购清单` 模板格式克隆至工作簿最后一页；
+     - 自动将 `A2` 标题改为 `二 次 元 器 件 汇 总`，填充 `A1` 公司名称与 `A4` 项目名称占位符；
+     - 第 7 行起自适应插行扩展并映射写入 `[元器件名称]`、`[型号]`、`[单位]`、`[数量]`、`[品牌]`，清空多余占位行。
+  3. **交互方式**：
+     - 采用智能分流：仅 1 个有效分类表时直接导出（若已有 `二次元器件汇总` 则弹窗确认覆盖）；多个有效分类表时弹出 WebView2 + Vue 3 + Element Plus（主色调 `#009688`、无水平滚动条）向导窗口，支持多分类勾选及排序切换（默认按 `品牌 + 名称 + 型号`，可选 `名称 + 型号`）。
+  4. **统计口径与告警规则**：
+     - 跳过汇总行 F 列台数 `<= 0` 或为空的箱柜；
+     - 仅统计第 32 列（AF 列）已绑定二次图号的元件组；未绑定 AF 列跳过；已绑定但本地 SQLite 方案库找不到方案的图号记录并在结果提示中告警；
+     - 全量展开命中方案 `BomItems` 中的所有子元器件（含 `二次`、`门上元器件`、临时项）；
+     - 数量公式：`总数量 = 箱柜台数 × 元件组套数(若方案勾选 OnlyOnce 则套数按 1 计) × BOM 子元器件数量`；
+     - 严格按 `名称 + 型号` 合并累加数量（不同品牌去重拼接保留，单位优先保留/默认 `"只"` 或 BOM 单位），按用户所选规则排序。
+  5. **当前阶段**：需求与设计决策已全部对齐，待用户确认后开始编码实施。
+- **【全量闭环交付】二次元器件汇总（元件组中元器件汇总）(`SecondaryComponentSummaryModels.cs`, `ExcelServices.SecondaryComponents.cs`, `ExcelServices.MaterialStat.cs`, `SecondaryComponentSummaryController.cs`, `SecondaryComponentSummaryForm.cs`, `secondary_components_summary.html`, `RibbonController.cs`, `Tool.cs`, `ExcelAddInDemo.csproj`)**：
+  1. **代码复用与架构抽取**：
+     - 从 `ExcelServices.MaterialStat.cs` 抽取 `ReadWorkbookProjectAndCompanyInfo`、`AggregateMaterialItem`、`SortAndIndexMaterialItems` 与 `CloneAndWritePurchaseTemplateSheet` 供【采购清单】与【二次元器件汇总】统一复用，消除重复模板写入逻辑；
+     - 复用 `ExcelServices.DoorLabels.cs` 的 `FindWorksheetByName`、`CountValidCabinetsInSheet`、`ReadCabinetSummaryQuantity`、`MatchSecondarySchemeByBoundCode` 与 `IsNonCategoryReportSheet`，并在 `IsNonCategoryReportSheet` 与 `Tool.IsReservedOrReportSheet` 中排除 `"二次元器件汇总"`。
+  2. **Ribbon 入口与智能分流交互**：
+     - 在 `RibbonController.cs` 的 `④出报表 -> 材料统计` 下拉菜单末尾（`门板标签` 下方）新增【二次元器件汇总】按钮（`btnSecondaryComponentsSub`）；
+     - 仅 1 个有效分类表时一键直出（默认按 `品牌 + 名称 + 型号` 排序，已有工作表时弹框确认覆盖）；多个有效分类表时弹出 WebView2 + Vue 3 + Element Plus（主色调 `#009688`、无水平滚动条）向导窗口，支持多分类勾选与排序切换。
+  3. **子 BOM 全量展开与模板导出**：
+     - 仅统计有效箱柜（台数 `> 0`）中第 32 列（AF 列）已绑定二次图号的元件组，未绑定跳过，已绑定但库中找不到方案时导出结果并列出未匹配图号告警；
+     - 全量展开命中方案 `BomItems` 的全部子元器件，按 `箱柜台数 × 元件组套数(OnlyOnce 则按 1 计) × BOM 数量` 计算，按 `名称 + 型号` 合并数量并拼接不同品牌；
+     - 克隆 `CabinetTemplate.xlsx` 中的 `采购清单` 模板至最后一页，命名为 `二次元器件汇总` 并覆写 `A2` 主标题为 `二 次 元 器 件 汇 总`。
+  4. **编译构建与产物同步**：
+     - 执行 `dotnet build ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:DebugType=none` 编译通过：**0 错误**；
+     - 已将最新 `XingRenQuote.dll` 与 `Resources/secondary_components_summary.html` 同步至 `publish/` 目录。
