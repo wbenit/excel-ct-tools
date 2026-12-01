@@ -87,8 +87,8 @@ namespace ExcelAddInDemo
         {
             try
             {
-                // 计算用户可写的本地 AppData 数据目录路径，防止默认写入 Program Files 导致的 E_ACCESSDENIED 权限拒绝异常
-                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
+                // 获取统一归口的本机 WebView2 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
+                string userDataFolder = Tool.GetWebView2UserDataFolder();
 
                 // 创建包含完整读写权限的缓存文件夹目录
                 Directory.CreateDirectory(userDataFolder);

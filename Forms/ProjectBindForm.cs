@@ -67,9 +67,8 @@ namespace ExcelAddInDemo.Forms
         {
             try
             {
-                // 计算用户可写的独立缓存目录，防止写入 Program Files 权限拒绝
-                string dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
-                Directory.CreateDirectory(dataFolder);
+                // 获取统一归口的本机 WebView2 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
+                string dataFolder = Tool.GetWebView2UserDataFolder();
 
                 // 创建 WebView2 运行时环境
                 var env = await CoreWebView2Environment.CreateAsync(null, dataFolder);

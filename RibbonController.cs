@@ -40,7 +40,7 @@ namespace ExcelAddInDemo
             return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui' onLoad='OnRibbonLoad'>
   <ribbon>
     <tabs>
-      <tab id='tabDemo' label='鑫壬'>
+      <tab id='tabDemo' label='XR成套报价'>
         <!-- 账户控件分组 -->
         <group id='grpAccount' label='账户'>
           <!-- “我的” 下拉菜单控件 (使用 Office 标准账户菜单图标 AccountMenu) -->

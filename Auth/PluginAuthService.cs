@@ -412,10 +412,9 @@ namespace ExcelAddInDemo.Auth
         /// </summary>
         private static string GetCacheFilePath()
         {
+            // 统一归口至 %LOCALAPPDATA%\XingRen\XR成套报价\auth_lease.dat
             return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "XingRen",
-                "XingRenQuote",
+                Tool.GetLocalDataDirectory(),
                 "auth_lease.dat");
         }
 

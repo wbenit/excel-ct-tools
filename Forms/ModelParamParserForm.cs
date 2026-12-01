@@ -120,11 +120,8 @@ namespace ExcelAddInDemo
                 if (this.IsDisposed || this.Disposing) return;
 
                 // 设置 WebView2 缓存路径
-                string userDataFolder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "XingRen", "XingRenQuote",
-                    "WebView2Data"
-                );
+                // 获取统一归口的本机 WebView2 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
+                string userDataFolder = Tool.GetWebView2UserDataFolder();
                 Directory.CreateDirectory(userDataFolder);
 
                 // 创建 WebView2 运行时环境

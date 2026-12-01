@@ -27,7 +27,7 @@ namespace ExcelAddInDemo.Services
         // 本地用户会话文件持久化绝对路径 (%AppData%\CTtools\user_session.dat)
         private static readonly string SessionFilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "CTtools",
+            Tool.SuiteRootFolderName, Tool.AppFolderName,
             "user_session.dat" // 使用 .dat 后缀标明为 DPAPI 加密二进制数据
         );
 

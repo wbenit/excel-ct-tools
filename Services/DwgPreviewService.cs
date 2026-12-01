@@ -484,18 +484,8 @@ namespace ExcelAddInDemo.Services
         /// </summary>
         public static string GetThumbCacheDirectory()
         {
-            // 1. 获取系统本地 LocalApplicationData 目录，杜绝将大量图纸缓存写入网盘同步盘
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            // 2. 拼接专用的 dwg_thumbs 本地缓存子目录 --硬编码: 应用缓存目录--
-            string cacheDir = Path.Combine(localAppData, "XingRen", "XingRenQuote", ThumbCacheFolderName);
-            // 3. 保证物理文件夹存在
-            if (!Directory.Exists(cacheDir))
-            {
-                // 创建缓存子目录
-                Directory.CreateDirectory(cacheDir);
-            }
-            // 4. 返回本地安全缓存路径
-            return cacheDir;
+            // 获取统一归口的本机 LocalApplicationData 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价\dwg_thumbs)，避免写入网盘同步盘
+            return Tool.GetLocalDataDirectory(ThumbCacheFolderName);
         }
 
         /// <summary>

@@ -125,10 +125,8 @@ namespace ExcelAddInDemo.Forms
             try
             {
                 // 指定本地 AppData 下的 WebView2 专用缓存目录
-                string userDataFolder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "XingRen", "XingRenQuote", "WebView2Data");
-                Directory.CreateDirectory(userDataFolder);
+                // 获取统一归口的本机 WebView2 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
+                string userDataFolder = Tool.GetWebView2UserDataFolder();
 
                 // 创建 WebView2 运行环境并等待核心初始化完成
                 var webViewEnv = await CoreWebView2Environment.CreateAsync(null, userDataFolder);

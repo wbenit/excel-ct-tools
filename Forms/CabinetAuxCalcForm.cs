@@ -208,11 +208,8 @@ namespace ExcelAddInDemo.Forms
             try
             {
                 // 指定 WebView2 用户专属数据缓存目录，避免因程序目录无写权限抛出拒绝访问异常
-                string userDataFolder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "XingRen", "XingRenQuote",
-                    "WebView2Data"
-                );
+                // 获取统一归口的本机 WebView2 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
+                string userDataFolder = Tool.GetWebView2UserDataFolder();
 
                 // 创建缓存文件夹
                 Directory.CreateDirectory(userDataFolder);

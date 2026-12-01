@@ -1,5 +1,5 @@
 ; ============================================================================
-; 鑫壬报价系统 (XingRenQuote) Inno Setup 6 安装脚本
+; XR成套报价 (XRQuote) Inno Setup 6 安装脚本
 ; 特性：
 ;   1. 安装前检测 EXCEL.EXE 运行锁、.NET Framework 4.8 与 WebView2 Runtime
 ;   2. 安装程序与混淆打包后的单文件 .xll 至 {app}，默认模板释放至 {app}\data\defaults
@@ -7,7 +7,7 @@
 ;   4. 卸载时清理 Excel OPEN* 自动加载项，保留 %APPDATA%\XingRen 用户共享数据
 ; ============================================================================
 
-#define MyAppName "鑫壬报价系统 (XingRen Quote)"
+#define MyAppName "XR成套报价"
 ; 仅在命令行未传入 /DMyAppVersion 时使用默认版本号
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
@@ -22,11 +22,11 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-DefaultDirName={autopf}\XingRen\XingRenQuote
-DefaultGroupName=鑫壬报价系统
+DefaultDirName={autopf}\XingRen\XR成套报价
+DefaultGroupName=XR成套报价
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=XingRenQuote_Setup_v{#MyAppVersion}_x64
+OutputBaseFilename=XRQuote_Setup_v{#MyAppVersion}_x64
 Compression=lzma2/fast
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible

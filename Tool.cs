@@ -312,13 +312,14 @@ namespace ExcelAddInDemo
         private static string? _defaultProjectDirectoryCache = null;
 
         // 厂商/套件公共根目录名称 --硬编码: 套件根目录--
-        private const string SuiteRootFolderName = "XingRen";
+        // 套件公共根目录名称 --硬编码: 套件根目录--
+        public const string SuiteRootFolderName = "XingRen";
 
         // 双端共享配置子目录名称 --硬编码: 共享配置目录--
         private const string SharedConfigFolderName = "Shared";
 
         // 本插件专属应用目录名称 --硬编码: 插件应用目录--
-        private const string AppFolderName = "XingRenQuote";
+        public const string AppFolderName = "XR成套报价";
 
         // 全局引导配置文件的默认文件名 --硬编码: 全局引导文件名--
         private const string GlobalConfigFileName = "global_config.json";
@@ -677,28 +678,64 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 获取统一归口的用户漫游数据目录 (%APPDATA%\XingRen\XR成套报价) 或其子路径
+        /// </summary>
+        public static string GetUserDataDirectory(params string[] subPaths)
+        {
+            // 拼接套件与 XR成套报价 专属漫游数据目录
+            string baseDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                SuiteRootFolderName,
+                AppFolderName);
+            // 逐段拼接可选子路径并确保目录存在
+            string target = CombineSubPaths(baseDir, subPaths);
+            if (!Directory.Exists(target)) Directory.CreateDirectory(target);
+            return target;
+        }
+
+        /// <summary>
+        /// 获取统一归口的本机应用缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价) 或其子路径
+        /// </summary>
+        public static string GetLocalDataDirectory(params string[] subPaths)
+        {
+            // 拼接套件与 XR成套报价 专属本机缓存目录（避免触发网盘同步）
+            string baseDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                SuiteRootFolderName,
+                AppFolderName);
+            // 逐段拼接可选子路径并确保目录存在
+            string target = CombineSubPaths(baseDir, subPaths);
+            if (!Directory.Exists(target)) Directory.CreateDirectory(target);
+            return target;
+        }
+
+        /// <summary>
+        /// 合并基准目录与可选子路径数组
+        /// </summary>
+        private static string CombineSubPaths(string baseDir, string[] subPaths)
+        {
+            // 未传入子路径时直接返回基准目录
+            if (subPaths == null || subPaths.Length == 0) return baseDir;
+            string current = baseDir;
+            // 逐段合并非空子目录
+            foreach (string seg in subPaths)
+            {
+                if (!string.IsNullOrWhiteSpace(seg)) current = Path.Combine(current, seg);
+            }
+            return current;
+        }
+
+        /// <summary>
         /// 获取统一的本地 WebView2 用户运行环境缓存目录 (固定位于 LocalApplicationData，严禁污染用户业务配置或网盘同步盘)
         /// </summary>
         /// <param name="subFolderName">可选子目录名，默认使用统一的 WebView2Data</param>
         /// <returns>可安全读写的系统本地缓存物理绝对路径</returns>
         public static string GetWebView2UserDataFolder(string subFolderName = "WebView2Data")
         {
-            // 1. 获取系统当前登录用户的本地应用数据目录 (%LOCALAPPDATA%)
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            // 2. 拼接插件专用的本地环境隔离主目录 (%LOCALAPPDATA%\XingRen\XingRenQuote)
-            string rootDir = Path.Combine(localAppData, SuiteRootFolderName, AppFolderName);
-            // 3. 拼接缓存子文件夹，若未传则默认归集于统一的 WebView2Data
+            // 1. 获取统一归口的系统本地缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
             string targetFolder = string.IsNullOrWhiteSpace(subFolderName) ? "WebView2Data" : subFolderName;
-            // 4. 拼接完整目录路径
-            string fullPath = Path.Combine(rootDir, targetFolder);
-            // 5. 若本地缓存目录不存在则主动创建
-            if (!Directory.Exists(fullPath))
-            {
-                // 创建物理缓存目录
-                Directory.CreateDirectory(fullPath);
-            }
-            // 6. 返回安全的本地缓存目录路径
-            return fullPath;
+            // 2. 拼接并返回自动创建后的子目录物理路径
+            return GetLocalDataDirectory(targetFolder);
         }
 
         /// <summary>

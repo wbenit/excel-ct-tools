@@ -12,7 +12,7 @@ namespace ExcelAddInDemo
         private static readonly object _logLock = new object();
 
         /// <summary>
-        /// 写入运行日志到 IDE 调试控制台及 %AppData%/XingRen/XingRenQuote/debug.log 文本文件
+        /// 写入运行日志到 IDE 调试控制台及 %APPDATA%/XingRen/XR成套报价/debug.log 文本文件
         /// </summary>
         /// <param name="message">待记录的日志文本消息</param>
         public static void WriteLog(string message)
@@ -27,10 +27,8 @@ namespace ExcelAddInDemo
                 // 拼接程序集目录下 debug.log 全路径字符串
                 string logFilePath = Path.Combine(logDir, "debug.log");
 
-                // 获取 AppData 漫游目录（%APPDATA%\XingRen\XingRenQuote）--硬编码: 日志目录--
-                string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XingRen", "XingRenQuote");
-                // 确保 AppData 目录存在
-                if (!Directory.Exists(appDataDir)) Directory.CreateDirectory(appDataDir);
+                // 获取统一归口的 AppData 漫游目录（%APPDATA%\XingRen\XR成套报价）--硬编码: 日志目录--
+                string appDataDir = Tool.GetUserDataDirectory();
                 // 拼接 AppData 目录下 debug.log 全路径
                 string appDataLogPath = Path.Combine(appDataDir, "debug.log");
 

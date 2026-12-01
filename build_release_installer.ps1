@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param (
     [string]$Version = "1.0.0",
     # 是否跳过混淆步骤（调试打包排查用）
@@ -8,7 +8,7 @@ param (
 $ErrorActionPreference = "Stop"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " [Release] 鑫壬报价系统 (XingRenQuote) 混淆打包流水线" -ForegroundColor Cyan
+Write-Host " [Release] XR成套报价 (XRQuote) 混淆打包流水线" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 $rootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -288,7 +288,7 @@ foreach ($seed in $seedSources) {
 Write-Host " -> 载荷组装完成！" -ForegroundColor Green
 
 # 4. 调用 Inno Setup 6 编译生成 .exe 安装包
-Write-Host "`n[Step 4/4] 编译生成 XingRenQuote_Setup_v${Version}_x64.exe..." -ForegroundColor Yellow
+Write-Host "`n[Step 4/4] 编译生成 XRQuote_Setup_v${Version}_x64.exe..." -ForegroundColor Yellow
 $iscc = @(
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     "C:\Program Files\Inno Setup 6\ISCC.exe",
@@ -302,6 +302,6 @@ if (-not $iscc) { throw "未检测到 Inno Setup 6 (ISCC.exe)！" }
 & $iscc "/DMyAppVersion=$Version" $issPath
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译安装包失败！" }
 
-$outExe = Join-Path $rootDir "dist\XingRenQuote_Setup_v${Version}_x64.exe"
+$outExe = Join-Path $rootDir "dist\XRQuote_Setup_v${Version}_x64.exe"
 $sizeMb = [math]::Round(((Get-Item $outExe).Length / 1MB), 2)
-Write-Host "`n[SUCCESS] 鑫壬报价安装包已生成：$outExe (${sizeMb} MB)" -ForegroundColor Green
+Write-Host "`n[SUCCESS] XR成套报价安装包已生成：$outExe (${sizeMb} MB)" -ForegroundColor Green

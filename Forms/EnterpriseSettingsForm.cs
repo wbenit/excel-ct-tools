@@ -101,8 +101,8 @@ namespace ExcelAddInDemo
                 // 若窗体已销毁则立即退出
                 if (this.IsDisposed || this.Disposing) return;
 
-                // 计算 AppData 本地缓存运行目录
-                string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingRen", "XingRenQuote", "WebView2Data");
+                // 获取统一归口的本机 WebView2 缓存目录 (%LOCALAPPDATA%\XingRen\XR成套报价)
+                string userDataFolder = Tool.GetWebView2UserDataFolder();
 
                 // 自动创建缓存文件夹
                 Directory.CreateDirectory(userDataFolder);

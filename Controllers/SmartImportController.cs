@@ -13,10 +13,10 @@ namespace ExcelAddInDemo.Controllers
     /// </summary>
     public class SmartImportController
     {
-        // 模板配置文件保存路径 (保存在当前运行目录或用户配置目录)
+        // 模板配置文件保存路径 (统一归口至 %APPDATA%\XingRen\XR成套报价)
         private static readonly string TemplateConfigFile = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "CTtools", "smart_import_templates.json");
+            Tool.GetUserDataDirectory(),
+            "smart_import_templates.json");
 
         // 统一 JSON 序列化选项
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions

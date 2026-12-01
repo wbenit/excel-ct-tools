@@ -98,16 +98,8 @@ namespace ExcelAddInDemo.Models
         /// </summary>
         private static string GetConfigFilePath()
         {
-            // 获取本机 LocalAppData 目录
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            // 组装存储目录路径
-            string dir = Path.Combine(localAppData, "ExcelCTTools", "config"); // --硬编码: 配置文件存储路径--
-            // 若目录不存在则自动级联创建
-            if (!Directory.Exists(dir))
-            {
-                // 递归建立目录
-                Directory.CreateDirectory(dir);
-            }
+            // 获取统一归口的本机配置目录 (%LOCALAPPDATA%\XingRen\XR成套报价\config) --硬编码: 配置文件存储路径--
+            string dir = Tool.GetLocalDataDirectory("config");
             // 返回 JSON 配置文件完整物理路径
             return Path.Combine(dir, "spotlight_config.json"); // --硬编码: 配置文件名称--
         }
