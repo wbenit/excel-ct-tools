@@ -2273,7 +2273,8 @@ namespace ExcelAddInDemo
             var reservedSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "项目信息", "封面", "元件汇总表", "材料分布表",
-                "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理", "汇总调价表"
+                "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理", "汇总调价表",
+                "采购清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签"
             };
             // 匹配黑名单中的保留表名
             if (reservedSheets.Contains(trimmed)) return true;

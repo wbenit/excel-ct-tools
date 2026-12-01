@@ -3657,3 +3657,37 @@
      - **自动闭环消退**：在 `InsertCopiedOrCutComponentRow` 完成插入写入、小计公式重算与序号重排后，调用 `app.CutCopyMode = (XlCutCopyMode)0;`，流动虚线边框立刻平滑消失；在 `DeleteComponentRow` 删行后同样重置 `CutCopyMode`，全生命周期视觉状态闭环；
   3. **工程编译与规范检查**：
      ... [truncated for diff preview]
+
+- **【需求分析与设计对齐 (/grill-me)】门板标签统计（9x41标签）功能规格确认**：
+  1. **入口与目标工作表命名**：
+     - Ribbon 入口置于 `④出报表` -> `材料统计` 下拉菜单（`menuMaterialStat`）下方，按钮显示名称为“门板标签”；
+     - 生成的工作表置于当前活动工作簿最后一页，工作表名称为 `9x41标签`（若已存在同名工作表则先确认/删除旧表并从 `CabinetTemplate.xlsx` 中的 `9x41标签` 模板克隆新建）。
+  2. **分类选择交互**：
+     - 沿用“人工清单 / 成品交接单 / 尺寸安装方式”智能分流模式：仅 1 个有效分类时直接导出（若已有 `9x41标签` 则弹窗确认覆盖）；多个有效分类时弹出 WebView2 + Vue 3 + Element Plus 分类选择向导窗口。
+  3. **数量计算与标签拆分口径**：
+     - 跳过汇总行 F 列台数 `<= 0` 或为空的箱柜；
+     - 仅统计第 32 列（AF 列）已绑定二次回路图号、在本地 SQLite 方案库命中且包含非空 `DoorLabels` 的元件组；未绑定 AF 列的元件组跳过；已绑定但库中找不到方案的图号在结果提示中列出告警；
+     - 数量公式：`总数量 = 箱柜台数 × 元件组套数(若方案勾选“只调一次 OnlyOnce”则套数按 1 计) × BOM 标签数量`；
+     - 多标签逗号拆分（`,`、`，`，不拆空格，保留“手动 自动”）：按 `SecondaryBomItem.Quantity` 展开实例，第 `k` 个实例取 `labels[k] || labels[0]`。
+  4. **排版、排序与打印区域**：
+     - 按标签汇总数量降序合并同类项，相同标签连续平铺填入模板第 1 行样式扩展出的 `A:E` 5 列网格（30 只即填 30 格，不足 5 格的尾行清空多余 `[标签]` 占位符，保留网格样式）；
+     - 网格下方空 2 行后生成“标签内容 / 数量 / 单位(只)”汇总统计表；
+     - 自动将 `PageSetup.PrintArea` 锁定为仅包含 `A1:E{网格末行}` 的标签打印区域，确保打印贴纸不误打汇总表。
+  5. **模板同步**：
+     - 同步更新仓库 `Resources/CabinetTemplate.xlsx`（及发布目录），运行时仍通过 `EnsureCabinetTemplate` 优先读取用户配置目录模板。
+  6. **当前阶段**：需求与设计决策已全部对齐，待用户确认后开始编码实施。
+- **【全量闭环交付】门板标签统计与【9x41标签】打印报表自动生成 (`DoorLabelModels.cs`, `ExcelServices.DoorLabels.cs`, `DoorLabelController.cs`, `DoorLabelForm.cs`, `door_labels.html`, `RibbonController.cs`, `Tool.cs`, `ExcelAddInDemo.csproj`, `CabinetTemplate.xlsx`)**：
+  1. **模板同步与防误识别加固**：
+     - 将最新含【9x41标签】与【尺寸安装方式】的 `CabinetTemplate.xlsx` 同步更新至 `Resources/CabinetTemplate.xlsx` 与 `publish/Resources/CabinetTemplate.xlsx`；
+     - 在 `Tool.IsReservedOrReportSheet` 中补充排除 `"9x41标签"`（及衍生清单表），防止被误识别为分类明细表。
+  2. **Ribbon 入口与智能分流交互**：
+     - 在 `RibbonController.cs` 的 `④出报表 -> 材料统计` 下拉菜单下方新增【门板标签】按钮（`btnDoorLabelsSub`）；
+     - 仅 1 个有效分类明细表时一键直出（已有【9x41标签】时弹窗确认覆盖）；多个有效分类明细表时弹出 WebView2 + Vue 3 + Element Plus（主色调 `#009688`、弹性无横向滚动条）分类选择向导窗口 `DoorLabelForm`。
+  3. **核心统计口径与批量读写实现**：
+     - 跳过汇总行 F 列箱柜台数 `<= 0` 或为空的箱柜；
+     - 仅统计第 32 列（AF 列）已绑定二次图号的元件组；未绑定 AF 列的元件组直接跳过；若已绑定 AF 列但在本地 SQLite 二次方案库中未找到方案，正常导出已命中的标签并在结果提示中列出未匹配图号清单告警；
+     - 计算公式：`总数量 = 箱柜台数 × 元件组套数(若方案勾选 OnlyOnce 则套数按 1 计) × BOM 标签数量`，按中英文逗号（`,`、`、`以外的 `,` `，`）拆分 `DoorLabels` 并保留空格（如 `"手动 自动"`）；
+     - 按标签统计总数量降序合并同类项，以内存二维数组一次性批量填充扩展自模板第 1 行样式与行高的 `A:E` 5 列网格（尾行多余占位清空），下方空 2 行生成带 `SUM` 公式的“门板标签统计汇总表”（A~D 列），并自动锁定 `PageSetup.PrintArea` 为 `$A$1:$E${gridRowCount}`。
+  4. **编译构建与产物同步**：
+     - 执行 `dotnet build ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:DebugType=none` 编译通过：**0 错误**；
+     - 已将 `XingRenQuote.dll` 与 `Resources/door_labels.html` 同步至 `publish/` 目录。
