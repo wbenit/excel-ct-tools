@@ -86,19 +86,13 @@ namespace ExcelAddInDemo
                 // 读取 4 种定义名称前缀配置项 (零堆分配元组解构)
                 var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
 
-                // 临时关闭刷新与提示以提升批量计算与写入性能
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-
-                try
+                // 使用批量性能作用域统一挂起刷新、事件、弹窗与自动计算，并在退出时安全恢复
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
                 {
                     // 1. 若作用域为“更新所有箱柜” (allCabinets): 遍历工作簿中所有的分类工作表
                     if (targetScope == "allCabinets")
                     {
-                        // 记录原始活动工作表以便最后安全切回
-                        dynamic? origActiveSheet = null;
-                        try { origActiveSheet = activeWb.ActiveSheet; } catch { }
-
+                        // 初始化跨表累计计数器
                         int totalSheets = 0;
                         int totalCabinets = 0;
 
@@ -126,10 +120,7 @@ namespace ExcelAddInDemo
                                 // 若确认该表为分类表且包含有效箱柜，执行整表箱柜自底向上倒序调费更新
                                 if (sheetCabinets.Count > 0)
                                 {
-                                    // 临时激活目标工作表，规避非活动表跨表执行行操作或公式写入时的 COM 异常
-                                    try { ws.Activate(); } catch { }
-
-                                    // 执行该表箱柜计费区倒序原子替换 (透传 targetScope)
+                                    // 直接在目标工作表对象上倒序原子替换计费区，免除无谓切表 Activate 开销
                                     int updatedCount = UpdateCabinetsForSheet(ws, app, activeWb, sheetCabinets, items, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix, skippedCabinets, targetScope);
                                     if (updatedCount > 0)
                                     {
@@ -146,9 +137,6 @@ namespace ExcelAddInDemo
                                 LogHelper.WriteLog($"遍历更新工作表调费异常: {exSheet.Message}");
                             }
                         }
-
-                        // 安全切回原本激活的工作表
-                        try { origActiveSheet?.Activate(); } catch { }
 
                         // 汇集跳过的箱柜与底层未匹配方案的全部警告
                         var allWarnings = new List<string>();
@@ -245,12 +233,6 @@ namespace ExcelAddInDemo
                         }
                     }
                 }
-                finally
-                {
-                    // 安全恢复 Excel 屏幕刷新与系统提示
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                }
             }
             catch (Exception ex)
             {
@@ -283,54 +265,15 @@ namespace ExcelAddInDemo
 
             // 获取新公式组总项数 N
             int N = items.Count;
-            // 统计成功更新的箱柜数
+            // 统计成功更新的箱柜数，并标记本次是否发生物理插删行
             int updatedCount = 0;
+            bool anyRowShifted = false;
 
-            // 路线 1 增强：调费前先执行一次定义名称与计费起止行自愈校准，彻底纠偏历史可能存在的行号漂移
-            Tool.FixAndFillCabinetNamesForSheet(sheet);
-            // 显式强类型接收，彻底切断 dynamic 传染以支持 LINQ 静态编译
-            List<KeyValuePair<int, Models.CabinetAnchorModel>> latestCabinets = Tool.GetSheetValidCabinets((object)sheet, (object?)activeWb);
-
-            // 区分整表全量调费与单柜指定调费：
-            // 当作用域为 allCabinets 或 currentCategory 时，业务目标是更新整表所有具备底表明细的箱柜；
-            // 严禁用旧 Key 字典进行强过滤，彻底解决顶部插入无明细箱柜后序号平移导致的末尾箱柜被漏更 Bug！
-            List<KeyValuePair<int, Models.CabinetAnchorModel>> sortedCabinets;
-            if (targetScope == "allCabinets" || targetScope == "currentCategory")
-            {
-                // 整表调费：直接更新所有具备底表明细的最新箱柜 (自底向上倒序)
-                sortedCabinets = latestCabinets
-                    .Where(c => c.Value?.Det != null)
-                    .OrderByDescending(c => Convert.ToInt32(c.Value.Det.Row))
-                    .ToList();
-            }
-            else
-            {
-                // 单柜或特定子集调费：同时通过物理行号与 Key 双重校验，避免序号偏移导致过滤失败
-                var targetDetRows = new HashSet<int>();
-                foreach (var c in targetCabinets)
-                {
-                    // 安全提取明细行行号
-                    if (c.Value?.Det != null)
-                    {
-                        targetDetRows.Add(Convert.ToInt32(c.Value.Det.Row));
-                    }
-                }
-                var targetDict = new HashSet<int>(targetCabinets.Select(c => c.Key));
-
-                sortedCabinets = latestCabinets
-                    .Where(c => c.Value?.Det != null && (targetDict.Contains(c.Key) || targetDetRows.Contains(Convert.ToInt32(c.Value.Det.Row))))
-                    .OrderByDescending(c => Convert.ToInt32(c.Value.Det.Row))
-                    .ToList();
-            }
-
-            // 若自愈刷新后未匹配到有效列表，回退原传入列表 (同样安全过滤 Det != null)
-            if (sortedCabinets.Count == 0)
-            {
-                sortedCabinets = targetCabinets
-                    .Where(c => c.Value?.Det != null)
-                    .OrderByDescending(c => Convert.ToInt32(c.Value.Det.Row))
-                    .ToList();
-            }
+            // 直接复用外层已自愈并收集好的 targetCabinets 按明细行倒序排列，免去重复全表扫描
+            var sortedCabinets = targetCabinets
+                .Where(c => c.Value?.Det != null)
+                .OrderByDescending(c => Convert.ToInt32(c.Value.Det.Row))
+                .ToList();
 
             // 遍历当前工作表中的所有目标箱柜
             foreach (var cab in sortedCabinets)
@@ -528,20 +471,26 @@ namespace ExcelAddInDemo
                     sheet.Cells[sumRow, 10].Formula = $"=K{newTolsumRow}";
                 }
 
+                // 若发生物理插行或删行，标记需要校准定义名称与超链接
+                if (delta != 0) anyRowShifted = true;
                 // 成功计数累加
                 updatedCount++;
             }
 
-            // 调费完成后，重新触发一次全表定义名称与超链接自愈校准，彻底纠偏插行/删行造成的定义名称与双向超链接漂移
-            try
+            // 仅当本次调费确实产生了插行或删行时，才失效缓存并校准定义名称与超链接
+            if (anyRowShifted)
             {
-                // 执行工作表定义名称与双向超链接全量自愈重建
-                Tool.FixAndFillCabinetNamesForSheet(sheet);
-            }
-            catch (Exception exFix)
-            {
-                // 记录自愈校准异常
-                LogHelper.WriteLog($"调费后校准工作表定义名称与超链接异常: {exFix.Message}");
+                try
+                {
+                    // 先失效该表缓存，再执行工作表定义名称与超链接自愈校准
+                    Tool.InvalidateSheetCabinetsCache(Convert.ToString(sheet.Name) ?? "");
+                    Tool.FixAndFillCabinetNamesForSheet(sheet);
+                }
+                catch (Exception exFix)
+                {
+                    // 记录自愈校准异常
+                    LogHelper.WriteLog($"调费后校准工作表定义名称与超链接异常: {exFix.Message}");
+                }
             }
 
             // 返回成功更新的箱柜总数
@@ -742,6 +691,9 @@ namespace ExcelAddInDemo
                     }
                 }
                 catch { }
+
+                // 主动失效所有已打开工作簿中的常驻隐藏模板缓存，确保下次克隆加载最新默认公式
+                InvalidateHiddenCabinetTemplateSheets(app);
 
                 return true;
             }

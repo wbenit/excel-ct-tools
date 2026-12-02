@@ -16,7 +16,7 @@ namespace ExcelAddInDemo.Forms
     /// <summary>
     /// 基于 WebView2 + Vue 3 的“智能辅材与壳体计算”无边框置顶宿主窗口
     /// </summary>
-    public class CabinetAuxCalcForm : Form
+    public class CabinetAuxCalcForm : Form, IKeepAliveModelessForm
     {
         // WebView2 浏览器主控件
         private readonly WebView2 _webView;
@@ -36,6 +36,8 @@ namespace ExcelAddInDemo.Forms
         private bool _isMiniBar = false;
         // 是否以独立的【二次图绑定】全屏工作台模式启动
         private readonly bool _standaloneBindingMode;
+        // 强制退出销毁标记（仅插件卸载或宿主关闭时置 true）
+        private bool _forceClose = false;
 
         // 引入 Windows API 将键盘输入焦点切换回 Excel 主程序窗口
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -382,16 +384,7 @@ namespace ExcelAddInDemo.Forms
                 // 响应获取初始上下文数据
                 else if (action == "getContext")
                 {
-                    // 获取上下文数据实体
-                    var context = _controller.GetInitialContext();
-                    // 序列化回传报文
-                    string resJson = JsonSerializer.Serialize(new
-                    {
-                        action = "initContext",
-                        data = context
-                    }, JsonOptions);
-                    // 线程安全回送前端
-                    PostWebMessageSafe(resJson);
+                    RefreshContextToWeb();
                 }
                 // 响应切换工作表获取箱柜列表
                 else if (action == "getCabinetsBySheet")
@@ -1136,10 +1129,70 @@ namespace ExcelAddInDemo.Forms
         }
 
         /// <summary>
-        /// 窗体关闭中事件处理：仅解绑消息监听事件，杜绝死锁
+        /// 向前端推送最新工作簿工作表、箱柜列表与规则上下文（首次加载与隐藏保活复用均调用）
+        /// </summary>
+        private void RefreshContextToWeb()
+        {
+            try
+            {
+                // 重新读取当前活动工作簿上下文并序列化推送
+                var context = _controller.GetInitialContext();
+                string resJson = JsonSerializer.Serialize(new
+                {
+                    action = "initContext",
+                    data = context
+                }, JsonOptions);
+                PostWebMessageSafe(resJson);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CabinetAuxCalcForm] 刷新上下文异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 从隐藏保活态再次打开时触发：还原迷你条/胶囊状态并刷新最新工作表上下文
+        /// </summary>
+        public void OnReuseShow()
+        {
+            // 独立二次图绑定模式不走隐藏保活复用
+            if (_standaloneBindingMode) return;
+            // 若上次停留在迷你条或悬浮胶囊模式，恢复正常展开尺寸
+            if (_miniHelper.IsMiniMode) _miniHelper.ExitMiniMode();
+            if (_isMiniBar) RestoreFromMiniBar();
+            // WebView2 内核已就绪时直接刷新最新上下文，实现 0ms 瞬开
+            if (_webView?.CoreWebView2 != null) RefreshContextToWeb();
+        }
+
+        /// <summary>
+        /// 插件卸载或 Excel 退出时强制彻底关闭并释放底层 WebView2 资源
+        /// </summary>
+        public void ForceCloseForShutdown()
+        {
+            // 允许 OnFormClosing 执行真实销毁流程
+            _forceClose = true;
+            if (this.IsDisposed) return;
+            if (this.IsHandleCreated)
+                SafeInvoke(() => { if (!this.IsDisposed) this.Close(); });
+            else
+                this.Dispose();
+        }
+
+        /// <summary>
+        /// 窗体关闭中事件处理：非独立绑定模式下用户关闭仅隐藏保活；真正销毁时仅解绑事件防止死锁
         /// </summary>
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            // 仅对辅材壳体主窗口（非独立二次图绑定窗口）启用关闭隐藏保活
+            if (!_standaloneBindingMode && !_forceClose && e.CloseReason == CloseReason.UserClosing)
+            {
+                if (_miniHelper.IsMiniMode) _miniHelper.ExitMiniMode();
+                if (_isMiniBar) RestoreFromMiniBar();
+                e.Cancel = true;
+                this.Hide();
+                return;
+            }
+
             try
             {
                 // 解绑 WebMessageReceived 事件防止悬空引用

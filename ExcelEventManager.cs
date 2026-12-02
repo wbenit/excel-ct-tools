@@ -20,6 +20,22 @@ namespace ExcelAddInDemo
         // 记录上一次激活的工作簿唯一标识，避免相同工作簿重复激活产生冗余开销
         private static string _lastActivatedWorkbookKey = string.Empty;
 
+        // 选区切换防抖延迟毫秒数与防抖定时器（抑制连续方向键移动时的频繁 COM 与弹窗开销）
+        private const int SelectionDebounceMs = 90; // --硬编码: 选区切换防抖延迟毫秒数--
+        private static System.Windows.Forms.Timer? _selectionDebounceTimer = null;
+        private static long _selectionEventVersion = 0;
+
+        // 暂存最新待执行选区上下文的强类型静态快照字段
+        private static Microsoft.Office.Interop.Excel.Worksheet? _pendingSelectionSheet = null;
+        private static Microsoft.Office.Interop.Excel.Range? _pendingSelectionTarget = null;
+        private static string _pendingSelectionSheetName = string.Empty;
+        private static bool _pendingIsSummaryWorksheet = false;
+        private static bool _pendingNeedCadSync = false;
+        private static bool _pendingNeedOverlay = false;
+        private static int _pendingStartRow = 0;
+        private static int _pendingEndRow = 0;
+        private static int _pendingStartCol = 0;
+
         /// <summary>
         /// 注册 Excel 全局事件（SheetChange, SheetFollowHyperlink, SheetBeforeRightClick）
         /// </summary>
@@ -163,6 +179,9 @@ namespace ExcelAddInDemo
                     catch { }
                 }
 
+                // 释放选区防抖定时器并清理残留 COM 引用
+                DisposeSelectionDebounceTimer();
+
                 // 隐藏覆盖输入框与物料联想下拉浮窗
                 ExcelServices.HideSmartInputOverlay();
                 ExcelServices.HideComponentMatchOverlay();
@@ -177,7 +196,214 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 响应工作表单元格焦点切换事件，实现选中 C 列智能输入或选中 D 列“点击查询”时激活智能下拉
+        /// 取消当前待执行的选区防抖任务并立即释放强类型 COM 引用
+        /// </summary>
+        private static void CancelSelectionDebounce()
+        {
+            // 递增版本号使所有排队中的旧异步回调自动失效
+            _selectionEventVersion++;
+            try { _selectionDebounceTimer?.Stop(); } catch { }
+            // 及时释放暂存的工作表与单元格 COM 对象引用
+            _pendingSelectionSheet = null;
+            _pendingSelectionTarget = null;
+            _pendingNeedCadSync = false;
+            _pendingNeedOverlay = false;
+        }
+
+        /// <summary>
+        /// 停止并销毁选区防抖定时器（插件卸载或注销事件时调用）
+        /// </summary>
+        private static void DisposeSelectionDebounceTimer()
+        {
+            // 先取消挂起任务并递增版本号
+            CancelSelectionDebounce();
+            if (_selectionDebounceTimer != null)
+            {
+                try
+                {
+                    // 解绑回调并释放 WinForms 定时器资源
+                    _selectionDebounceTimer.Tick -= OnSelectionDebounceTick;
+                    _selectionDebounceTimer.Dispose();
+                }
+                catch { }
+                _selectionDebounceTimer = null;
+            }
+        }
+
+        /// <summary>
+        /// 选区防抖定时器到期回调：派发至 Excel 空闲宏队列安全执行 COM 读写与浮窗展示
+        /// </summary>
+        private static void OnSelectionDebounceTick(object? sender, EventArgs e)
+        {
+            // 单次触发后立即停止定时器，捕获当前防抖版本号
+            try { _selectionDebounceTimer?.Stop(); } catch { }
+            long expectedVersion = _selectionEventVersion;
+            try
+            {
+                // 切入 Excel-DNA 宏安全上下文，自动避让单元格编辑态 COM 拒绝异常
+                ExcelAsyncUtil.QueueAsMacro(() => ExecuteDebouncedSelectionWork(expectedVersion));
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 防抖到期后实际执行选区 CAD 联动推送与智能浮窗激活
+        /// </summary>
+        private static void ExecuteDebouncedSelectionWork(long expectedVersion)
+        {
+            // 若已有更新的选区事件到达或宿主已释放，直接丢弃过期任务
+            if (expectedVersion != _selectionEventVersion || _excelApp == null) return;
+
+            // 取出上下文快照后立即清空静态 COM 引用，防止长期滞留 Excel 对象
+            Microsoft.Office.Interop.Excel.Worksheet? ws = _pendingSelectionSheet;
+            Microsoft.Office.Interop.Excel.Range? target = _pendingSelectionTarget;
+            string sheetTitle = _pendingSelectionSheetName;
+            bool isSummaryWorksheet = _pendingIsSummaryWorksheet;
+            bool needCadSync = _pendingNeedCadSync;
+            bool needOverlay = _pendingNeedOverlay;
+            int startRow = _pendingStartRow;
+            int endRow = _pendingEndRow;
+            int startCol = _pendingStartCol;
+            _pendingSelectionSheet = null;
+            _pendingSelectionTarget = null;
+
+            try
+            {
+                // 1. 执行防抖后的 CAD 联动句柄批量读取与推送
+                if (needCadSync && ws != null && startRow > 0 && endRow >= startRow)
+                {
+                    try
+                    {
+                        var handleList = new List<string>();
+                        // 使用 HashSet 实现 O(1) 句柄去重且保持原顺序
+                        var handleSet = new HashSet<string>(StringComparer.Ordinal);
+                        // 仅用 1 次 COM 批量读取 AA:AD 四列数据到内存 (col 1=AA, col 4=AD)
+                        object? rawBlock = ws.Range[$"AA{startRow}:AD{endRow}"].Value2;
+                        if (rawBlock is object[,] blockArr)
+                        {
+                            // 按行遍历内存二维数组提取句柄
+                            int rowLen = blockArr.GetLength(0);
+                            for (int rIdx = 1; rIdx <= rowLen; rIdx++)
+                            {
+                                // 优先取 AD 列 (第 4 列)，为空时回退 AA 列 (第 1 列)
+                                string rawHandles = Convert.ToString(blockArr[rIdx, 4])?.Trim() ?? string.Empty;
+                                if (string.IsNullOrEmpty(rawHandles))
+                                {
+                                    rawHandles = Convert.ToString(blockArr[rIdx, 1])?.Trim() ?? string.Empty;
+                                }
+                                if (!string.IsNullOrEmpty(rawHandles))
+                                {
+                                    // 兼容两级分隔符（逗号“,”与连字符“-”）进行拆分提取
+                                    string[] parts = rawHandles.Split(new[] { ',', ';', '-', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                                    foreach (var p in parts)
+                                    {
+                                        // 去重并保持原顺序收集有效句柄
+                                        string cleanP = p.Trim();
+                                        if (!string.IsNullOrEmpty(cleanP) && handleSet.Add(cleanP))
+                                        {
+                                            handleList.Add(cleanP);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 智能解析提取当前选区行所属箱柜名称与源 DWG 图纸路径
+                        string activeCabinetName = ExcelServices.GetActiveCabinetName(ws, startRow);
+                        string activeSourceDwg = ExcelServices.GetActiveCabinetSourceDwg(ws, startRow);
+
+                        // 提取当前选中行的规格型号 (支持普通分类表 C 列与元件汇总表 D/C/R 列)
+                        string selectedModel = string.Empty;
+                        if (isSummaryWorksheet)
+                        {
+                            // 元件汇总表：优先 D 列，回退 C 列再回退 R 列
+                            selectedModel = Convert.ToString(ws.Range[$"D{startRow}"].Value2)?.Trim() ?? string.Empty;
+                            if (string.IsNullOrEmpty(selectedModel))
+                            {
+                                selectedModel = Convert.ToString(ws.Range[$"C{startRow}"].Value2)?.Trim() ?? string.Empty;
+                            }
+                            if (string.IsNullOrEmpty(selectedModel))
+                            {
+                                selectedModel = Convert.ToString(ws.Range[$"R{startRow}"].Value2)?.Trim() ?? string.Empty;
+                            }
+                        }
+                        else
+                        {
+                            // 分类明细表：提取 C 列型号规格
+                            selectedModel = Convert.ToString(ws.Range[$"C{startRow}"].Value2)?.Trim() ?? string.Empty;
+                        }
+
+                        // 推送至 CAD 联动客户端
+                        Services.CadSyncClient.SendHandlesDebounced(handleList, true, cabinetName: activeCabinetName, model: selectedModel, sourceDwgPath: activeSourceDwg);
+                    }
+                    catch { }
+                }
+
+                // 2. 执行防抖后的单单元格智能浮窗激活逻辑
+                if (needOverlay && ws != null && target != null)
+                {
+                    if (startCol == 3 && !isSummaryWorksheet)
+                    {
+                        // 分类明细表 C 列：校验是否落在有效元器件行或计费行区间
+                        if (ExcelServices.IsCategoryComponentOrFeeRow(ws, startRow))
+                        {
+                            // 读取物料匹配“搜索”开关，优先弹出物料联想下拉框
+                            var matchCfg = ExcelServices.LoadComponentMatchFilterConfig();
+                            if (matchCfg != null && matchCfg.EnableSearchOverlay)
+                            {
+                                ExcelServices.HideSmartInputOverlay();
+                                ExcelServices.ShowComponentMatchOverlay(target, isCategoryRowValidated: true);
+                            }
+                            else
+                            {
+                                // 未开启物料搜索时回退判断智能输入覆盖框开关
+                                var smartCtrl = new Controllers.SmartInputController();
+                                var smartCfg = smartCtrl.GetConfig();
+                                if (smartCfg != null && smartCfg.AutoPopupFloatWindow)
+                                {
+                                    ExcelServices.HideComponentMatchOverlay();
+                                    ExcelServices.ShuRu(target, isCategoryRowValidated: true);
+                                }
+                                else
+                                {
+                                    ExcelServices.HideSmartInputOverlay();
+                                    ExcelServices.HideComponentMatchOverlay();
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // 落在非元器件/计费行时静默隐藏全部浮窗
+                            ExcelServices.HideSmartInputOverlay();
+                            ExcelServices.HideComponentMatchOverlay();
+                        }
+                    }
+                    else if (startCol == 4 && isSummaryWorksheet)
+                    {
+                        // 元件汇总表 D 列：隐藏智能输入并在“点击查询”或空白时弹出物料联想下拉
+                        ExcelServices.HideSmartInputOverlay();
+                        string cellVal = Convert.ToString(target.Value2)?.Trim() ?? string.Empty;
+                        if (cellVal.Contains(ComponentMatchDefaults.MultipleCandidatesText) || string.IsNullOrEmpty(cellVal))
+                        {
+                            ExcelServices.ShowComponentMatchOverlay(target);
+                        }
+                        else
+                        {
+                            ExcelServices.HideComponentMatchOverlay();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // 切表或旧选区失效等异常时静默兜底隐藏浮窗
+                ExcelServices.HideSmartInputOverlay();
+                ExcelServices.HideComponentMatchOverlay();
+            }
+        }
+
+        /// <summary>
+        /// 响应工作表单元格焦点切换事件，实现轻量即时守门与 90ms 防抖调度 CAD 联动/智能浮窗
         /// </summary>
         private static void OnSheetSelectionChange(object shObj, Microsoft.Office.Interop.Excel.Range target)
         {
@@ -189,7 +415,6 @@ namespace ExcelAddInDemo
                 // 0. 若开启了聚光灯高亮功能，即时计算并更新当前选中单元格的行列十字高亮区域
                 if (ExcelServices.IsSpotlightEnabled)
                 {
-                    // 调用聚光灯公共服务更新浮窗高亮区域
                     ExcelServices.UpdateSpotlightPosition(target);
                 }
 
@@ -197,15 +422,12 @@ namespace ExcelAddInDemo
                 var ws = (shObj as Microsoft.Office.Interop.Excel.Worksheet) ?? target.Worksheet;
                 var wb = ws?.Parent as Microsoft.Office.Interop.Excel.Workbook;
 
-                // 核心安全守门一：若当前工作簿不是成套工程工作簿 (不含【项目信息】表)，0ms 极速放行并退出
-                // 彻底杜绝在外部公司的普通报价单中盲目读取 AD/AA 列与调用箱柜检索引起的卡顿
+                // 核心安全守门一：非成套工程工作簿 0ms 放行退出，并取消挂起的选区防抖
                 if (!Tool.IsProjectWorkbook(wb))
                 {
-                    // 安全隐藏浮窗，避免遮挡外部常规表格视线
+                    CancelSelectionDebounce();
                     ExcelServices.HideSmartInputOverlay();
-                    // 隐藏物料联想覆盖下拉框
                     ExcelServices.HideComponentMatchOverlay();
-                    // 若 360×700 当前箱柜小窗打开，通知更新为空状态提示
                     if (ExcelServices.IsCabinetAuxQuickPanelVisible)
                     {
                         ExcelServices.NotifyCabinetAuxQuickPanelSelectionChanged(string.Empty, 0);
@@ -213,218 +435,69 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 0.5 若「当前箱柜填写」360×700 伴随小窗处于打开可见状态，仅派发轻量选区通知 (防抖异步重算)
+                // 提取选区起止行列与工作表名称
+                int startRow = target.Row;
+                int rowCount = target.Rows.Count;
+                int startCol = target.Column;
+                int colCount = target.Columns.Count;
+                int endCol = startCol + colCount - 1;
+                string sheetTitle = Convert.ToString(ws?.Name)?.Trim() ?? string.Empty;
+
+                // 0.5 若「当前箱柜填写」360×700 伴随小窗可见，派发轻量选区通知（其内部自带 220ms 防抖）
                 if (ExcelServices.IsCabinetAuxQuickPanelVisible)
                 {
-                    string selSheetName = Convert.ToString(ws?.Name)?.Trim() ?? string.Empty;
-                    ExcelServices.NotifyCabinetAuxQuickPanelSelectionChanged(selSheetName, target.Row);
+                    ExcelServices.NotifyCabinetAuxQuickPanelSelectionChanged(sheetTitle, startRow);
                 }
 
-
-                // 1. 若开启了 CAD 联动，只要选区触及常规核心列且具备联动价值，即时向 CAD 发起联动
-                int startCol = target.Column;
-                int endCol = startCol + target.Columns.Count - 1;
-                // 获取当前活动工作表名称
-                string sheetTitle = Convert.ToString(ws?.Name)?.Trim() ?? string.Empty;
-                // 判断当前活动工作表是否为元件汇总表 (重命名为 isSummaryWorksheet 避免与后续局部变量冲突)
+                // 判断表类型及是否触及 CAD 联动列与智能浮窗触发列
                 bool isSummaryWorksheet = string.Equals(sheetTitle, Models.ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase);
-                // 选区列判断：汇总表中点击 A~Z 任意数据列均触发，普通分类表中覆盖 A~G 列或包含 C 列或整行
                 bool isComponentRowArea = isSummaryWorksheet
                     ? (startCol <= 26 && endCol >= 1)
                     : ((startCol <= 7 && endCol >= 1) || (3 >= startCol && 3 <= endCol));
+                bool needCadSync = isComponentRowArea && Services.CadSyncClient.SyncToCadEnabled && ws != null;
+                bool isSingleCell = (rowCount == 1 && colCount == 1);
+                bool mayShowOverlay = isSingleCell && ((startCol == 3 && !isSummaryWorksheet) || (startCol == 4 && isSummaryWorksheet));
 
-                // 若处于有效列范围且全局开启了 CAD 联动：提取选区内所有行的 AD 列 (第 30 列) / AA 列 (第 27 列兼容) 句柄并防抖推送
-                if (isComponentRowArea && Services.CadSyncClient.SyncToCadEnabled)
+                // 离开触发列或选中多格时立即同步隐藏旧浮窗，消除拖尾残留
+                if (!mayShowOverlay)
                 {
-                    try
-                    {
-                        // 校验工作表有效性
-                        if (ws != null)
-                        {
-                            int startRow = target.Row;
-                            int endRow = startRow + target.Rows.Count - 1;
-                            // 限制单次最大多选行数上限（50 行），防止误选全表引起额外开销
-                            if (target.Rows.Count > 50) endRow = startRow + 49;
-
-                            List<string> handleList = new List<string>();
-
-                            // 遍历所选的所有行
-                            for (int r = startRow; r <= endRow; r++)
-                            {
-                                // 读取 AD 列 (第 30 列) 的 CAD 句柄字符串，若为空容错读取 AA 列 (第 27 列)
-                                string rawHandles = Convert.ToString(ws.Range[$"AD{r}"].Value2)?.Trim() ?? string.Empty;
-                                if (string.IsNullOrEmpty(rawHandles))
-                                {
-                                    rawHandles = Convert.ToString(ws.Range[$"AA{r}"].Value2)?.Trim() ?? string.Empty;
-                                }
-                                if (!string.IsNullOrEmpty(rawHandles))
-                                {
-                                    // 兼容两级分隔符（逗号“,”与连字符“-”）进行拆分提取
-                                    string[] parts = rawHandles.Split(new[] { ',', ';', '-', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                                    foreach (var p in parts)
-                                    {
-                                        string cleanP = p.Trim();
-                                        if (!string.IsNullOrEmpty(cleanP) && !handleList.Contains(cleanP))
-                                        {
-                                            handleList.Add(cleanP);
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 智能解析提取当前选区行所属的箱柜名称 (柜号)
-                            string activeCabinetName = ExcelServices.GetActiveCabinetName(ws, startRow);
-                            // 智能解析提取当前选区行所属箱柜的源 DWG 图纸路径 (从 Cab_Det 行 AE 列读取)
-                            string activeSourceDwg = ExcelServices.GetActiveCabinetSourceDwg(ws, startRow);
-
-                            // 提取当前选中行的规格型号 (支持普通分类表 C 列与元件汇总表 D/C/R 列)
-                            string selectedModel = string.Empty;
-                            // 校验是否为元件汇总表
-                            if (isSummaryWorksheet)
-                            {
-                                // 元件汇总表：优先提取 D 列型号规格，若为空回退提取 C 列原型号，再回退 R 列原始型号
-                                selectedModel = Convert.ToString(ws.Range[$"D{startRow}"].Value2)?.Trim() ?? string.Empty;
-                                if (string.IsNullOrEmpty(selectedModel))
-                                {
-                                    // 兜底读取 C 列原型号规格
-                                    selectedModel = Convert.ToString(ws.Range[$"C{startRow}"].Value2)?.Trim() ?? string.Empty;
-                                }
-                                if (string.IsNullOrEmpty(selectedModel))
-                                {
-                                    // 再次兜底读取 R 列原始型号 (可能包含多型号)
-                                    selectedModel = Convert.ToString(ws.Range[$"R{startRow}"].Value2)?.Trim() ?? string.Empty;
-                                }
-                            }
-                            else
-                            {
-                                // 分类明细表：提取 C 列型号规格
-                                selectedModel = Convert.ToString(ws.Range[$"C{startRow}"].Value2)?.Trim() ?? string.Empty;
-                            }
-
-                            // 带有 50ms 防抖与自动缩放视角推送至 CAD 管道 (附带箱柜名称、型号及源图纸路径以支持跨图自动切换定位)
-                            Services.CadSyncClient.SendHandlesDebounced(handleList, true, cabinetName: activeCabinetName, model: selectedModel, sourceDwgPath: activeSourceDwg);
-                        }
-                    }
-                    catch { }
-                }
-
-                // 2. 处理 UI 浮窗交互：若选中的是单个单元格
-                if (target.Rows.Count == 1 && target.Columns.Count == 1)
-                {
-                    int col = target.Column;
-
-                    // 2.1 若选中的是 C 列 (第 3 列: 规格型号 / 汇总表原型号)
-                    if (col == 3)
-                    {
-                        // 获取当前工作表名称
-                        string curSheetName = (shObj as Microsoft.Office.Interop.Excel.Worksheet)?.Name ?? target.Worksheet?.Name ?? string.Empty;
-                        bool isSummarySheet = string.Equals(curSheetName.Trim(), ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase);
-
-                        if (!isSummarySheet)
-                        {
-                            // 校验是否落在箱柜元器件有效行或计费区域有效行区间 (涵盖 Cab_Det+2 至 Cab_Tolsum)
-                            dynamic curSheet = target.Worksheet;
-                            int targetRow = target.Row;
-                            if (ExcelServices.IsCategoryComponentOrFeeRow(curSheet, targetRow))
-                            {
-                                // 优先读取元器件物料匹配与品牌规则配置 (包含“搜索”开关状态)
-                                var matchCfg = ExcelServices.LoadComponentMatchFilterConfig();
-
-                                // 依据业务优先级执行智能分流：
-                                // 若用户在【元器件物料匹配与品牌规则设置】中明确勾选了“搜索”功能 (默认开启)
-                                // 则绝对优先弹出全新的云端/本地物料模糊联想下拉悬浮框 (贴合 C 列下方)
-                                if (matchCfg != null && matchCfg.EnableSearchOverlay)
-                                {
-                                    // 平滑隐藏原生覆盖输入框
-                                    ExcelServices.HideSmartInputOverlay();
-                                    // 弹出物料智能联想下拉悬浮框 (贴合 C 列下方，标记已校验跳过二次计算)
-                                    ExcelServices.ShowComponentMatchOverlay(target, isCategoryRowValidated: true);
-                                }
-                                else
-                                {
-                                    // 用户未开启物料匹配搜索时，再回退读取智能输入配置 (内存直出 0ms)
-                                    var smartCtrl = new Controllers.SmartInputController();
-                                    var smartCfg = smartCtrl.GetConfig();
-
-                                    // 仅当开启了覆盖式智能输入且未开启物料匹配时，才唤起原生覆盖输入窗体
-                                    if (smartCfg != null && smartCfg.AutoPopupFloatWindow)
-                                    {
-                                        // 隐藏物料匹配下拉悬浮框
-                                        ExcelServices.HideComponentMatchOverlay();
-                                        // 激活原生覆盖输入框 (传入已校验标志跳过二次计算)
-                                        ExcelServices.ShuRu(target, isCategoryRowValidated: true);
-                                    }
-                                    else
-                                    {
-                                        // 两者均未开启时静默隐藏全部浮窗
-                                        ExcelServices.HideSmartInputOverlay();
-                                        ExcelServices.HideComponentMatchOverlay();
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                // 落在汇总区、信息行、计费区或小计总计行时静默隐藏全部浮窗
-                                ExcelServices.HideSmartInputOverlay();
-                                ExcelServices.HideComponentMatchOverlay();
-                            }
-                        }
-                        else
-                        {
-                            // 在“元件汇总表”中: C 列专用于基准查看与 CAD 夹点联动，隐藏全部浮窗
-                            ExcelServices.HideSmartInputOverlay();
-                            ExcelServices.HideComponentMatchOverlay();
-                        }
-                    }
-                    // 2.2 若选中的是 D 列 (第 4 列: 规格型号 / 分类表明细厂家品牌)
-                    else if (col == 4)
-                    {
-                        // 隐藏智能输入覆盖框
-                        ExcelServices.HideSmartInputOverlay();
-
-                        // 获取当前工作表名称
-                        string curSheetName = (shObj as Microsoft.Office.Interop.Excel.Worksheet)?.Name ?? target.Worksheet?.Name ?? string.Empty;
-                        bool isSummarySheet = string.Equals(curSheetName.Trim(), ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase);
-
-                        // 仅在“元件汇总表”中 D 列触发物料联想下拉
-                        if (isSummarySheet)
-                        {
-                            // 读取当前单元格文本值
-                            string cellVal = Convert.ToString(target.Value2)?.Trim() ?? string.Empty;
-
-                            // 若单元格内容包含“点击查询”或者为空/可查询时弹出物料智能联想下拉
-                            if (cellVal.Contains(ComponentMatchDefaults.MultipleCandidatesText) || string.IsNullOrEmpty(cellVal))
-                            {
-                                ExcelServices.ShowComponentMatchOverlay(target);
-                            }
-                            else
-                            {
-                                ExcelServices.HideComponentMatchOverlay();
-                            }
-                        }
-                        else
-                        {
-                            // 分类表中 D 列为厂家品牌列，隐藏物料下拉浮窗
-                            ExcelServices.HideComponentMatchOverlay();
-                        }
-                    }
-                    else
-                    {
-                        // 离开 C/D 列时全部隐藏浮窗
-                        ExcelServices.HideSmartInputOverlay();
-                        ExcelServices.HideComponentMatchOverlay();
-                    }
-                }
-                else
-                {
-                    // 选中多单元格区域时隐藏浮窗
                     ExcelServices.HideSmartInputOverlay();
                     ExcelServices.HideComponentMatchOverlay();
                 }
+
+                // 若既无需 CAD 联动也无需触发浮窗，取消防抖并直接返回
+                if (!needCadSync && !mayShowOverlay)
+                {
+                    CancelSelectionDebounce();
+                    return;
+                }
+
+                // 更新待执行选区快照（单次联动最多覆盖 50 行），并递增防抖版本号
+                int endRow = rowCount > 50 ? (startRow + 49) : (startRow + rowCount - 1);
+                _pendingSelectionSheet = ws;
+                _pendingSelectionTarget = target;
+                _pendingSelectionSheetName = sheetTitle;
+                _pendingIsSummaryWorksheet = isSummaryWorksheet;
+                _pendingNeedCadSync = needCadSync;
+                _pendingNeedOverlay = mayShowOverlay;
+                _pendingStartRow = startRow;
+                _pendingEndRow = endRow;
+                _pendingStartCol = startCol;
+                _selectionEventVersion++;
+
+                // 懒初始化并重启 90ms 防抖定时器，合并连续移动产生的冗余事件
+                if (_selectionDebounceTimer == null)
+                {
+                    _selectionDebounceTimer = new System.Windows.Forms.Timer { Interval = SelectionDebounceMs };
+                    _selectionDebounceTimer.Tick += OnSelectionDebounceTick;
+                }
+                _selectionDebounceTimer.Stop();
+                _selectionDebounceTimer.Start();
             }
             catch
             {
-                // 异常时安全兜底隐藏
+                // 异常时取消防抖并安全兜底隐藏浮窗
+                CancelSelectionDebounce();
                 ExcelServices.HideSmartInputOverlay();
                 ExcelServices.HideComponentMatchOverlay();
             }
@@ -438,6 +511,8 @@ namespace ExcelAddInDemo
         {
             try
             {
+                // 切表时取消上一张表未到期的选区防抖任务，防止误触
+                CancelSelectionDebounce();
                 // 若聚光灯功能处于激活状态，刷新聚光灯高亮位置
                 if (ExcelServices.IsSpotlightEnabled)
                 {
@@ -514,6 +589,8 @@ namespace ExcelAddInDemo
         {
             try
             {
+                // 工作簿失活时取消挂起的选区防抖任务，防止跨窗口误触
+                CancelSelectionDebounce();
                 // 核心防护：工作簿失活切出期间临时隐匿聚光灯避让，防止跨窗口销毁时死锁
                 if (ExcelServices.IsSpotlightEnabled)
                 {
@@ -537,6 +614,8 @@ namespace ExcelAddInDemo
         {
             try
             {
+                // 工作簿关闭前立即取消选区防抖并释放挂起的 COM 引用
+                CancelSelectionDebounce();
                 // 核心防护：若开启了聚光灯，在工作簿关闭临界期立即执行安全隐匿避让，消除 COM 竞争与鼠标转圈卡顿
                 if (ExcelServices.IsSpotlightEnabled)
                 {
@@ -666,8 +745,28 @@ namespace ExcelAddInDemo
                 // 核心安全守门：若当前工作簿不是成套工程工作簿 (不含【项目信息】表)，直接退出，杜绝常规表格受任何联动干扰
                 if (!Tool.IsProjectWorkbook(wb)) return;
 
-                // 核心感知：只要工作表发生单元格或行列变动，立即失效该表的元器件行缓存，防止删行插行后行号错位
-                ExcelServices.InvalidateCategoryRowCache(sh.Name);
+                // 精准结构变动感知：仅在整行插删或多行区域变更时按需失效缓存，普通单格编辑不清空缓存
+                try
+                {
+                    int changedRows = target.Rows.Count;
+                    int changedCols = target.Columns.Count;
+                    int totalSheetCols = sh.Columns.Count;
+                    if (changedCols >= totalSheetCols)
+                    {
+                        // 整行插入或删除会改变定义名称与元器件区间行号，联动失效两层缓存
+                        Tool.InvalidateSheetCabinetsCache(sh.Name);
+                    }
+                    else if (changedRows > 1)
+                    {
+                        // 多行区域粘贴或清空仅失效派生行区间缓存
+                        ExcelServices.InvalidateCategoryRowCache(sh.Name);
+                    }
+                }
+                catch
+                {
+                    // 读取选区尺寸异常时安全兜底全清该表缓存
+                    Tool.InvalidateSheetCabinetsCache(sh.Name);
+                }
 
                 // 若「当前箱柜填写」360×700 伴随小窗处于打开可见状态，通知当前箱柜单元格发生编辑 (防抖重算)
                 if (ExcelServices.IsCabinetAuxQuickPanelVisible)
@@ -1519,77 +1618,6 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 动态更新或添加 Excel 单元格右键上下文菜单中的“识别参数并匹配物料”与“物料匹配规则设置...”按钮
-        /// </summary>
-        private static void UpdateParseMatchComponentsContextMenu(string menuCaption, string menuTag)
-        {
-            try
-            {
-                // 校验 Excel 全局应用实例
-                if (_excelApp == null) return;
-
-                // 将 Excel Application 转换为 dynamic 动态对象
-                dynamic dynApp = (dynamic)_excelApp;
-                dynamic commandBars = dynApp.CommandBars;
-                if (commandBars == null) return;
-
-                const string settingTag = "CT_BTN_OPEN_MATCH_SETTING";
-
-                // 遍历 Excel CommandBars 中所有名称为 "Cell" 的上下文右键菜单
-                foreach (dynamic bar in commandBars)
-                {
-                    if (bar.Name == "Cell")
-                    {
-                        // 1. 挂载/更新“识别参数并匹配物料”按钮
-                        dynamic? existingCtrl = null;
-                        try { existingCtrl = bar.FindControl(1, Type.Missing, menuTag); } catch { }
-
-                        if (existingCtrl != null)
-                        {
-                            existingCtrl.Caption = menuCaption;
-                            existingCtrl.Visible = true;
-                            existingCtrl.Enabled = true;
-                        }
-                        else
-                        {
-                            dynamic btn = bar.Controls.Add(1, Type.Missing, Type.Missing, 2, true);
-                            btn.Caption = menuCaption;
-                            btn.Tag = menuTag;
-                            btn.BeginGroup = true;
-                            btn.OnAction = "MacroParseAndMatchComponents";
-                            btn.Visible = true;
-                        }
-
-                        // 2. 挂载/更新“物料匹配与品牌规则设置...”窗口调起按钮
-                        dynamic? existingSettingCtrl = null;
-                        try { existingSettingCtrl = bar.FindControl(1, Type.Missing, settingTag); } catch { }
-
-                        if (existingSettingCtrl != null)
-                        {
-                            existingSettingCtrl.Caption = "物料匹配规则与品牌设置...";
-                            existingSettingCtrl.Visible = true;
-                            existingSettingCtrl.Enabled = true;
-                        }
-                        else
-                        {
-                            dynamic btnSetting = bar.Controls.Add(1, Type.Missing, Type.Missing, 3, true);
-                            btnSetting.Caption = "物料匹配规则与品牌设置...";
-                            btnSetting.Tag = settingTag;
-                            btnSetting.BeginGroup = false;
-                            btnSetting.OnAction = "MacroOpenComponentMatchDialog";
-                            btnSetting.Visible = true;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // 记录更新识别参数并匹配物料右键菜单异常日志
-                LogHelper.WriteLog($"更新识别参数并匹配物料右键菜单异常: {ex.Message}");
-            }
-        }
-
-        /// <summary>
         /// Excel-DNA 宏入口：打开“元器件物料匹配与品牌规则设置”现代化 Vue 3 浮窗
         /// </summary>
         [ExcelCommand]
@@ -1603,51 +1631,6 @@ namespace ExcelAddInDemo
             catch (Exception ex)
             {
                 LogHelper.WriteLog($"打开物料匹配设置弹窗异常: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Excel-DNA 宏入口：响应右键菜单中“识别参数并匹配物料”按钮指令
-        /// </summary>
-        [ExcelCommand]
-        public static void MacroParseAndMatchComponents()
-        {
-            try
-            {
-                // 调度执行业务服务层：根据选区已有的 S/T/U 列参数反查物料库并回填
-                var result = ExcelServices.ExecuteBatchMatchWithDb(null);
-
-                // 弹出执行结果反馈提示
-                if (result != null)
-                {
-                    if (result.Success)
-                    {
-                        // 提示处理完成
-                        System.Windows.Forms.MessageBox.Show(
-                            result.Message,
-                            "识别与匹配物料完成",
-                            System.Windows.Forms.MessageBoxButtons.OK,
-                            System.Windows.Forms.MessageBoxIcon.Information
-                        );
-                    }
-                    else
-                    {
-                        // 提示失败信息
-                        System.Windows.Forms.MessageBox.Show(
-                            $"识别与匹配失败: {result.Message}",
-                            "提示",
-                            System.Windows.Forms.MessageBoxButtons.OK,
-                            System.Windows.Forms.MessageBoxIcon.Warning
-                        );
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // 记录异常日志
-                LogHelper.WriteLog($"右键识别参数并匹配物料执行异常: {ex.Message}");
-                // 弹出异常弹窗
-                System.Windows.Forms.MessageBox.Show($"执行异常: {ex.Message}", "错误", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
             }
         }
 

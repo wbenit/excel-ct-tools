@@ -2839,21 +2839,17 @@ namespace ExcelAddInDemo
                 // 目标写入终止行
                 int targetEndRow = targetStartRow + needCount - 1;
 
-                // 4.6 空间保障: 遵循规则 6，如果元器件数量多于区域行数，先要在小计行处插入新行
+                // 4.6 空间保障: 遵循规则 6，如果元器件数量多于区域行数，先要在小计行处一次性整块插入新行
                 if (needCount > 0 && targetEndRow > compEndRow)
                 {
-                    // 计算需要补充插入的空行数
+                    // 计算需要补充插入的空行数并整块向下推移插入，避免逐行 COM 往返
                     int insertCount = targetEndRow - compEndRow;
-                    for (int k = 0; k < insertCount; k++)
-                    {
-                        // 在小计行处向下推移插入新行
-                        dynamic insertRange = ws.Rows[subsumRow];
-                        insertRange.Insert(XlInsertShiftDirection.xlShiftDown);
-                        // 同步递增各行号
-                        subsumRow++;
-                        tolsumRow++;
-                        compEndRow++;
-                    }
+                    dynamic insertRange = ws.Rows[$"{subsumRow}:{subsumRow + insertCount - 1}"];
+                    insertRange.Insert(XlInsertShiftDirection.xlShiftDown);
+                    // 同步递增小计、总计与元器件终止行号
+                    subsumRow += insertCount;
+                    tolsumRow += insertCount;
+                    compEndRow += insertCount;
                 }
 
                 // 同步更新 scanData 行号
@@ -3673,10 +3669,6 @@ namespace ExcelAddInDemo
             Workbook activeWb = app.ActiveWorkbook;
             if (activeWb == null) return new CabinetAuxBatchUpdateReport { Success = false, Message = "当前没有打开的 Excel 工作簿。" };
 
-            // 记录原始活动工作表，以便处理完成后平滑恢复激活
-            Worksheet? origActiveSheet = null;
-            try { origActiveSheet = app.ActiveSheet as Worksheet; } catch { }
-
             // 暂存原有状态
             bool origScreenUpdating = true;
             bool origDisplayAlerts = true;
@@ -3730,9 +3722,7 @@ namespace ExcelAddInDemo
 
                     try
                     {
-                        // 激活工作表以避免跨表操作时的 Excel 内部 1004 COM 异常
-                        ws.Activate();
-
+                        // 直接在目标工作表对象上更新，免除跨表切表 Activate 开销
                         int currentSheetIndex = sIdx;
                         // 调用当前分类表的批量更新方法并平滑聚合全局进度
                         var categoryResult = UpdateCurrentCategoryAuxAndShellWithReport(ws, rules, (subPercent, subMsg) =>
@@ -3779,22 +3769,13 @@ namespace ExcelAddInDemo
             }
             finally
             {
-                // 恢复原始活动工作表焦点
-                try
-                {
-                    origActiveSheet?.Activate();
-                }
-                catch { }
-
-                // 强制恢复系统屏幕刷新、警告提示与自动计算，杜绝界面冻结
+                // 强制恢复系统屏幕刷新、警告提示与自动计算（单表阶段已分别执行局部重算，免除全簿 Calculate）
                 try
                 {
                     app.Calculation = origCalculation;
                     app.EnableEvents = origEnableEvents;
                     app.DisplayAlerts = origDisplayAlerts;
                     app.ScreenUpdating = origScreenUpdating;
-                    // 触发 Excel 全局重算以刷新公式
-                    app.Calculate();
                 }
                 catch { }
             }

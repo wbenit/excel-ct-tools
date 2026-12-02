@@ -625,30 +625,37 @@ namespace ExcelAddInDemo
 
                 try
                 {
-                    // 1. 从 CabinetTemplate.xlsx 标准模板克隆纯净的【分类1】工作表 (100% 完整保留汇总表头、合计行、大写、说明及明细模板)
-                    string templatePath = ProjectController.EnsureCabinetTemplate(app);
-                    // 打开模板时明确指定 UpdateLinks: 0，杜绝外部源链接安全警告弹窗
-                    dynamic templateWb = app.Workbooks.Open(templatePath, UpdateLinks: 0, ReadOnly: true);
-                    dynamic newSheet = null;
+                    // 1. 优先从工作簿常驻隐藏模板表克隆纯净模板工作表（完整保留汇总表头、合计行、大写、说明及明细模板）
+                    dynamic? templateSheet = EnsureHiddenCabinetTemplateSheet(app, activeWb);
+                    if (templateSheet == null)
+                    {
+                        return new CategoryOperationResult { Success = false, Message = "无法加载工作簿隐藏模板工作表" };
+                    }
+
+                    // 临时将隐藏模板设为可见后复制，避免 Excel 拷贝 VeryHidden 工作表导致新表不可见
+                    dynamic? newSheet = null;
+                    int origVis = 2;
+                    try { origVis = Convert.ToInt32(templateSheet.Visible); } catch { }
                     try
                     {
-                        // 获取模板工作簿中的标准分类模板表
-                        dynamic templateSheet = templateWb.Sheets["分类1"];
-                        // 复制克隆至目标活动工作簿末尾
+                        // 当前 ScreenUpdating=false，临时显式可见无视觉闪烁
+                        templateSheet.Visible = -1;
                         templateSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
-                        // 复制后的新工作表即为最后一个工作表
                         newSheet = activeWb.Sheets[activeWb.Sheets.Count];
                     }
                     finally
                     {
-                        // 立即关闭模板工作簿句柄，防止定义名称生命周期异常
-                        templateWb.Close(false);
+                        // 复制完成后立即还原隐藏模板工作表原有隐藏级别
+                        try { templateSheet.Visible = origVis; } catch { }
                     }
 
                     if (newSheet == null)
                     {
                         return new CategoryOperationResult { Success = false, Message = "复制创建分类工作表失败" };
                     }
+
+                    // 确保新建分类工作表处于正常可见状态
+                    try { newSheet.Visible = -1; } catch { }
 
                     // 2. 重命名新工作表为用户指定的分类名称
                     newSheet.Name = newCategoryName;

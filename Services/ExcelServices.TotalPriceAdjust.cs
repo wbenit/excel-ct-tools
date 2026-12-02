@@ -713,11 +713,8 @@ namespace ExcelAddInDemo
                 int updatedCompCount = 0;
                 int updatedFeeCount = 0;
 
-                // 暂停屏幕更新加速执行 (规则 7 & 启发式经验)
-                app.ScreenUpdating = false;
-                app.Calculation = -4135; // xlCalculationManual 手动重算加速
-
-                try
+                // 使用块级批量性能作用域挂起刷新、事件与自动计算，并在逐表完成后仅局部重算受影响表
+                using (new ExcelBatchScope((object)app, disableAlerts: false, manualCalculation: true, calculateOnExit: false))
                 {
                     // 3. 逐表逐箱柜执行调价回写
                     foreach (var sheet in targetSheetsList)
@@ -898,14 +895,10 @@ namespace ExcelAddInDemo
                                 }
                             }
                         }
+
+                        // 当前表所有箱柜写入完成后，立即对该受影响表局部重算，确保后续汇总读取到最新总价
+                        try { sheet.Calculate(); } catch { }
                     }
-                }
-                finally
-                {
-                    // 恢复 Excel 计算与渲染状态
-                    app.Calculation = -4105; // xlCalculationAutomatic 恢复自动计算
-                    app.Calculate();        // 立即触发全局重算
-                    app.ScreenUpdating = true;
                 }
 
                 // 4. 重算并提取调价后的最新工程总价

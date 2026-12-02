@@ -72,15 +72,15 @@ namespace ExcelAddInDemo.Forms
         }
 
         /// <summary>
-        /// 配置窗体几何外观 (940x680 像素，无边框置顶)
+        /// 配置窗体几何外观 (360x700 像素瀑布流小窗，无边框置顶)
         /// </summary>
         private void InitializeFormProperties()
         {
             // 窗体文本
             this.Text = "在线查价与一键静默回写 (电气天下 / 天工矩阵)";
 
-            // 设定宽 940，高 680 --硬编码: 窗体规格尺寸--
-            this.ClientSize = new Size(940, 680);
+            // 设定宽 360，高 700 --硬编码: 窗体规格尺寸--
+            this.ClientSize = new Size(360, 700);
 
             // 屏幕正中央启动
             this.StartPosition = FormStartPosition.CenterScreen;

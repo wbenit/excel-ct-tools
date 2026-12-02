@@ -399,13 +399,8 @@ namespace ExcelAddInDemo
                 dynamic wb = context.Wb;
                 dynamic ws = context.Sheet;
 
-                // 备份并优化 Excel 性能参数，彻底杜绝界面卡顿
-                bool originalScreenUpdating = app.ScreenUpdating;
-                int originalCalc = app.Calculation;
-                app.ScreenUpdating = false;
-                app.Calculation = -4135; // xlCalculationManual
-
-                try
+                // 使用批量性能作用域挂起刷新、事件与自动计算，退出时由 Excel 按需微量更新
+                using (new ExcelBatchScope((object)app, disableAlerts: false, manualCalculation: true))
                 {
                     // 规则 8: 检索当前工作表全部有效箱柜 (内部包含健康度快速嗅探守门，完好时 0ms，缺失时底层自动自愈)
                     var validCabinets = Tool.GetSheetValidCabinets(ws, wb);
@@ -432,16 +427,6 @@ namespace ExcelAddInDemo
                         // 新建箱柜并将 BOM 矩阵写入新箱柜 (遵循规则 6、7、8)
                         return CreateNewCabinetWithBom(app, ws, dto);
                     }
-                }
-                finally
-                {
-                    // 还原 Excel 性能与重算参数 (由 Excel 后台自动按需微量更新，绝不手动触发全表重算)
-                    try
-                    {
-                        app.Calculation = originalCalc;
-                        app.ScreenUpdating = originalScreenUpdating;
-                    }
-                    catch { }
                 }
             }
             catch (Exception ex)

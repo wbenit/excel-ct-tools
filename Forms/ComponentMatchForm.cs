@@ -16,13 +16,16 @@ namespace ExcelAddInDemo.Forms
     /// <summary>
     /// 基于 WebView2 + Vue 3 的元器件物料匹配与品牌必含约束规则配置弹窗
     /// </summary>
-    public class ComponentMatchForm : Form
+    public class ComponentMatchForm : Form, IKeepAliveModelessForm
     {
         // 声明 WebView2 浏览器控件实例
         private readonly WebView2 _webView;
 
         // 声明业务控制器对象
         private readonly ComponentMatchController _controller;
+
+        // 强制退出销毁标记（仅插件卸载或宿主关闭时置 true，平时用户关闭仅隐藏保活）
+        private bool _forceClose = false;
 
         // JSON 序列化通用配置
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
@@ -143,18 +146,7 @@ namespace ExcelAddInDemo.Forms
                 {
                     // 1. 前端加载就绪，下发品牌列表、名称列表与当前保存的配置
                     case "ready":
-                        var config = _controller.LoadConfig();
-                        string activeDataSource = config?.DataSource ?? "cloud";
-                        var brands = _controller.GetBrandStats(activeDataSource);
-                        // 根据已保存的品牌偏好同步拉取对应的名称列表
-                        var initNames = _controller.GetNamesByBrands(config?.GetEffectiveBrands(), activeDataSource);
-                        PostMessageToWeb(new
-                        {
-                            action = "initData",
-                            brands,
-                            names = initNames,
-                            config
-                        });
+                        RefreshInitDataToWeb();
                         break;
 
                     // 2. 切换物料数据源 (云端公共库 vs 本地个人物料库)
@@ -277,21 +269,6 @@ namespace ExcelAddInDemo.Forms
                         });
                         break;
 
-                    // 6. 立即执行当前选区批量识别反查
-                    case "executeBatch":
-                        ComponentMatchFilterConfig? batchCfg = null;
-                        if (root.TryGetProperty("config", out var bCfgProp))
-                        {
-                            batchCfg = JsonSerializer.Deserialize<ComponentMatchFilterConfig>(bCfgProp.GetRawText(), JsonOptions);
-                        }
-                        var res = _controller.ExecuteBatch(batchCfg);
-                        PostMessageToWeb(new
-                        {
-                            action = "batchResult",
-                            result = res
-                        });
-                        break;
-
                     // 7. 窗口平滑位移拖拽 (基于非模态物理增量，彻底杜绝 Win32 模态循环死锁导致 Excel 崩溃)
                     case "moveWindow":
                         int deltaX = root.TryGetProperty("deltaX", out var dxProp) ? dxProp.GetInt32() : 0;
@@ -357,6 +334,7 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         private void SafeInvoke(Action action)
         {
+            if (this.IsDisposed || !this.IsHandleCreated) return;
             if (this.InvokeRequired)
             {
                 this.BeginInvoke(action);
@@ -365,6 +343,101 @@ namespace ExcelAddInDemo.Forms
             {
                 action();
             }
+        }
+
+        /// <summary>
+        /// 向前端推送最新品牌列表、名称列表与匹配配置（首次加载与隐藏保活复用均调用）
+        /// </summary>
+        private void RefreshInitDataToWeb()
+        {
+            try
+            {
+                // 重新加载配置并按数据源拉取品牌与名称统计
+                var config = _controller.LoadConfig();
+                string activeDataSource = config?.DataSource ?? "cloud";
+                var brands = _controller.GetBrandStats(activeDataSource);
+                var initNames = _controller.GetNamesByBrands(config?.GetEffectiveBrands(), activeDataSource);
+                // 推送 initData 到 Vue 前端刷新界面状态
+                PostMessageToWeb(new
+                {
+                    action = "initData",
+                    brands,
+                    names = initNames,
+                    config
+                });
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[ComponentMatchForm] 刷新初始化数据异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 从隐藏保活态再次打开时触发：向前端刷新最新匹配规则与物料统计
+        /// </summary>
+        public void OnReuseShow()
+        {
+            // 内核已就绪时直接下发最新配置，实现 0ms 瞬开
+            if (_webView?.CoreWebView2 != null) RefreshInitDataToWeb();
+        }
+
+        /// <summary>
+        /// 插件卸载或 Excel 退出时强制彻底关闭并释放底层 WebView2 资源
+        /// </summary>
+        public void ForceCloseForShutdown()
+        {
+            // 允许 OnFormClosing 执行真实销毁流程
+            _forceClose = true;
+            if (this.IsDisposed) return;
+            if (this.IsHandleCreated)
+                SafeInvoke(() => { if (!this.IsDisposed) this.Close(); });
+            else
+                this.Dispose();
+        }
+
+        /// <summary>
+        /// 用户主动关闭时改为隐藏保活；真正关闭时仅解绑事件（防止 WebMessageReceived 内同步释放死锁）
+        /// </summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            // 用户主动关闭时取消销毁改为隐藏，保留 WebView2 实例以实现二次瞬开
+            if (!_forceClose && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                this.Hide();
+                return;
+            }
+
+            try
+            {
+                // 真正销毁前解绑消息监听，防止悬空引用
+                if (_webView?.CoreWebView2 != null)
+                {
+                    _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[ComponentMatchForm] OnFormClosing 异常: {ex.Message}");
+            }
+            base.OnFormClosing(e);
+        }
+
+        /// <summary>
+        /// 窗体完全退出后安全释放 WebView2 控件资源
+        /// </summary>
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            try
+            {
+                // 脱离视口后释放底层 Chromium 资源
+                _webView?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[ComponentMatchForm] OnFormClosed 释放异常: {ex.Message}");
+            }
+            base.OnFormClosed(e);
         }
     }
 }

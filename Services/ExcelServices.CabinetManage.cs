@@ -1613,12 +1613,8 @@ namespace ExcelAddInDemo
                 dynamic wb = context.Wb;
                 dynamic activeSheet = context.Sheet;
 
-                // 批量操作关闭渲染提升性能
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-                app.EnableEvents = false;
-
-                try
+                // 启用统一批量操作作用域（内层 CopyCabinetDetailFromTemplate 将安全嵌套并延续挂起状态）
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
                 {
                     foreach (var item in items)
                     {
@@ -1662,12 +1658,6 @@ namespace ExcelAddInDemo
                             }
                         }
                     }
-                }
-                finally
-                {
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                    app.EnableEvents = true;
                 }
             }
             catch (Exception ex)

@@ -675,13 +675,8 @@ namespace ExcelAddInDemo
                 }
                 if (activeWb == null) return (false, "未检测到已打开的活动工作簿！", 0);
 
-                // 临时挂起屏幕刷新与自动重算，提升批量写入吞吐速度
-                bool oldScreenUpdating = app.ScreenUpdating;
-                dynamic oldCalculation = app.Calculation;
-                app.ScreenUpdating = false;
-                app.Calculation = -4135; // xlCalculationManual --硬编码: Excel COM 常量--
-
-                try
+                // 使用批量性能作用域挂起屏幕刷新、事件响应与自动计算，逐表写入后局部重算
+                using (new ExcelBatchScope((object)app, disableAlerts: false, manualCalculation: true, calculateOnExit: false))
                 {
                     // 按工作表分组批量写入
                     var groupedBySheet = new Dictionary<string, List<CabinetBatchItemDto>>();
@@ -705,6 +700,8 @@ namespace ExcelAddInDemo
                         try { ws = activeWb.Worksheets[sheetName]; } catch { }
                         if (ws == null) continue;
 
+                        // 记录当前工作表是否产生写入，写完后仅局部重算该表
+                        int sheetUpdated = 0;
                         foreach (var itm in items)
                         {
                             // 校验物理行号合法性
@@ -713,17 +710,15 @@ namespace ExcelAddInDemo
                             // 写入第 13 列 (M 列: 基准表价值)
                             ws.Cells[itm.RowIndex, 13].Value2 = itm.NewUnitPrice;
                             count++;
+                            sheetUpdated++;
+                        }
+
+                        // 仅对本次实际修改的工作表执行局部公式重算
+                        if (sheetUpdated > 0)
+                        {
+                            try { ws.Calculate(); } catch { }
                         }
                     }
-                }
-                finally
-                {
-                    // 恢复屏幕刷新
-                    app.ScreenUpdating = oldScreenUpdating;
-                    // 恢复原计算模式
-                    app.Calculation = oldCalculation;
-                    // 强制全工作簿公式链级联刷新计算 (刷新 G/H/J/K 及箱柜小计)
-                    app.Calculate();
                 }
 
                 return (true, $"已成功批量更新 {count} 处箱体单价，并完成全表公式级联重算！", count);

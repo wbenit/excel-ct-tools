@@ -105,7 +105,7 @@ Write-Host " -> 检测到 Excel 导出方法数: `$(`$excelMethods.Count)"
 # 打印全部导出方法名称供构建日志核查
 foreach (`$em in `$excelMethods) { Write-Host "    * `$em" }
 if (`$caErrors -gt 0) { throw "混淆产物存在 `$caErrors 处特性元数据解析异常，已阻断打包！" }
-if (`$excelMethods.Count -lt 14) { throw "Excel 导出方法数量不足（当前 `$(`$excelMethods.Count)，预期 >= 14），已阻断打包！" }
+if (`$excelMethods.Count -lt 13) { throw "Excel 导出方法数量不足（当前 `$(`$excelMethods.Count)，预期 >= 13），已阻断打包！" }
 if (`$invalidNames.Count -gt 0) { throw "存在被混淆或非法的 Excel 导出方法名：`$(`$invalidNames -join ', ')" }
 
 # 校验 C# 匿名类型构造函数的参数名未被混淆擦除，防止 System.Text.Json 序列化崩溃

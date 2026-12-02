@@ -13,7 +13,7 @@ namespace ExcelAddInDemo
     /// <summary>
     /// 基于 WebView2 + Vue 3 的“公式法调费”无边框宿主窗口
     /// </summary>
-    public class FormulaAdjustFeeForm : Form
+    public class FormulaAdjustFeeForm : Form, IKeepAliveModelessForm
     {
         // 声明 WebView2 浏览器主控件
         private readonly WebView2 _webView;
@@ -23,6 +23,9 @@ namespace ExcelAddInDemo
 
         // 通用迷你悬浮条辅助器
         private readonly MiniWindowHelper _miniHelper;
+
+        // 强制退出销毁标记（仅插件卸载或宿主关闭时置 true，平时用户关闭仅隐藏保活）
+        private bool _forceClose = false;
 
         // 导入 Windows 原生 user32.dll 接口用于拖拽窗口
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -219,27 +222,7 @@ namespace ExcelAddInDemo
                 {
                     // 获取初始化公式数据集
                     case "getInitFormulaData":
-                        // 调用后端 WebAPI 控制器获取所有公式组 (含各自独立的明细数据)
-                        var groups = _controller.GetFormulaGroups();
-
-                        // 找到默认选中的公式组，若无则取第一个
-                        var defaultGroup = groups.FirstOrDefault(g => g.IsDefault) ?? groups.FirstOrDefault();
-                        // 获取当前选中的公式明细
-                        var details = defaultGroup != null && defaultGroup.Details != null && defaultGroup.Details.Count > 0
-                            ? defaultGroup.Details
-                            : _controller.GetFormulaDetails(defaultGroup?.Name ?? "多费用公式");
-
-                        // 构造发送给 Vue 前端的数据包
-                        var resData = new
-                        {
-                            action = "renderFormulaData",
-                            groups = groups,
-                            defaultGroupId = defaultGroup?.Id,
-                            details = details
-                        };
-
-                        // 回发数据包给 Vue 前端 (跨线程安全)
-                        PostWebMessageSafe(JsonSerializer.Serialize(resData, JsonOptions));
+                        RefreshFormulaDataToWeb();
                         break;
 
                     // 保存公式组配置至 JSON 文件
@@ -389,10 +372,74 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 窗体关闭时显式释放 WebView2 控件资源，杜绝进程残留与 Excel 退出阻塞
+        /// 向前端推送最新公式组及默认明细数据（首次加载与隐藏保活复用均调用）
+        /// </summary>
+        private void RefreshFormulaDataToWeb()
+        {
+            try
+            {
+                // 获取所有公式组并确定默认选中组
+                var groups = _controller.GetFormulaGroups();
+                var defaultGroup = groups.FirstOrDefault(g => g.IsDefault) ?? groups.FirstOrDefault();
+                var details = defaultGroup != null && defaultGroup.Details != null && defaultGroup.Details.Count > 0
+                    ? defaultGroup.Details
+                    : _controller.GetFormulaDetails(defaultGroup?.Name ?? "多费用公式");
+
+                // 组装并安全回发前端初始化/刷新数据包
+                var resData = new
+                {
+                    action = "renderFormulaData",
+                    groups = groups,
+                    defaultGroupId = defaultGroup?.Id,
+                    details = details
+                };
+                PostWebMessageSafe(JsonSerializer.Serialize(resData, JsonOptions));
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[FormulaAdjustFeeForm] 刷新公式数据异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 从隐藏保活态再次打开时触发：退出迷你条并向前端刷新最新公式数据
+        /// </summary>
+        public void OnReuseShow()
+        {
+            // 若上次停留在迷你悬浮条模式则先恢复正常窗口尺寸
+            if (_miniHelper.IsMiniMode) _miniHelper.ExitMiniMode();
+            // WebView2 内核就绪时直接刷新数据，实现 0ms 瞬开
+            if (_webView?.CoreWebView2 != null) RefreshFormulaDataToWeb();
+        }
+
+        /// <summary>
+        /// 插件卸载或 Excel 退出时强制彻底关闭并释放底层 WebView2 资源
+        /// </summary>
+        public void ForceCloseForShutdown()
+        {
+            // 允许 OnFormClosing 执行真实销毁流程
+            _forceClose = true;
+            if (this.IsDisposed) return;
+            if (this.IsHandleCreated)
+                SafeInvoke(() => { if (!this.IsDisposed) this.Close(); });
+            else
+                this.Dispose();
+        }
+
+        /// <summary>
+        /// 用户主动关闭时改为隐藏保活，仅在强制退出或宿主关闭时释放 WebView2 控件资源
         /// </summary>
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            // 用户主动点击关闭时仅隐藏保活，避免下次打开重复拉起 WebView2 进程
+            if (!_forceClose && e.CloseReason == CloseReason.UserClosing)
+            {
+                if (_miniHelper.IsMiniMode) _miniHelper.ExitMiniMode();
+                e.Cancel = true;
+                this.Hide();
+                return;
+            }
+
             try
             {
                 // 解绑 WebMessageReceived 事件防止悬空引用

@@ -142,22 +142,5 @@ namespace ExcelAddInDemo.Controllers
                 selectedNames,
                 dataSource);
         }
-
-        /// <summary>
-        /// 触发 Excel 当前选区行批量执行参数识别、物料库反查与多列自动回填
-        /// </summary>
-        /// <param name="config">当前界面生效的过滤配置</param>
-        /// <returns>批量执行结果报告</returns>
-        public BatchMatchExecuteResult ExecuteBatch(ComponentMatchFilterConfig? config)
-        {
-            // 若传入了配置则同步保存
-            if (config != null)
-            {
-                SaveConfig(config);
-            }
-
-            // 调度业务服务层执行 Excel 选区批量处理
-            return ExcelServices.ExecuteBatchMatchWithDb(config);
-        }
     }
 }

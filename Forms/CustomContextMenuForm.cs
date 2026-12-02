@@ -451,7 +451,6 @@ namespace ExcelAddInDemo.Forms
                     case "insertCopiedCabinet":
                     case "deleteCabinet":
                     case "reorderCabinet":
-                    case "parseAndMatch":
                     case "openComponentAttachment":
                     case "searchPricePersonal":
                     case "searchPriceCloud":
@@ -744,20 +743,6 @@ namespace ExcelAddInDemo.Forms
                     case "reorderCabinet":
                         // 调度业务层弹出“箱柜调序”窗口
                         ExcelServices.ShowCabinetReorderDialog();
-                        break;
-
-                    case "parseAndMatch":
-                        // 调度业务层执行“识别参数并匹配物料”
-                        var result = ExcelServices.ExecuteBatchMatchWithDb(null);
-                        if (result != null)
-                        {
-                            MessageBox.Show(
-                                result.Message,
-                                result.Success ? "识别与匹配完成" : "提示",
-                                MessageBoxButtons.OK,
-                                result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning
-                            );
-                        }
                         break;
 
                     case "openComponentAttachment":

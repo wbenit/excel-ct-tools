@@ -53,6 +53,9 @@ namespace ExcelAddInDemo
             // 释放统一授权心跳定时器资源
             Auth.PluginAuthService.Instance.Dispose();
 
+            // 强制释放所有隐藏保活的高频 WebView2 窗体，防止阻塞 Excel 进程退出
+            ExcelServices.DisposeKeepAliveForms();
+
             // 统一注销 Excel 全局事件并清理注册的右键菜单控件，保障环境整洁
             ExcelEventManager.UnregisterEvents();
 

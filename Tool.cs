@@ -1762,12 +1762,12 @@ namespace ExcelAddInDemo
             return allNames ?? new List<dynamic>();
         }
 
-        // 工作表有效箱柜映射短效内存缓存 (零 COM 耗时，5秒时效)
+        // 工作表有效箱柜映射长效内存缓存 (零 COM 耗时，配合写操作与整行事件主动失效)
         private static readonly Dictionary<string, (DateTime CacheTime, List<KeyValuePair<int, Models.CabinetAnchorModel>> Cabinets)> _sheetValidCabinetsCache =
             new Dictionary<string, (DateTime, List<KeyValuePair<int, Models.CabinetAnchorModel>>)>(StringComparer.OrdinalIgnoreCase);
 
-        // 缓存有效时长 (优化提升至 60 秒，有效规避跨工作簿切换反复穿透扫描)
-        private static readonly TimeSpan _sheetValidCabinetsCacheExpiry = TimeSpan.FromSeconds(60);
+        // 缓存有效时长 (设为 5 分钟，消除大工程每分钟穿透扫 COM 的顿挫)
+        private static readonly TimeSpan _sheetValidCabinetsCacheExpiry = TimeSpan.FromMinutes(5);
 
         /// <summary>
         /// 主动失效工作表箱柜映射缓存 (当增删箱柜或重排时调用)
@@ -1798,6 +1798,9 @@ namespace ExcelAddInDemo
                     _sheetValidCabinetsCache.Remove(k);
                 }
             }
+
+            // 单向联动失效元器件行区间派生缓存，保持两层缓存一致
+            ExcelServices.InvalidateCategoryRowCache(sheetName);
         }
 
         /// <summary>
@@ -1846,10 +1849,9 @@ namespace ExcelAddInDemo
             try { wbKey = Convert.ToString(dWb?.FullName) ?? Convert.ToString(dWb?.Name) ?? string.Empty; } catch { }
             string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
 
-            // 检查内存短效缓存，命中且在 60 秒有效期内直接返回 (0ms 纯内存)
+            // 检查内存缓存，仅按工作簿隔离复合键命中 (杜绝多工作簿同名表串读)
             var now = DateTime.UtcNow;
-            if ((_sheetValidCabinetsCache.TryGetValue(cacheKey, out var cached) ||
-                 _sheetValidCabinetsCache.TryGetValue(sheetName, out cached)) &&
+            if (_sheetValidCabinetsCache.TryGetValue(cacheKey, out var cached) &&
                 (now - cached.CacheTime) < _sheetValidCabinetsCacheExpiry &&
                 cached.Cabinets != null && cached.Cabinets.Count > 0)
             {
@@ -1873,11 +1875,10 @@ namespace ExcelAddInDemo
                 validCabinets = BuildCabinetMap(allNames, sheetName, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix);
             }
 
-            // 写入短效内存缓存 (复合键与单表名同时写入，确保隔离与兼容)
+            // 写入工作簿隔离内存缓存 (不再写裸表名键，防止跨工作簿串读)
             if (validCabinets != null && validCabinets.Count > 0)
             {
                 _sheetValidCabinetsCache[cacheKey] = (now, validCabinets);
-                _sheetValidCabinetsCache[sheetName] = (now, validCabinets);
             }
 
             // 返回构建结果 (保障非空)
@@ -1904,9 +1905,8 @@ namespace ExcelAddInDemo
             string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
             var now = DateTime.UtcNow;
 
-            // 同步写入复合键与单表名缓存
+            // 同步写入工作簿隔离缓存 (避免裸表名跨工作簿串读)
             _sheetValidCabinetsCache[cacheKey] = (now, list);
-            _sheetValidCabinetsCache[sheetName] = (now, list);
         }
 
         /// <summary>
@@ -1932,8 +1932,7 @@ namespace ExcelAddInDemo
             string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
 
             List<KeyValuePair<int, Models.CabinetAnchorModel>> list;
-            if ((_sheetValidCabinetsCache.TryGetValue(cacheKey, out var cached) ||
-                 _sheetValidCabinetsCache.TryGetValue(sheetName, out cached)) &&
+            if (_sheetValidCabinetsCache.TryGetValue(cacheKey, out var cached) &&
                 cached.Cabinets != null && cached.Cabinets.Count > 0)
             {
                 // 复制已有箱柜列表，若插入了汇总行则同步顺延所有已有箱柜明细行号 (+1)
@@ -1965,10 +1964,9 @@ namespace ExcelAddInDemo
             };
             list.Add(new KeyValuePair<int, Models.CabinetAnchorModel>(newK, newAnchor));
 
-            // 刷新缓存时间戳并写回
+            // 刷新缓存时间戳并仅写回工作簿隔离键
             var now = DateTime.UtcNow;
             _sheetValidCabinetsCache[cacheKey] = (now, list);
-            _sheetValidCabinetsCache[sheetName] = (now, list);
         }
 
 
@@ -2274,7 +2272,8 @@ namespace ExcelAddInDemo
             {
                 "项目信息", "封面", "元件汇总表", "材料分布表",
                 "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理", "汇总调价表",
-                "采购清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签", "二次元器件汇总"
+                // 包含工作簿级常驻隐藏模板表，防止被误判为业务分类表
+                "采购清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签", "二次元器件汇总", "_CabinetTemplate_"
             };
             // 匹配黑名单中的保留表名
             if (reservedSheets.Contains(trimmed)) return true;
@@ -2629,18 +2628,26 @@ namespace ExcelAddInDemo
                         if (existingMap != null && existingMap.Count > 0)
                         {
                             bool isHealthy = true;
-                            // 统计包含明细行 Det 的箱柜数量 (避免 LINQ 动态调度 CS1977 异常)
+                            // 统计包含明细行 Det 的箱柜数量，并记录首个箱柜的 Det 物理行号 (避免 LINQ 动态调度 CS1977 异常)
                             int hasDetCount = 0;
+                            int minDetRowForSum = 0;
                             foreach (var kv in existingMap)
                             {
-                                // 若包含明细行锚点则累加
-                                if (kv.Value?.Det != null) hasDetCount++;
+                                // 若包含明细行锚点则累加，并取最小 Det 行作为顶部汇总区下界参照
+                                if (kv.Value?.Det != null)
+                                {
+                                    hasDetCount++;
+                                    int detR = kv.Value.DetRow > 0 ? kv.Value.DetRow : 0;
+                                    if (detR <= 0) { try { detR = Convert.ToInt32(kv.Value.Det.Row); } catch { } }
+                                    if (detR > 0 && (minDetRowForSum <= 0 || detR < minDetRowForSum)) minDetRowForSum = detR;
+                                }
                             }
 
-                            // 规则 7 & 8: 一次性读取顶部汇总区（Row 7 到 500 行，A~G 列涵盖序号、柜号、名称及单价公式）
+                            // 规则 7 & 8: 一次性读取顶部汇总区（起始行至首个箱柜 Det 行 - 3，无明细时回退 500 行）
+                            int sumEndRow = minDetRowForSum > 0 ? Math.Max(cabSumStartRow, minDetRowForSum - 3) : 500;
                             try
                             {
-                                dynamic checkRange = sheet.Range[$"A{cabSumStartRow}:G500"];
+                                dynamic checkRange = sheet.Range[$"A{cabSumStartRow}:G{sumEndRow}"];
                                 object[,]? checkArr = checkRange.Value2 as object[,];
                                 object[,]? checkFormulaArr = checkRange.Formula as object[,];
                                 if (checkArr != null)

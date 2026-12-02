@@ -12,9 +12,6 @@ namespace ExcelAddInDemo.Models
         // 多结果占位提示词 (当数据库查出多个匹配时写入 D 列)
         public const string MultipleCandidatesText = "点击查询"; // --硬编码-- 多结果占位提示文本
 
-        // 多结果高亮背景颜色: 淡黄色 RGB(255, 242, 204) 对应 OLE 颜色值 0xCCF2FF
-        public const int LightYellowOleColor = 0xCCF2FF; // --硬编码-- 淡黄底色 OLE 颜色值 (RGB: 255, 242, 204)
-
         // 无背景填充常量 (xlNone = -4142)
         public const int XlNoneColorIndex = -4142; // --硬编码-- Excel 无填充颜色索引
 
@@ -238,32 +235,5 @@ namespace ExcelAddInDemo.Models
         // 总页数
         [JsonPropertyName("totalPages")]
         public int TotalPages { get; set; }
-    }
-
-    /// <summary>
-    /// 批量反查与回填执行报告模型
-    /// </summary>
-    public class BatchMatchExecuteResult
-    {
-        // 执行是否成功
-        public bool Success { get; set; } = true;
-
-        // 处理的总行数
-        public int TotalRows { get; set; }
-
-        // 唯一匹配成功并完整回填的行数
-        public int UniqueMatchCount { get; set; }
-
-        // 多条候选并标注“点击查询”的行数
-        public int MultipleMatchCount { get; set; }
-
-        // 未匹配到物料的行数
-        public int NoneMatchCount { get; set; }
-
-        // 执行总耗时 (毫秒)
-        public long ElapsedMilliseconds { get; set; }
-
-        // 提示消息
-        public string Message { get; set; } = string.Empty;
     }
 }

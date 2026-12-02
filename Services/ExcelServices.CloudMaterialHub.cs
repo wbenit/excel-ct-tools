@@ -261,27 +261,17 @@ namespace ExcelAddInDemo
                 {
                     // 空间充裕，无需整行平移或插行
                 }
-                // 否则（光标行已有物料需下移，或区域空行不足）：执行平移插行并精准平衡相差行
-                else
+                // 否则（光标行已有物料需下移，或区域空行不足）：一次性整块插行并单次复制格式，精准平衡相差行
+                else if (count > 0)
                 {
-                    // 在光标行处插入 count 行以容纳新数据并使原有内容顺延下移
-                    for (int idx = 0; idx < count; idx++)
-                    {
-                        // 获取光标所在行对象
-                        dynamic newRow = ws.Rows[insertRow];
-                        // 向下平移插入整行
-                        newRow.Insert(1); // 1 = xlShiftDown
-                        // 复制相邻行单元格格式
-                        dynamic refFormatRow = ws.Rows[insertRow > compStartRow ? (insertRow - 1) : (insertRow + count)];
-                        // 执行格式复制
-                        refFormatRow.Copy();
-                        // 获取新插入行
-                        dynamic insertedRow = ws.Rows[insertRow];
-                        // 仅粘贴格式保持样式一致
-                        insertedRow.PasteSpecial(-4122); // -4122 = xlPasteFormats
-                        // 清除剪贴板状态
-                        app.CutCopyMode = false;
-                    }
+                    // 在光标行处一次性插入 count 行以容纳新数据并使原有内容顺延下移
+                    ws.Rows[$"{insertRow}:{insertRow + count - 1}"].Insert(-4121); // -4121 = xlShiftDown --硬编码: Excel COM 常量--
+                    // 仅复制 1 次相邻参考行格式并一次性粘贴到全部新插行，避免循环内重复 Copy/PasteSpecial
+                    dynamic refFormatRow = ws.Rows[insertRow > compStartRow ? (insertRow - 1) : (insertRow + count)];
+                    refFormatRow.Copy();
+                    // 仅粘贴格式保持样式一致并清除剪贴板状态
+                    ws.Rows[$"{insertRow}:{insertRow + count - 1}"].PasteSpecial(-4122); // -4122 = xlPasteFormats --硬编码: Excel COM 常量--
+                    app.CutCopyMode = false;
 
                     // 规则 6: 保持净增加行数精确等于相差行 diffRows (避免无节制扩展表格)
                     int deleteEmptyRows = Math.Min(count, emptyRowCount);

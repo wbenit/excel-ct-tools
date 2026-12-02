@@ -30,10 +30,7 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 操作前先行执行规则 6 自愈检查，保障定义名称结构纯净（规则 8）
-                Tool.FixAndFillCabinetNamesForSheet(activeSheet);
-
-                // 获取 Excel 主窗口的 Win32 HWND 句柄，避免多线程模态死锁与卡顿
+                // 获取 Excel 主窗口的 Win32 HWND 句柄，避免多线程模态死锁与卡顿（加载数据时会触发定义名称检查）
                 IntPtr excelHwnd = ExcelDnaUtil.WindowHandle;
                 // 实例化基于 WebView2 的母排计算器窗体
                 using var form = new CopperBusbarCalcForm();
@@ -219,10 +216,11 @@ namespace ExcelAddInDemo
             // 提取综合单价 (铜价 + 加工费)
             double copperPricePerKg = payload.CopperUnitPrice > 0 ? payload.CopperUnitPrice : 82.50; // --硬编码: 默认单价--
 
-            // 暂停屏幕刷新加速写入 (操作完成后恢复)
-            app.ScreenUpdating = false;
-            try
+            // 使用批量性能作用域挂起屏幕刷新、事件、弹窗与自动计算，操作完成后安全恢复
+            using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
             {
+                // 记录本次写入是否发生物理插行
+                bool anyRowInserted = false;
                 // 倒序处理各箱柜，避免上方插行导致下方箱柜物理行号漂移
                 for (int k = payload.Cabinets.Count; k >= 1; k--)
                 {
@@ -283,6 +281,8 @@ namespace ExcelAddInDemo
                         // 在 Cab_Subsum 行上方执行向下插入 (xlShiftDown = -4121)
                         dynamic insertRange = ws.Range[$"A{subsumRow}:A{subsumRow + rowsToInsert - 1}"];
                         insertRange.EntireRow.Insert(-4121);
+                        // 标记发生了行插入，结束后再统一校准定义名称
+                        anyRowInserted = true;
 
                         // 小计行下移（自适应小计公式随插行自动伸缩，无需覆写）
                         subsumRow += rowsToInsert;
@@ -370,14 +370,13 @@ namespace ExcelAddInDemo
                     ws.Range[$"K{writeStartRow}:K{writeStartRow + reqCount - 1}"].Formula = formulasK;
                 }
 
-                // 写入全部完毕后，执行全局规则 6 自愈刷新，校准定义名称拓扑与超链接
-                Tool.FixAndFillCabinetNamesForSheet(ws);
+                // 仅当本次写入确实发生插行时，才失效缓存并校准定义名称拓扑与超链接
+                if (anyRowInserted)
+                {
+                    Tool.InvalidateSheetCabinetsCache(Convert.ToString(ws.Name) ?? "");
+                    Tool.FixAndFillCabinetNamesForSheet(ws);
+                }
                 return true;
-            }
-            finally
-            {
-                // 恢复屏幕刷新
-                app.ScreenUpdating = true;
             }
         }
 

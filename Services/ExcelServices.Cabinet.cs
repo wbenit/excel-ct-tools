@@ -44,60 +44,51 @@ namespace ExcelAddInDemo
                 // 提取目标工作表对象
                 dynamic activeSheet = targetSheet ?? context.Sheet;
 
-                // 2. 检查或生成模板文件物理路径 (复用 ProjectController.EnsureCabinetTemplate)
-                string templatePath = Controllers.ProjectController.EnsureCabinetTemplate(app);
-                // 校验模板物理文件是否存在
-                if (!System.IO.File.Exists(templatePath))
-                {
-                    // 记录未找到模板文件日志
-                    LogHelper.WriteLog($"未找到模板文件: {templatePath}");
-                    // 模板缺失返回失败
-                    return null;
-                }
-
-                // 3. 读取配置参数与前缀
+                // 2. 读取配置参数与前缀
                 var cfg = ConfigManager.Instance.Current.Excel;
                 // 读取箱柜定义名称前缀值对象 (零堆分配)
                 var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = cfg.Prefixes;
-                // 默认模板工作表名称
-                string defaultTemplateSheet = cfg.DefaultTemplateSheet ?? "分类1";
 
-                // 关闭屏幕刷新与系统事件以提升操作性能
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-                app.EnableEvents = false;
-
+                // 3. 修改任何表格或触发内部缓存前，预先捕获当前光标物理行号
+                int cursorRow = 0;
                 try
                 {
-                    // 3.1 前置清理工作表中残留的损坏与孤立幽灵定义名称 (防止空白预留行残留旧名称导致误匹配)
+                    // 提取当前焦点活动单元格物理行号
+                    dynamic activeCell = app?.ActiveCell;
+                    if (activeCell != null) cursorRow = Convert.ToInt32(activeCell.Row);
+                }
+                catch { }
+
+                // 启用统一批量作用域（嵌套调用时安全维持外层状态，避免中途泄露恢复刷新）
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
+                {
+                    // 4. 从工作簿常驻隐藏模板表获取克隆母版（未加载时按需载入一次）
+                    dynamic? templateSheet = EnsureHiddenCabinetTemplateSheet(app, wb);
+                    if (templateSheet == null)
+                    {
+                        // 模板获取失败时前置快速退出，绝不在当前表残留空白脏行
+                        LogHelper.WriteLog("CopyCabinetDetailFromTemplate 失败: 无法加载工作簿隐藏模板工作表");
+                        return null;
+                    }
+
+                    // 4.1 前置清理工作表中残留的损坏与孤立幽灵定义名称 (防止空白预留行残留旧名称导致误匹配)
                     Tool.PurgeGhostNamesForSheet(activeSheet);
                     // 提取工作表名称以刷新缓存
                     string sheetNameForCache = Convert.ToString(activeSheet.Name) ?? "";
                     // 清空当前工作表在内存中的有效箱柜映射短效缓存
                     Tool.InvalidateSheetCabinetsCache(sheetNameForCache);
 
-                    // 4. 扫描当前工作表有效箱柜映射与末尾分布 (显式强类型接收，避免 dynamic 传染)
+                    // 5. 扫描当前工作表有效箱柜映射与末尾分布 (显式强类型接收，避免 dynamic 传染)
                     List<KeyValuePair<int, Models.CabinetAnchorModel>> validCabinets = Tool.GetSheetValidCabinets((object)activeSheet, (object)wb);
                     // 探测工作表基准/末尾行号分布
                     var lastIndexes = Tool.FindStandardCategoryRowIndexes((object)activeSheet, -1);
 
-                    // 5. 动态计算箱柜序号 K (若未显式传入)
+                    // 5.1 动态计算箱柜序号 K (若未显式传入)
                     if (cabinetK <= 0)
                     {
                         // 动态计算下一个可用独立序号
                         cabinetK = GetNextCabinetIndex(wb, activeSheet);
                     }
-
-                    // 5.1 准确提取当前活动单元格物理行号
-                    int cursorRow = 0;
-                    try
-                    {
-                        // 获取当前焦点活动单元格对象
-                        dynamic activeCell = app?.ActiveCell;
-                        // 提取活动单元格行号
-                        if (activeCell != null) cursorRow = Convert.ToInt32(activeCell.Row);
-                    }
-                    catch { }
 
                     // 5.2 探测顶部汇总区已有箱柜的最大汇总物理行与最小明细行
                     int maxValidSumRow = 0;
@@ -230,48 +221,25 @@ namespace ExcelAddInDemo
                         }
                     }
 
-                    // 9. 打开 CabinetTemplate.xlsx 模板工作簿并动态读取 Cab_Det_1、Cab_Subsum_1、Cab_Tolsum_1 实际行号
-                    // 显式指定 UpdateLinks: 0 杜绝外部源链接安全警告弹窗
-                    dynamic templateWb = app.Workbooks.Open(templatePath, UpdateLinks: 0, ReadOnly: true);
-                    // 模板内关键行号初始配置读取
-                    int tmplDetRow = cfg.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44;
-                    int tmplSubsumRow = 64;
-                    int tmplTolsumRow = cfg.CabTolsumRowIndex > 0 ? cfg.CabTolsumRowIndex : 71;
-                    int tmplStartRow = Math.Max(1, tmplDetRow - headerRows);
-                    int tmplEndRow = tmplTolsumRow + footerRows;
-                    try
-                    {
-                        // 获取模板中的标准分类源工作表 (优先按配置名称匹配，避免误取项目信息表)
-                        dynamic templateSheet = ResolveTemplateCategorySheet(templateWb, defaultTemplateSheet);
+                    // 9. 直接从工作簿隐藏模板表读取 Cab_Det_1、Cab_Subsum_1、Cab_Tolsum_1 实际行号（第二个参数传 null 防止误读工作簿其他表同名定义名称）
+                    int tmplDetRow = Tool.GetDefinedNameRowFromTemplate(templateSheet, null, "Cab_Det_1", cfg.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44);
+                    // 动态读取模板中 Cab_Subsum_1 计费区起始行的实际行号
+                    int tmplSubsumRow = Tool.GetDefinedNameRowFromTemplate(templateSheet, null, "Cab_Subsum_1", 64);
+                    // 动态读取模板中 Cab_Tolsum_1 总计行的实际行号
+                    int tmplTolsumRow = Tool.GetDefinedNameRowFromTemplate(templateSheet, null, "Cab_Tolsum_1", cfg.CabTolsumRowIndex > 0 ? cfg.CabTolsumRowIndex : 71);
 
-                        // 核心：动态读取模板中 Cab_Det_1 的实际行号 (兜底 44)
-                        tmplDetRow = Tool.GetDefinedNameRowFromTemplate(templateSheet, templateWb, "Cab_Det_1", 44);
-                        // 核心：动态读取模板中 Cab_Subsum_1 计费区起始行的实际行号 (读取实际行号，绝不硬编码与写死)
-                        tmplSubsumRow = Tool.GetDefinedNameRowFromTemplate(templateSheet, templateWb, "Cab_Subsum_1", 64);
-                        // 核心：动态读取模板中 Cab_Tolsum_1 总计行的实际行号 (兜底 71)
-                        tmplTolsumRow = Tool.GetDefinedNameRowFromTemplate(templateSheet, templateWb, "Cab_Tolsum_1", 71);
+                    // 动态计算模板明细块在模板中的起止行号与行数
+                    int tmplStartRow = Math.Max(1, tmplDetRow - headerRows); // 模板大标题在 Det 前 headerRows 行
+                    int tmplEndRow = tmplTolsumRow + footerRows;             // 模板总计行后附带 footerRows 行报价人与落款签名
+                    copyRowCount = tmplEndRow - tmplStartRow + 1;
 
-                        // 动态计算模板明细块在模板中的起止行号与行数 (根据配置的顶底扩展行动态计算)
-                        tmplStartRow = Math.Max(1, tmplDetRow - headerRows); // 模板大标题在 Det 前 headerRows 行
-                        tmplEndRow = tmplTolsumRow + footerRows;             // 模板总计行后附带 footerRows 行报价人与落款签名
-                        copyRowCount = tmplEndRow - tmplStartRow + 1;
+                    // 物理向下插入 copyRowCount 行空间 (-4121 对应 xlShiftDown)，确保后续内容与定义名称安全平移
+                    activeSheet.Rows[$"{targetDetailStartRow}:{targetDetailStartRow + copyRowCount - 1}"].Insert(-4121);
 
-                        // 物理向下插入 copyRowCount 行空间 (-4121 对应 xlShiftDown)，确保后续内容与定义名称安全平移
-                        activeSheet.Rows[$"{targetDetailStartRow}:{targetDetailStartRow + copyRowCount - 1}"].Insert(-4121);
-
-                        // 提取模板源区域 (完整箱柜明细块，动态起止行)
-                        dynamic srcRange = templateSheet.Rows[$"{tmplStartRow}:{tmplEndRow}"];
-                        // 提取当前表目标写入区域
-                        dynamic dstRange = activeSheet.Rows[$"{targetDetailStartRow}:{targetDetailStartRow + copyRowCount - 1}"];
-
-                        // 执行复制操作 (完整包含格式、公式与边框)
-                        srcRange.Copy(dstRange);
-                    }
-                    finally
-                    {
-                        // 复制完成后立即关闭模板工作簿句柄 (不保存)
-                        templateWb.Close(false);
-                    }
+                    // 提取隐藏模板源区域并一次性复制至目标位置（完整包含格式、公式与边框）
+                    dynamic srcRange = templateSheet.Rows[$"{tmplStartRow}:{tmplEndRow}"];
+                    dynamic dstRange = activeSheet.Rows[$"{targetDetailStartRow}:{targetDetailStartRow + copyRowCount - 1}"];
+                    srcRange.Copy(dstRange);
 
                     // 11. 动态计算新复制箱柜明细的关键物理行号映射 (依据模板定义名称实际行号动态推导相对偏移，彻底消除硬编码)
                     int newDetRow = targetDetailStartRow + (tmplDetRow - tmplStartRow);
@@ -379,13 +347,6 @@ namespace ExcelAddInDemo
                         // 设置总计行号
                         TolsumRow = newTolsumRow
                     };
-                }
-                finally
-                {
-                    // 恢复屏幕刷新与系统事件
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                    app.EnableEvents = true;
                 }
             }
             catch (Exception ex)
@@ -1276,9 +1237,13 @@ namespace ExcelAddInDemo
             }
         }
 
+        // 工作簿常驻隐藏模板工作表名称及磁盘时间戳属性键名 --硬编码: 隐藏模板工作表及自定义属性标识--
+        private const string HiddenCabinetTemplateSheetName = "_CabinetTemplate_";
+        private const string HiddenTemplateTicksPropName = "TmplTicks";
+
         /// <summary>
         /// 确保当前工作簿中常驻极速隐藏模板工作表 (_CabinetTemplate_)，实现 0ms 纯内表克隆（维度 1 优化）
-        /// 整个工作簿生命周期内至多载入一次，后续完全无需 Workbooks.Open 外部文件
+        /// 整个工作簿生命周期内仅在首次或磁盘模板变更时载入一次，后续完全无需 Workbooks.Open 外部文件
         /// </summary>
         /// <param name="app">Excel Application 实例</param>
         /// <param name="activeWb">当前活动工作簿实例</param>
@@ -1288,52 +1253,91 @@ namespace ExcelAddInDemo
             // 校验核心入参有效性
             if (app == null || activeWb == null) return null;
 
-            // 隐藏模板表专用名称 --硬编码: 隐藏模板工作表名称--
-            const string HiddenTmplName = "_CabinetTemplate_";
             try
             {
-                // 1. 尝试直接从当前活动工作簿中检索该隐藏模板工作表
-                try
+                // 1. 解析磁盘模板路径并提取当前修改时间戳（用于感知模板更新失效）
+                string templatePath = Controllers.ProjectController.EnsureCabinetTemplate(app);
+                string diskTicks = (!string.IsNullOrWhiteSpace(templatePath) && System.IO.File.Exists(templatePath))
+                    ? System.IO.File.GetLastWriteTimeUtc(templatePath).Ticks.ToString()
+                    : string.Empty;
+
+                // 2. 尝试从当前活动工作簿中检索已缓存的隐藏模板工作表
+                dynamic? existingSheet = null;
+                try { existingSheet = activeWb.Sheets[HiddenCabinetTemplateSheetName]; } catch { }
+
+                if (existingSheet != null)
                 {
-                    // 按名称索引获取工作表
-                    dynamic existingSheet = activeWb.Sheets[HiddenTmplName];
-                    if (existingSheet != null)
+                    // 读取隐藏表中保存的磁盘模板时间戳属性
+                    string cachedTicks = string.Empty;
+                    try
                     {
-                        // 命中常驻缓存工作表，直接极速返回
+                        foreach (dynamic prop in existingSheet.CustomProperties)
+                        {
+                            if (string.Equals(Convert.ToString(prop.Name), HiddenTemplateTicksPropName, StringComparison.Ordinal))
+                            {
+                                cachedTicks = Convert.ToString(prop.Value) ?? string.Empty;
+                                break;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    // 若磁盘时间戳一致（或磁盘模板不可探测）直接 0ms 复用缓存表
+                    if (string.IsNullOrEmpty(diskTicks) || string.Equals(cachedTicks, diskTicks, StringComparison.Ordinal))
+                    {
                         return existingSheet;
                     }
-                }
-                catch { }
 
-                // 2. 当前工作簿尚未载入该隐藏模板，仅在首次按需载入一次
-                string templatePath = Controllers.ProjectController.EnsureCabinetTemplate(app);
-                if (string.IsNullOrWhiteSpace(templatePath) || !File.Exists(templatePath))
+                    // 磁盘模板已更新或旧缓存缺少时间戳，临时屏蔽弹窗并删除过期缓存表
+                    bool prevAlerts = true;
+                    try { prevAlerts = Convert.ToBoolean(app.DisplayAlerts); } catch { }
+                    try
+                    {
+                        app.DisplayAlerts = false;
+                        existingSheet.Delete();
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { app.DisplayAlerts = prevAlerts; } catch { }
+                    }
+                }
+
+                // 3. 校验外部模板文件物理是否存在
+                if (string.IsNullOrWhiteSpace(templatePath) || !System.IO.File.Exists(templatePath))
                 {
-                    // 模板文件不存在，返回 null
                     return null;
                 }
 
-                // 以只读模式临时打开外部标准模板工作簿
-                dynamic templateWb = app.Workbooks.Open(templatePath, ReadOnly: true);
+                // 记录加载前活动工作表，防止打开/拷贝模板引发静默切表
+                dynamic? prevActiveSheet = null;
+                try { prevActiveSheet = activeWb.ActiveSheet; } catch { }
+
+                // 以只读且禁用链接更新方式临时打开外部标准模板工作簿
+                dynamic templateWb = app.Workbooks.Open(templatePath, UpdateLinks: 0, ReadOnly: true);
                 try
                 {
-                    // 优先按配置名称选取分类明细模板表 (避免索引偏移误取项目信息表)
+                    // 按配置名称选取分类明细模板表并拷贝至当前活动工作簿末尾
                     dynamic templateSheet = ResolveTemplateCategorySheet(templateWb);
-                    // 复制该模板工作表至当前活动工作簿的末尾
                     templateSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
-                    // 获取新拷贝进来的目标工作表实例
                     dynamic clonedSheet = activeWb.Sheets[activeWb.Sheets.Count];
-                    // 统一重命名为标准隐藏模板名称
-                    clonedSheet.Name = HiddenTmplName;
-                    // 设置为极深隐藏模式 (xlSheetVeryHidden = 2，Excel 界面右键无法取消隐藏)
+
+                    // 统一重命名并一次性清洗可能残留的外部工作簿链接公式
+                    clonedSheet.Name = HiddenCabinetTemplateSheetName;
+                    Tool.CleanRangeFormulas(clonedSheet.UsedRange);
+
+                    // 写入当前磁盘模板修改时间戳自定义属性，便于后续更新检测
+                    try { clonedSheet.CustomProperties.Add(HiddenTemplateTicksPropName, diskTicks); } catch { }
+
+                    // 设置为极深隐藏模式 (xlSheetVeryHidden = 2，界面右键不可见)
                     try { clonedSheet.Visible = 2; } catch { clonedSheet.Visible = 0; }
-                    // 返回已初始化的隐藏模板工作表
                     return clonedSheet;
                 }
                 finally
                 {
-                    // 立即关闭外部模板文件，杜绝文件锁与窗口闪烁
+                    // 立即关闭外部模板文件，并还原调用前的活动工作表激活状态
                     try { templateWb.Close(false); } catch { }
+                    try { prevActiveSheet?.Activate(); } catch { }
                 }
             }
             catch (Exception ex)
@@ -1341,6 +1345,49 @@ namespace ExcelAddInDemo
                 // 记录载入常驻模板异常日志
                 LogHelper.WriteLog($"[EnsureHiddenCabinetTemplateSheet] 载入常驻隐藏模板异常: {ex.Message}");
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// 主动失效并清理当前 Excel 实例下所有已打开工作簿中的常驻隐藏模板表缓存
+        /// 用于默认模板公式修改等场景，促使下次新建箱柜或分类时重新载入最新模板
+        /// </summary>
+        /// <param name="app">Excel Application 实例</param>
+        public static void InvalidateHiddenCabinetTemplateSheets(dynamic? app)
+        {
+            if (app == null) return;
+
+            // 临时保存并关闭删除工作表时的系统确认弹窗
+            bool prevAlerts = true;
+            try { prevAlerts = Convert.ToBoolean(app.DisplayAlerts); } catch { }
+            try
+            {
+                try { app.DisplayAlerts = false; } catch { }
+                // 遍历当前 Excel 会话中的所有已打开工作簿
+                foreach (dynamic wb in app.Workbooks)
+                {
+                    try
+                    {
+                        // 查找并移除工作簿内缓存的隐藏模板工作表
+                        dynamic? tmplSheet = null;
+                        try { tmplSheet = wb.Sheets[HiddenCabinetTemplateSheetName]; } catch { }
+                        if (tmplSheet != null)
+                        {
+                            tmplSheet.Delete();
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录清理缓存模板异常日志
+                LogHelper.WriteLog($"[InvalidateHiddenCabinetTemplateSheets] 清理隐藏模板缓存异常: {ex.Message}");
+            }
+            finally
+            {
+                // 安全恢复系统弹窗提示设置
+                try { app.DisplayAlerts = prevAlerts; } catch { }
             }
         }
 
@@ -1526,6 +1573,9 @@ namespace ExcelAddInDemo
                 int srcSubsumRow = 0;
                 int srcTolsumRow = 0;
 
+                // 缓存常驻隐藏模板表引用，避免同一方法中重复检索
+                dynamic? tmplSheet = null;
+
                 // 4. 计算物理插入行（维度 2：单台专线，零临时母版，零物理删行）
                 if (!isNewSheet)
                 {
@@ -1574,16 +1624,16 @@ namespace ExcelAddInDemo
                 }
                 else
                 {
-                    // 全新空表：从常驻隐藏模板表获取克隆母版与定义名称
-                    dynamic? tmplSheet = EnsureHiddenCabinetTemplateSheet(app, activeWb);
+                    // 全新空表：从常驻隐藏模板表获取克隆母版（第二个参数传 null 仅读取隐藏表自身定义名称）
+                    tmplSheet = EnsureHiddenCabinetTemplateSheet(app, activeWb);
                     if (tmplSheet != null)
                     {
                         // 动态安全提取模板中的 Cab_Det_1 行号 (兜底 44)
-                        srcDetRow = Tool.GetDefinedNameRowFromTemplate(tmplSheet, activeWb, "Cab_Det_1", cfg.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44);
+                        srcDetRow = Tool.GetDefinedNameRowFromTemplate(tmplSheet, null, "Cab_Det_1", cfg.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44);
                         // 动态安全提取模板中的 Cab_Subsum_1 行号 (计费区起始行，兜底 64)
-                        srcSubsumRow = Tool.GetDefinedNameRowFromTemplate(tmplSheet, activeWb, "Cab_Subsum_1", 64);
+                        srcSubsumRow = Tool.GetDefinedNameRowFromTemplate(tmplSheet, null, "Cab_Subsum_1", 64);
                         // 动态安全提取模板中的 Cab_Tolsum_1 行号 (兜底 71)
-                        srcTolsumRow = Tool.GetDefinedNameRowFromTemplate(tmplSheet, activeWb, "Cab_Tolsum_1", cfg.CabTolsumRowIndex > 0 ? cfg.CabTolsumRowIndex : 71);
+                        srcTolsumRow = Tool.GetDefinedNameRowFromTemplate(tmplSheet, null, "Cab_Tolsum_1", cfg.CabTolsumRowIndex > 0 ? cfg.CabTolsumRowIndex : 71);
                     }
                 }
 
@@ -1608,21 +1658,17 @@ namespace ExcelAddInDemo
                 int srcBlockEnd = srcTolsumRow + footerOffset;
                 int copyRowCount = srcBlockEnd - srcBlockStart + 1;
 
-                // 6. 执行明细模板块整体复制 (维度 1：优先内表就地克隆，全新表使用工作簿隐藏模板)
+                // 6. 执行明细模板块整体复制 (维度 1：优先内表就地克隆，全新表复用已缓存的隐藏模板表)
                 dynamic? srcRange = null;
                 if (!isNewSheet)
                 {
                     // 场景 A（就地克隆）：直接复制当前表首台箱柜动态计算的完整明细块
                     srcRange = sheet.Rows[$"{srcBlockStart}:{srcBlockEnd}"];
                 }
-                else
+                else if (tmplSheet != null)
                 {
-                    // 场景 B（全新空表）：从当前工作簿常驻隐藏模板表获取 Range
-                    dynamic? tmplSheet = EnsureHiddenCabinetTemplateSheet(app, activeWb);
-                    if (tmplSheet != null)
-                    {
-                        srcRange = tmplSheet.Rows[$"{srcBlockStart}:{srcBlockEnd}"];
-                    }
+                    // 场景 B（全新空表）：直接复用前面已获取的工作簿常驻隐藏模板表 Range
+                    srcRange = tmplSheet.Rows[$"{srcBlockStart}:{srcBlockEnd}"];
                 }
 
                 // 若源模板有效执行一次性复制
@@ -2012,6 +2058,8 @@ namespace ExcelAddInDemo
             try { prevCalculation = Convert.ToInt32(app.Calculation); } catch { }
 
             int successCount = 0;
+            // 提升各分类工作表状态字典作用域，供 finally 仅对受影响表局部重算
+            var sheetContextMap = new Dictionary<string, BatchCategorySheetContext>(StringComparer.OrdinalIgnoreCase);
 
             try
             {
@@ -2025,9 +2073,6 @@ namespace ExcelAddInDemo
                 var categoryGroups = cabinets
                     .GroupBy(c => string.IsNullOrWhiteSpace(c.Header.Category) ? string.Empty : c.Header.Category.Trim())
                     .ToList();
-
-                // 维护每个分类工作表的内存状态上下文字典
-                var sheetContextMap = new Dictionary<string, BatchCategorySheetContext>(StringComparer.OrdinalIgnoreCase);
                 string lastSheetName = string.Empty;
                 dynamic? lastSheet = null;
                 int totalProcessed = 0;
@@ -2173,8 +2218,11 @@ namespace ExcelAddInDemo
             }
             finally
             {
-                // 7. 一次性触发全局重算并恢复原有 Excel 计算与显示环境
-                try { app.Calculate(); } catch { }
+                // 7. 仅对本次导出写入过的分类工作表执行局部重算，避免无关表全量重算
+                foreach (var ctx in sheetContextMap.Values)
+                {
+                    try { ctx?.Sheet?.Calculate(); } catch { }
+                }
                 try { app.Calculation = prevCalculation; } catch { }
                 try { app.ScreenUpdating = prevUpdating; } catch { }
                 try { app.DisplayAlerts = prevAlerts; } catch { }
@@ -2333,40 +2381,28 @@ namespace ExcelAddInDemo
                 int preTemplatePos = lastTolsumRow + footerRows + 1;
                 bool templateReady = false;
 
-                // 通道 A：优先从外部 CabinetTemplate.xlsx 标准模板复制标准明细块
+                // 通道 A：优先从工作簿常驻隐藏模板表复制标准明细块（避免重复打开外部文件）
                 try
                 {
-                    // 获取或探测模板物理路径
-                    string templatePath = Controllers.ProjectController.EnsureCabinetTemplate(app);
-                    if (!string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath))
+                    // 获取或按需载入工作簿常驻隐藏模板表
+                    dynamic? templateSheet = EnsureHiddenCabinetTemplateSheet(app, activeWb);
+                    if (templateSheet != null)
                     {
-                        // 以只读模式打开模板工作簿，明确禁止链接更新
-                        dynamic templateWb = app.Workbooks.Open(templatePath, UpdateLinks: 0, ReadOnly: true);
-                        try
-                        {
-                            // 优先按配置名称选取分类模板表 (修复旧索引 Sheets[2] 误取项目信息表导致底部明细错乱问题)
-                            dynamic templateSheet = ResolveTemplateCategorySheet(templateWb, cfg.DefaultTemplateSheet);
-                            // 动态计算模板明细块物理行范围
-                            int tmplDet = cfg.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44;
-                            int tmplTol = cfg.CabTolsumRowIndex > 0 ? cfg.CabTolsumRowIndex : 71;
-                            int tmplStart = tmplDet - headerRows;
-                            int tmplEnd = tmplTol + footerRows;
-                            dynamic srcTmplRange = templateSheet.Rows[$"{tmplStart}:{tmplEnd}"];
-                            dynamic dstTmplRange = sheet.Rows[$"{preTemplatePos}:{preTemplatePos + blockTotalRows - 1}"];
-                            srcTmplRange.Copy(dstTmplRange);
-                            templateReady = true;
-                        }
-                        finally
-                        {
-                            // 立即关闭模板工作簿句柄
-                            templateWb.Close(false);
-                        }
+                        // 动态计算模板明细块物理行范围并复制到目标位置
+                        int tmplDet = cfg.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44;
+                        int tmplTol = cfg.CabTolsumRowIndex > 0 ? cfg.CabTolsumRowIndex : 71;
+                        int tmplStart = tmplDet - headerRows;
+                        int tmplEnd = tmplTol + footerRows;
+                        dynamic srcTmplRange = templateSheet.Rows[$"{tmplStart}:{tmplEnd}"];
+                        dynamic dstTmplRange = sheet.Rows[$"{preTemplatePos}:{preTemplatePos + blockTotalRows - 1}"];
+                        srcTmplRange.Copy(dstTmplRange);
+                        templateReady = true;
                     }
                 }
                 catch (Exception exTmpl)
                 {
                     // 记录通道 A 异常日志
-                    LogHelper.WriteLog($"[InitCategorySheetContext] 外部模板克隆异常: {exTmpl.Message}，尝试启动通道 B 本地自愈克隆");
+                    LogHelper.WriteLog($"[InitCategorySheetContext] 隐藏模板克隆异常: {exTmpl.Message}，尝试启动通道 B 本地自愈克隆");
                 }
 
                 // 通道 B：本地容灾自愈降级 (若外部模板不可用，直接克隆当前表首台已有箱柜结构并清空元器件行)

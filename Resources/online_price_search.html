@@ -20,11 +20,12 @@
   <script src="JavaScript1.js"></script>
 
   <style>
-    /* 全局防溢出与弹性盒盒模型 (严格杜绝水平滚动条) */
+    /* 全局盒模型与防横向溢出基准 (适配 360x700px 窄屏瀑布流) */
     *, *::before, *::after {
       box-sizing: border-box;
     }
 
+    /* 根容器禁止外层滚动，由中间瀑布流独立纵向滚动 */
     html, body {
       margin: 0;
       padding: 0;
@@ -34,10 +35,12 @@
       overflow: hidden !important;
       overflow-x: hidden !important;
       background-color: #f4f7f6;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #1e293b;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
       user-select: none;
     }
 
+    /* 整体三段式纵向弹性框架: 标题+选区吸顶 / 瀑布流滚动 / 底部操作固定 */
     #app {
       display: flex;
       flex-direction: column;
@@ -47,45 +50,49 @@
       overflow: hidden !important;
       overflow-x: hidden !important;
       border: 1px solid #b2dfdb;
+      background: #f4f7f6;
     }
 
-    /* 顶部无边框置顶标题栏 (绿蓝双色渐变，主色调 #009688) */
+    /* 顶部无边框拖拽标题栏 (绿蓝渐变，主色调 #009688) */
     .title-bar {
       height: 36px;
-      background: linear-gradient(135deg, #009688 0%, #00796b 100%);
+      background: linear-gradient(135deg, #009688 0%, #0284c7 100%);
       color: #ffffff;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 12px;
+      padding: 0 10px;
       cursor: move;
       flex-shrink: 0;
       width: 100%;
       overflow: hidden;
     }
 
+    /* 标题栏左侧图标与文案 */
     .title-left {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       font-size: 13px;
       font-weight: 600;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.3px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       min-width: 0;
     }
 
+    /* 标题栏右侧窗口控制按钮组 */
     .title-actions {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 2px;
       flex-shrink: 0;
     }
 
+    /* 最小化与关闭按钮样式 */
     .win-btn {
-      width: 28px;
+      width: 26px;
       height: 24px;
       display: flex;
       align-items: center;
@@ -100,20 +107,86 @@
     }
 
     .win-btn:hover {
-      background: rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.22);
     }
 
     .win-btn.btn-close:hover {
       background: #e53935;
     }
 
-    /* 主体内容纯弹性滚动容器 (严格隐藏水平滚动条) */
-    .main-body {
-      flex: 1;
-      padding: 10px 14px;
+    /* 吸顶选区状态条: 紧凑展示工作表、有效条数与一键刷新 */
+    .selection-strip {
+      background: #ffffff;
+      border-bottom: 1px solid #d5ebe8;
+      padding: 7px 10px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 3px;
+      flex-shrink: 0;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* 选区条第一行: 表名 + 数量角标 + 刷新按钮 */
+    .sel-strip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    /* 工作表名与数量组合区 */
+    .sel-strip-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    /* 工作表名绿色胶囊 */
+    .sel-sheet-badge {
+      background: #e0f2f1;
+      color: #00796b;
+      border: 1px solid #99f6e4;
+      border-radius: 3px;
+      padding: 1px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* 待查数量提示文本 */
+    .sel-count-text {
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 选区条第二行: 行范围与首项预览 */
+    .sel-strip-sub {
+      font-size: 11px;
+      color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 中间瀑布流主滚动容器: 单向纵向滚动，严禁水平溢出 */
+    .waterfall-body {
+      flex: 1;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
       overflow-y: auto;
       overflow-x: hidden !important;
       width: 100%;
@@ -121,180 +194,194 @@
       min-width: 0;
     }
 
-    /* 配置卡片通用弹性容器 */
-    .config-card {
+    /* 瀑布流通用轻卡片容器 */
+    .wf-card {
       background: #ffffff;
       border-radius: 6px;
-      border: 1px solid #e0f2f1;
-      box-shadow: 0 2px 6px rgba(0, 150, 136, 0.06);
-      padding: 10px 14px;
+      border: 1px solid #dceeed;
+      box-shadow: 0 1px 4px rgba(0, 150, 136, 0.06);
+      padding: 8px 10px;
       width: 100%;
       max-width: 100%;
       min-width: 0;
       overflow-x: hidden !important;
       flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    /* 卡片标题栏: 左侧标题 + 右侧状态角标 */
+    .wf-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
     }
 
     .section-title {
       font-size: 12px;
       font-weight: 700;
       color: #00796b;
-      margin-bottom: 8px;
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* 纯弹性伸缩行 (Flexbox自适应，绝不横向溢出) */
-    .param-flex-row {
+    /* 平台三等分网格单选组: 彻底解决 360px 窄屏换行问题 */
+    .platform-radio-group {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      width: 100%;
+    }
+
+    /* 覆盖 Element Plus 单选按钮在窄屏网格中的内边距与圆角 */
+    .platform-radio-group .el-radio-button {
+      width: 100%;
+    }
+
+    .platform-radio-group .el-radio-button__inner {
+      width: 100%;
+      padding: 6px 4px !important;
+      font-size: 11.5px !important;
+      border-radius: 4px !important;
+      border: 1px solid #cbd5e1 !important;
+      box-shadow: none !important;
       display: flex;
-      flex-wrap: wrap;
-      gap: 10px 14px;
       align-items: center;
+      justify-content: center;
+      gap: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .platform-radio-group .el-radio-button__original-radio:checked + .el-radio-button__inner {
+      background-color: #009688 !important;
+      border-color: #009688 !important;
+      color: #ffffff !important;
+    }
+
+    /* 瀑布流双列网格: 360px 下稳定等宽两列 */
+    .wf-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 8px;
       width: 100%;
       min-width: 0;
     }
 
-    /* 弹性子项: 默认25%四列，支持自适应收缩 */
-    .param-item {
+    /* 单个表单项纵向堆叠 */
+    .wf-field {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      flex: 1 1 calc(25% - 14px);
-      min-width: 160px;
+      gap: 3px;
+      min-width: 0;
     }
 
-    /* 弹性子项: 50%半宽项 */
-    .param-item.col-half {
-      flex: 1 1 calc(50% - 14px);
-      min-width: 260px;
+    /* 跨两列全宽表单项 */
+    .wf-field-full {
+      grid-column: 1 / -1;
     }
 
     .param-label {
       font-size: 11px;
-      color: #555555;
+      color: #475569;
       font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* 选区与操作看板 (弹性自适应布局，决无横向滚动条) */
-    .action-board {
-      background: #ffffff;
-      border-radius: 6px;
-      border: 1px solid #b2dfdb;
-      padding: 10px 14px;
+    /* 紧凑复选框双列行 */
+    .wf-check-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      box-shadow: 0 2px 8px rgba(0, 150, 136, 0.08);
-      gap: 12px;
-      flex-wrap: wrap;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      overflow-x: hidden !important;
-      flex-shrink: 0;
-    }
-
-    .selection-info-box {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      flex: 1 1 340px;
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .sel-tag {
-      font-weight: 700;
-      color: #009688;
-      font-size: 13px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .sel-subtext {
-      font-size: 11px;
-      color: #777777;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .action-btn-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
+      gap: 6px;
+      padding-top: 4px;
+      border-top: 1px dashed #e0f2f1;
       flex-wrap: wrap;
     }
 
-    /* 主题操作大按钮 */
-    .btn-batch-run {
-      background: linear-gradient(135deg, #009688 0%, #00796b 100%) !important;
-      border-color: #00796b !important;
-      color: #ffffff !important;
-      font-weight: 700 !important;
-      height: 38px !important;
-      padding: 0 18px !important;
-      font-size: 13px !important;
-      box-shadow: 0 3px 8px rgba(0, 150, 136, 0.3) !important;
-      transition: all 0.2s ease !important;
+    .wf-check-row .el-checkbox {
+      margin-right: 0 !important;
+      height: 24px;
     }
 
-    .btn-batch-run:hover {
-      opacity: 0.92;
-      transform: translateY(-1px);
+    .wf-check-row .el-checkbox__label {
+      font-size: 11.5px !important;
+      padding-left: 5px !important;
     }
 
-    /* 进度条弹性容器 */
+    /* 流光进度条卡片 */
     .progress-box {
       display: flex;
       flex-direction: column;
       gap: 4px;
       width: 100%;
       min-width: 0;
-      flex-shrink: 0;
     }
 
-    /* 底部多功能选项卡卡片 (弹性扩展铺满剩余视口) */
-    .tabs-card {
-      flex: 1;
-      background: #ffffff;
-      border-radius: 6px;
-      border: 1px solid #e0f2f1;
+    .progress-meta {
       display: flex;
-      flex-direction: column;
-      overflow: hidden !important;
-      overflow-x: hidden !important;
-      min-height: 200px;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: #475569;
+      gap: 6px;
     }
 
-    .tabs-card :deep(.el-tabs__header) {
+    .progress-msg {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 底部多功能选项卡卡片: 在瀑布流中给予固定舒适高度 */
+    .wf-tabs-card {
+      padding: 0;
+      height: 240px;
+      min-height: 220px;
+      overflow: hidden !important;
+      gap: 0;
+    }
+
+    .wf-tabs-card .el-tabs__header {
       margin: 0;
       background: #f8faf9;
       border-bottom: 1px solid #e0f2f1;
-      padding: 0 10px;
+      padding: 0 8px;
       flex-shrink: 0;
     }
 
-    .tabs-card :deep(.el-tabs__item.is-active) {
+    .wf-tabs-card .el-tabs__item {
+      height: 34px;
+      line-height: 34px;
+      padding: 0 10px !important;
+      font-size: 12px;
+    }
+
+    .wf-tabs-card .el-tabs__item.is-active {
       color: #009688;
       font-weight: 700;
     }
 
-    .tabs-card :deep(.el-tabs__active-bar) {
+    .wf-tabs-card .el-tabs__active-bar {
       background-color: #009688;
     }
 
-    .tabs-card :deep(.el-tabs__content) {
+    .wf-tabs-card .el-tabs__content {
       flex: 1;
-      padding: 10px;
+      padding: 8px;
       overflow: hidden !important;
-      overflow-x: hidden !important;
       display: flex;
       flex-direction: column;
       width: 100%;
@@ -307,20 +394,19 @@
       display: flex;
       flex-direction: column;
       overflow: hidden !important;
-      overflow-x: hidden !important;
       width: 100%;
       min-width: 0;
     }
 
-    /* 终端黑色日志框 (单向纵向微滚，绝无水平横向滚动条) */
+    /* 终端黑色日志框: 窄屏自动换行，绝无横向滚动 */
     .console-logger {
       flex: 1;
       background: #1e292b;
       color: #80cbc4;
       font-family: "Consolas", "Courier New", monospace;
-      font-size: 12px;
-      line-height: 1.6;
-      padding: 10px 12px;
+      font-size: 11.5px;
+      line-height: 1.5;
+      padding: 8px;
       border-radius: 4px;
       overflow-y: auto;
       overflow-x: hidden !important;
@@ -335,18 +421,27 @@
     .log-warn { color: #ffb74d; }
     .log-error { color: #e57373; }
 
+    /* 窄屏表格复合列次级信息样式 */
+    .tbl-sub-meta {
+      font-size: 10.5px;
+      color: #64748b;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     /* Element Plus 表格彻底消灭水平滚动条 */
     .el-table {
       width: 100% !important;
       max-width: 100% !important;
       overflow-x: hidden !important;
+      font-size: 11.5px !important;
     }
 
-    .el-table .el-table__inner-wrapper {
-      overflow-x: hidden !important;
-    }
-
-    .el-table__body-wrapper, .el-table__header-wrapper {
+    .el-table .el-table__inner-wrapper,
+    .el-table__body-wrapper,
+    .el-table__header-wrapper {
       overflow-x: hidden !important;
     }
 
@@ -355,28 +450,76 @@
       table-layout: fixed !important;
     }
 
-    /* 单件测试弹性面板 */
+    .el-table .cell {
+      padding: 0 5px !important;
+    }
+
+    /* 单件测试窄屏面板 */
     .single-test-box {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      padding: 6px 4px;
+      gap: 8px;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden !important;
       width: 100%;
       min-width: 0;
-      overflow-x: hidden !important;
     }
 
     .single-test-bar {
       display: flex;
       align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
+      gap: 6px;
       width: 100%;
+      flex-shrink: 0;
+    }
+
+    /* 底部固定操作栏 */
+    .bottom-bar {
+      flex-shrink: 0;
+      background: #ffffff;
+      border-top: 1px solid #d5ebe8;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    /* 底部主执行按钮: 全宽绿蓝渐变 */
+    .btn-batch-run {
+      width: 100%;
+      background: linear-gradient(135deg, #009688 0%, #00796b 100%) !important;
+      border-color: #00796b !important;
+      color: #ffffff !important;
+      font-weight: 700 !important;
+      height: 36px !important;
+      padding: 0 12px !important;
+      font-size: 13px !important;
+      box-shadow: 0 2px 6px rgba(0, 150, 136, 0.28) !important;
+      margin-left: 0 !important;
+    }
+
+    .btn-batch-run:hover {
+      opacity: 0.92;
+    }
+
+    /* 运行中控制按钮双列行 (继续 / 中止) */
+    .running-ctrl-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .running-ctrl-row .el-button {
+      flex: 1;
+      margin-left: 0 !important;
     }
 
     /* 全局滚动条微调: 彻底消除水平滚动条 --硬编码: 隐藏水平滚动条-- */
     ::-webkit-scrollbar {
-      width: 6px;
+      width: 5px;
       height: 0px !important;
     }
     ::-webkit-scrollbar-thumb {
@@ -394,10 +537,7 @@
     <div class="title-bar" @mousedown="onTitleMouseDown">
       <div class="title-left">
         <i class="fa-solid fa-bolt-lightning" style="color: #80cbc4;"></i>
-        <span>在线查价与一键静默回写</span>
-        <span style="background: rgba(255,255,255,0.2); padding: 2px 6px; border-radius: 4px; font-size: 11px; margin-left: 6px;">
-          电气天下 / 天工矩阵 / 电小二
-        </span>
+        <span>在线查价与静默回写</span>
       </div>
       <div class="title-actions" @mousedown.stop>
         <button class="win-btn" title="最小化" @click="minimizeWindow">
@@ -409,76 +549,116 @@
       </div>
     </div>
 
-    <!-- 主体内容卡片区 -->
-    <div class="main-body">
-      <!-- 1. 数据源与厂商配置卡片 -->
-      <div class="config-card">
-        <div class="section-title">
-          <i class="fa-solid fa-sliders"></i>
-          <span>查价数据源与厂商设定</span>
+    <!-- 吸顶选区状态条: 随时掌握当前表与框选数量 -->
+    <div class="selection-strip">
+      <div class="sel-strip-top">
+        <div class="sel-strip-left">
+          <span class="sel-sheet-badge" :title="selection.sheetName || '未检测'">
+            {{ selection.sheetName || '未检测' }}
+          </span>
+          <span class="sel-count-text">
+            待查 <strong style="color: #d32f2f; font-size: 13.5px;">{{ selection.validRowCount || 0 }}</strong> 项
+          </span>
         </div>
-        <div class="param-flex-row">
-          <!-- 平台选择 -->
-          <div class="param-item col-half">
-            <span class="param-label">查询平台</span>
-            <el-radio-group v-model="config.platform" size="default" @change="saveConfig">
-              <el-radio-button :label="0">
-                <i class="fa-solid fa-globe" style="margin-right: 4px;"></i>电气天下 (dq123.com)
-              </el-radio-button>
-              <el-radio-button :label="1">
-                <i class="fa-solid fa-network-wired" style="margin-right: 4px;"></i>天工矩阵 (TitanMatrix)
-              </el-radio-button>
-              <el-radio-button :label="2">
-                <i class="fa-solid fa-bolt" style="margin-right: 4px;"></i>电小二 (Dx2)
-              </el-radio-button>
-            </el-radio-group>
-          </div>
+        <!-- 刷新选区按钮 -->
+        <el-button size="small" @click="refreshSelection" :disabled="isRunning" style="padding: 4px 8px;">
+          <i class="fa-solid fa-arrows-rotate" style="margin-right: 3px;"></i>检测选区
+        </el-button>
+      </div>
+      <div class="sel-strip-sub">
+        <span v-if="selection.hasSelection">
+          第 {{ selection.startRow }}~{{ selection.endRow }} 行
+          <span v-if="selection.previewModels && selection.previewModels.length > 0" style="color: #00796b; margin-left: 6px;">
+            · 首项: {{ selection.previewModels[0] }}
+          </span>
+        </span>
+        <span v-else>请在 Excel 中框选需要查价的元器件行或列</span>
+      </div>
+    </div>
 
-          <!-- 厂商品牌选择 -->
-          <div class="param-item col-half">
-            <span class="param-label">指定厂商品牌</span>
-            <el-select v-model="config.brand" placeholder="选择或过滤品牌" filterable @change="saveConfig" style="width: 100%;">
-              <el-option label="全部 (不限品牌·自动识别)" value="全部"></el-option>
-              <el-option label="正泰 (CHINT)" value="正泰"></el-option>
-              <el-option label="德力西 (DELIXI)" value="德力西"></el-option>
-              <el-option label="常熟开关 (CAEN)" value="常熟开关"></el-option>
-              <el-option label="施耐德 (Schneider)" value="施耐德"></el-option>
-              <el-option label="良信电器 (Nader)" value="良信"></el-option>
-              <el-option label="ABB" value="ABB"></el-option>
-              <el-option label="西门子 (SIEMENS)" value="西门子"></el-option>
-              <el-option label="天正电气 (TENGEN)" value="天正"></el-option>
-              <el-option label="人民电器 (PEOPLE)" value="人民电器"></el-option>
-            </el-select>
+    <!-- 中间瀑布流纵向滚动区 -->
+    <div class="waterfall-body">
+      <!-- 卡片 1: 查价数据源与厂商品牌 -->
+      <div class="wf-card">
+        <div class="wf-card-header">
+          <div class="section-title">
+            <i class="fa-solid fa-sliders"></i>
+            <span>查价数据源与品牌</span>
           </div>
+          <!-- 流控状态小标签 -->
+          <el-tag v-if="config.platform === 0 || config.platform === 2" type="success" size="small" effect="light">
+            串行节流
+          </el-tag>
+          <el-tag v-else type="info" size="small" effect="light">
+            官方 API
+          </el-tag>
         </div>
 
-        <!-- 防风控分批触发与节流策略行 -->
-        <div class="param-flex-row" style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e0f2f1;">
-          <!-- 每批触发条数 -->
-          <div class="param-item">
+        <!-- 平台三等分单选按钮组 -->
+        <el-radio-group v-model="config.platform" class="platform-radio-group" @change="saveConfig">
+          <el-radio-button :label="0">
+            <i class="fa-solid fa-globe"></i>电气天下
+          </el-radio-button>
+          <el-radio-button :label="1">
+            <i class="fa-solid fa-network-wired"></i>天工矩阵
+          </el-radio-button>
+          <el-radio-button :label="2">
+            <i class="fa-solid fa-bolt"></i>电小二
+          </el-radio-button>
+        </el-radio-group>
+
+        <!-- 指定厂商品牌下拉 -->
+        <div class="wf-field">
+          <span class="param-label">指定厂商品牌</span>
+          <el-select v-model="config.brand" size="small" placeholder="选择或过滤品牌" filterable @change="saveConfig" style="width: 100%;">
+            <el-option label="全部 (不限品牌·自动识别)" value="全部"></el-option>
+            <el-option label="正泰 (CHINT)" value="正泰"></el-option>
+            <el-option label="德力西 (DELIXI)" value="德力西"></el-option>
+            <el-option label="常熟开关 (CAEN)" value="常熟开关"></el-option>
+            <el-option label="施耐德 (Schneider)" value="施耐德"></el-option>
+            <el-option label="良信电器 (Nader)" value="良信"></el-option>
+            <el-option label="ABB" value="ABB"></el-option>
+            <el-option label="西门子 (SIEMENS)" value="西门子"></el-option>
+            <el-option label="天正电气 (TENGEN)" value="天正"></el-option>
+            <el-option label="人民电器 (PEOPLE)" value="人民电器"></el-option>
+          </el-select>
+        </div>
+      </div>
+
+      <!-- 卡片 2: 分批触发与冷却策略 -->
+      <div class="wf-card">
+        <div class="wf-card-header">
+          <div class="section-title">
+            <i class="fa-solid fa-gauge-high"></i>
+            <span>分批与防风控策略</span>
+          </div>
+        </div>
+        <div class="wf-grid-2">
+          <!-- 分批大小 -->
+          <div class="wf-field">
             <span class="param-label">分批触发大小</span>
-            <el-select v-model="config.batchSize" @change="saveConfig" style="width: 100%;">
-              <el-option label="5 条 / 批 (高安全)" :value="5"></el-option>
-              <el-option label="10 条 / 批 (推荐)" :value="10"></el-option>
-              <el-option label="15 条 / 批" :value="15"></el-option>
-              <el-option label="20 条 / 批" :value="20"></el-option>
-              <el-option label="不分批 (全量连续)" :value="0"></el-option>
+            <el-select v-model="config.batchSize" size="small" @change="saveConfig" style="width: 100%;">
+              <el-option label="5 条/批 (高安全)" :value="5"></el-option>
+              <el-option label="10 条/批 (推荐)" :value="10"></el-option>
+              <el-option label="15 条/批" :value="15"></el-option>
+              <el-option label="20 条/批" :value="20"></el-option>
+              <el-option label="不分批 (全量)" :value="0"></el-option>
             </el-select>
           </div>
 
-          <!-- 分批触发模式 -->
-          <div class="param-item">
+          <!-- 批间触发方式 -->
+          <div class="wf-field">
             <span class="param-label">批间触发方式</span>
-            <el-select v-model="config.batchTriggerMode" :disabled="config.batchSize === 0" @change="saveConfig" style="width: 100%;">
-              <el-option label="自动冷却后继续" value="auto"></el-option>
-              <el-option label="每批暂停·手动继续" value="manual"></el-option>
+            <el-select v-model="config.batchTriggerMode" size="small" :disabled="config.batchSize === 0" @change="saveConfig" style="width: 100%;">
+              <el-option label="自动冷却继续" value="auto"></el-option>
+              <el-option label="暂停手动继续" value="manual"></el-option>
             </el-select>
           </div>
 
-          <!-- 批间冷却时间 -->
-          <div class="param-item">
+          <!-- 批间冷却时间 (全宽行) -->
+          <div class="wf-field wf-field-full" v-if="config.batchSize !== 0 && config.batchTriggerMode !== 'manual'">
             <span class="param-label">批间冷却时间</span>
-            <el-select v-model="config.batchCooldownSeconds" :disabled="config.batchSize === 0 || config.batchTriggerMode === 'manual'" @change="saveConfig" style="width: 100%;">
+            <el-select v-model="config.batchCooldownSeconds" size="small" @change="saveConfig" style="width: 100%;">
               <el-option label="5 秒" :value="5"></el-option>
               <el-option label="8 秒 (推荐)" :value="8"></el-option>
               <el-option label="12 秒" :value="12"></el-option>
@@ -486,231 +666,171 @@
               <el-option label="20 秒" :value="20"></el-option>
             </el-select>
           </div>
-
-          <!-- 当前流控状态标识 -->
-          <div class="param-item">
-            <span class="param-label">当前流控策略</span>
-            <div style="height: 32px; display: flex; align-items: center;">
-              <el-tag v-if="config.platform === 0 || config.platform === 2" type="success" size="small" effect="light" style="width: 100%; justify-content: center;">
-                严格串行 (并发=1) · 全局节流
-              </el-tag>
-              <el-tag v-else type="info" size="small" effect="light" style="width: 100%; justify-content: center;">
-                官方签权 API 模式
-              </el-tag>
-            </div>
-          </div>
         </div>
       </div>
 
-      <!-- 2. 用户自主选择回填列设置 (核心需求: 可选可填 + 品牌列) -->
-      <div class="config-card">
-        <div class="section-title">
-          <i class="fa-solid fa-table-columns"></i>
-          <span>自主选择回填列与写入模式 (支持下拉选择或直接键入任意列字母)</span>
+      <!-- 卡片 3: 自主选择回填列与写入模式 -->
+      <div class="wf-card">
+        <div class="wf-card-header">
+          <div class="section-title">
+            <i class="fa-solid fa-table-columns"></i>
+            <span>回填列与写入模式</span>
+          </div>
+          <span style="font-size: 10.5px; color: #64748b;">支持手输列字母</span>
         </div>
-        <div class="param-flex-row">
-          <!-- 型号回填列 (可选手填) -->
-          <div class="param-item">
-            <span class="param-label">型号回填目标列</span>
+
+        <!-- 2x2 回填列配置网格 -->
+        <div class="wf-grid-2">
+          <!-- 型号回填列 -->
+          <div class="wf-field">
+            <span class="param-label">型号回填列</span>
             <el-select
               v-model="config.modelTargetCol"
+              size="small"
               filterable
               allow-create
               default-first-option
-              placeholder="选择或输入列(如C)"
+              placeholder="如 C"
               @change="onColChange('modelTargetCol')"
               style="width: 100%;"
             >
-              <el-option label="C 列 (规格型号)" value="C"></el-option>
-              <el-option label="B 列 (元器件名称)" value="B"></el-option>
-              <el-option label="不回填 (保持原型号)" value="NONE"></el-option>
+              <el-option label="C 列 (型号)" value="C"></el-option>
+              <el-option label="B 列 (名称)" value="B"></el-option>
+              <el-option label="不回填" value="NONE"></el-option>
             </el-select>
           </div>
 
-          <!-- 价格回填列 (可选手填) -->
-          <div class="param-item">
-            <span class="param-label">价格回填目标列</span>
+          <!-- 价格回填列 -->
+          <div class="wf-field">
+            <span class="param-label">价格回填列</span>
             <el-select
               v-model="config.priceTargetCol"
+              size="small"
               filterable
               allow-create
               default-first-option
-              placeholder="选择或输入列(如M)"
+              placeholder="如 M"
               @change="onColChange('priceTargetCol')"
               style="width: 100%;"
             >
-              <el-option label="M 列 (面价/表价·推荐联动)" value="M"></el-option>
-              <el-option label="G 列 (单价·直接写入)" value="G"></el-option>
-              <el-option label="K 列 (成本单价)" value="K"></el-option>
+              <el-option label="M 列 (面价·推荐)" value="M"></el-option>
+              <el-option label="G 列 (单价)" value="G"></el-option>
+              <el-option label="K 列 (成本)" value="K"></el-option>
             </el-select>
           </div>
 
-          <!-- 品牌厂商回填列 (可选手填) -->
-          <div class="param-item">
-            <span class="param-label">品牌回填目标列</span>
+          <!-- 品牌回填列 -->
+          <div class="wf-field">
+            <span class="param-label">品牌回填列</span>
             <el-select
               v-model="config.brandTargetCol"
+              size="small"
               filterable
               allow-create
               default-first-option
-              placeholder="选择或输入列(如D)"
+              placeholder="如 D"
               @change="onColChange('brandTargetCol')"
               style="width: 100%;"
             >
-              <el-option label="D 列 (品牌/厂家·推荐)" value="D"></el-option>
-              <el-option label="E 列 (参数描述)" value="E"></el-option>
-              <el-option label="不回填 (保持原品牌)" value="NONE"></el-option>
+              <el-option label="D 列 (品牌·推荐)" value="D"></el-option>
+              <el-option label="E 列 (描述)" value="E"></el-option>
+              <el-option label="不回填" value="NONE"></el-option>
             </el-select>
           </div>
 
-          <!-- 订货号回填列 (新增！可选手填) -->
-          <div class="param-item">
-            <span class="param-label">订货号回填目标列</span>
+          <!-- 订货号回填列 -->
+          <div class="wf-field">
+            <span class="param-label">订货号回填列</span>
             <el-select
               v-model="config.orderNoTargetCol"
+              size="small"
               filterable
               allow-create
               default-first-option
-              placeholder="选择或输入列(如K)"
+              placeholder="如 K"
               @change="onColChange('orderNoTargetCol')"
               style="width: 100%;"
             >
-              <el-option label="K 列 (订货号·推荐)" value="K"></el-option>
-              <el-option label="E 列 (参数/编号)" value="E"></el-option>
-              <el-option label="不回填 (保持原样)" value="NONE"></el-option>
+              <el-option label="K 列 (订货号)" value="K"></el-option>
+              <el-option label="E 列 (参数)" value="E"></el-option>
+              <el-option label="不回填" value="NONE"></el-option>
             </el-select>
           </div>
+        </div>
 
-          <!-- 仅更新价格开关 -->
-          <div class="param-item check-item">
-            <span class="param-label">型号覆盖策略</span>
-            <el-checkbox v-model="config.onlyUpdatePrice" @change="saveConfig" style="margin-top: 4px;">
-              仅更新价格 (不改原型号)
-            </el-checkbox>
-          </div>
+        <!-- 覆盖与清洗模式复选行 -->
+        <div class="wf-check-row">
+          <el-checkbox v-model="config.onlyUpdatePrice" @change="saveConfig">
+            仅更新价格
+          </el-checkbox>
+          <el-checkbox v-model="config.trimParentheses" @change="saveConfig">
+            剥离括号参数(如100A)
+          </el-checkbox>
+        </div>
+      </div>
 
-          <!-- 括号剥离开关 -->
-          <div class="param-item check-item">
-            <span class="param-label">型号智能清洗</span>
-            <el-checkbox v-model="config.trimParentheses" @change="saveConfig" style="margin-top: 4px;">
-              自动剥离括号参数 (如 100A)
-            </el-checkbox>
+      <!-- 流光动态进度条卡片 (运行中或有进度时显示) -->
+      <div v-if="isRunning || progress.total > 0" class="wf-card">
+        <div class="progress-box">
+          <el-progress
+            :percentage="progress.percent"
+            :striped="isRunning"
+            :striped-flow="isRunning"
+            :duration="12"
+            :color="progressColors"
+            :stroke-width="10"
+            style="width: 100%;"
+          ></el-progress>
+          <div class="progress-meta">
+            <span class="progress-msg">{{ progress.logText || '就绪' }}</span>
+            <span style="flex-shrink: 0;"><strong>{{ progress.current }}</strong>/{{ progress.total }}</span>
           </div>
         </div>
       </div>
 
-      <!-- 3. 选区状态与一键静默回写看板 -->
-      <div class="action-board">
-        <div class="selection-info-box">
-          <div class="sel-tag">
-            <i class="fa-regular fa-file-excel" style="margin-right: 4px;"></i>
-            <span>工作表：{{ selection.sheetName || '未检测到选区' }}</span>
-            <span style="color: #00796b; margin-left: 10px;">
-              已检测到 <strong style="font-size: 15px; color: #d32f2f;">{{ selection.validRowCount || 0 }}</strong> 个待查元器件
-            </span>
-          </div>
-          <div class="sel-subtext">
-            <span>选区范围: {{ selection.hasSelection ? `第 ${selection.startRow} 行 ~ 第 ${selection.endRow} 行` : '请先在 Excel 中框选需要查价的元器件行或列' }}</span>
-            <span v-if="selection.previewModels && selection.previewModels.length > 0" style="margin-left: 12px; color: #00796b;">
-              首项: {{ selection.previewModels[0] }}
-            </span>
-          </div>
-        </div>
-
-        <div class="action-btn-group">
-          <!-- 刷新选区按钮 -->
-          <el-button size="default" @click="refreshSelection" :disabled="isRunning">
-            <i class="fa-solid fa-arrows-rotate" style="margin-right: 4px;"></i> 重新检测选区
-          </el-button>
-
-          <!-- 核心操作大按钮: 框选一键批量查价回写 -->
-          <el-button
-            type="primary"
-            class="btn-batch-run"
-            :loading="isRunning"
-            :disabled="!selection.hasSelection || selection.validRowCount === 0"
-            @click="startBatchSearch"
-          >
-            <i class="fa-solid fa-bolt" style="margin-right: 6px;"></i>
-            ⚡ 框选一键批量查价并回写
-          </el-button>
-
-          <!-- 手动分批模式下的继续下一批按钮 -->
-          <el-button v-if="isRunning && isBatchPaused" type="warning" size="default" @click="resumeNextBatch" style="font-weight: 700;">
-            <i class="fa-solid fa-play" style="margin-right: 4px;"></i> 继续下一批 (剩余 {{ pausedRemaining }} 项)
-          </el-button>
-
-          <!-- 中止按钮 -->
-          <el-button v-if="isRunning" type="danger" size="default" @click="cancelBatchSearch">
-            中止
-          </el-button>
-        </div>
-      </div>
-
-      <!-- 流光动态进度条 -->
-      <div v-if="isRunning || progress.total > 0" class="progress-box">
-        <el-progress
-          :percentage="progress.percent"
-          :striped="isRunning"
-          :striped-flow="isRunning"
-          :duration="12"
-          :color="progressColors"
-          :stroke-width="14"
-          style="width: 100%;"
-        ></el-progress>
-        <div style="display: flex; justify-content: space-between; font-size: 11px; color: #555555; padding: 0 2px;">
-          <span>{{ progress.logText || '就绪' }}</span>
-          <span><strong>{{ progress.current }}</strong> / {{ progress.total }} 项 ({{ progress.percent }}%)</span>
-        </div>
-      </div>
-
-      <!-- 4. 底部多功能展示选项卡 (实时日志 / 结果明细 / 单件试查) -->
-      <div class="tabs-card">
+      <!-- 卡片 4: 实时日志 / 查价明细 / 单件测试 选项卡 -->
+      <div class="wf-card wf-tabs-card">
         <el-tabs v-model="activeTab" style="height: 100%; display: flex; flex-direction: column;">
           <!-- 实时日志 Tab -->
-          <el-tab-pane label="实时执行日志" name="logs" class="tab-pane-full">
+          <el-tab-pane label="执行日志" name="logs" class="tab-pane-full">
             <div class="console-logger" ref="loggerRef">
               <div v-for="(line, idx) in logLines" :key="idx" :class="getLogClass(line)">
                 {{ line }}
               </div>
-              <div v-if="logLines.length === 0" style="color: #526e72;">
-                暂无日志输出，在 Excel 中框选元器件并点击【⚡ 框选一键批量查价并回写】开始执行...
+              <div v-if="logLines.length === 0" style="color: #647c80;">
+                暂无日志输出，框选元器件后点击底部按钮开始执行...
               </div>
             </div>
           </el-tab-pane>
 
-          <!-- 查价明细表格 Tab (弹性铺满，彻底消除水平滚动条) -->
-          <el-tab-pane label="查价明细表格" name="table" class="tab-pane-full">
+          <!-- 查价明细表格 Tab (专为 360px 窄屏设计的复合紧凑列) -->
+          <el-tab-pane label="查价明细" name="table" class="tab-pane-full">
             <el-table :data="resultItems" size="small" border stripe height="100%" style="width: 100%;">
-              <el-table-column prop="row" label="Excel行" width="70" align="center"></el-table-column>
-              <el-table-column prop="searchModel" label="检索型号" min-width="130" show-overflow-tooltip></el-table-column>
-              <el-table-column prop="matchedModel" label="匹配官方型号" min-width="150" show-overflow-tooltip>
+              <el-table-column prop="row" label="行" width="40" align="center"></el-table-column>
+              <el-table-column label="型号 / 匹配信息" min-width="145" show-overflow-tooltip>
                 <template #default="{ row }">
-                  <span :style="{ color: row.matchedModel ? '#00796b' : '#999999', fontWeight: row.matchedModel ? '600' : 'normal' }">
-                    {{ row.matchedModel || '-' }}
-                  </span>
+                  <div style="font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ row.searchModel }}
+                  </div>
+                  <div class="tbl-sub-meta" v-if="row.matchedModel || row.vendor || row.orderNo">
+                    <span v-if="row.matchedModel" style="color: #00796b;">{{ row.matchedModel }}</span>
+                    <span v-if="row.vendor"> · {{ row.vendor }}</span>
+                    <span v-if="row.orderNo"> · {{ row.orderNo }}</span>
+                  </div>
                 </template>
               </el-table-column>
-              <el-table-column prop="price" label="查得单价(面价)" width="115" align="right">
+              <el-table-column prop="price" label="单价" width="68" align="right">
                 <template #default="{ row }">
                   <span v-if="row.price > 0" style="color: #d32f2f; font-weight: 700;">
-                    ¥ {{ row.price.toFixed(2) }}
+                    ¥{{ row.price.toFixed(2) }}
                   </span>
                   <span v-else style="color: #999999;">-</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="vendor" label="品牌厂商" min-width="110" show-overflow-tooltip></el-table-column>
-              <el-table-column prop="orderNo" label="订货号" min-width="125" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span :style="{ color: row.orderNo ? '#00796b' : '#999999', fontFamily: 'Consolas, monospace', fontWeight: row.orderNo ? '600' : 'normal' }">
-                    {{ row.orderNo || '-' }}
-                  </span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="status" label="状态" width="85" align="center">
+              <el-table-column prop="status" label="状态" width="54" align="center">
                 <template #default="{ row }">
                   <el-tag v-if="row.status === 'Success'" type="success" size="small">成功</el-tag>
-                  <el-tag v-else-if="row.status === 'NotFound'" type="warning" size="small">未查得</el-tag>
+                  <el-tag v-else-if="row.status === 'NotFound'" type="warning" size="small">未查</el-tag>
                   <el-tag v-else-if="row.status === 'Pending'" type="info" size="small">待查</el-tag>
                   <el-tag v-else type="danger" size="small">异常</el-tag>
                 </template>
@@ -718,39 +838,64 @@
             </el-table>
           </el-tab-pane>
 
-          <!-- 单件搜价测试 Tab -->
-          <el-tab-pane label="单件精确测试" name="single" class="tab-pane-full">
+          <!-- 单件精确测试 Tab -->
+          <el-tab-pane label="单件测试" name="single" class="tab-pane-full">
             <div class="single-test-box">
               <div class="single-test-bar">
-                <el-input v-model="singleTestModel" placeholder="输入测试规格型号，例如: NM1-125S/3300" clearable style="width: 320px;"></el-input>
-                <el-button type="primary" :loading="isSingleTesting" @click="testSingleSearch" style="background-color: #009688; border-color: #009688;">
-                  <i class="fa-solid fa-magnifying-glass" style="margin-right: 4px;"></i> 精确试查
+                <el-input v-model="singleTestModel" size="small" placeholder="输入规格型号，如 NM1-125S/3300" clearable style="flex: 1; min-width: 0;"></el-input>
+                <el-button type="primary" size="small" :loading="isSingleTesting" @click="testSingleSearch" style="background-color: #009688; border-color: #009688; flex-shrink: 0;">
+                  <i class="fa-solid fa-magnifying-glass" style="margin-right: 3px;"></i>试查
                 </el-button>
               </div>
-              <el-descriptions v-if="singleResult" :column="2" border size="small" style="margin-top: 10px;">
-                <el-descriptions-item label="检索型号">{{ singleResult.searchModel }}</el-descriptions-item>
-                <el-descriptions-item label="查询状态">
+              <!-- 单件测试结果单列描述列表，适配 360px 宽度 -->
+              <el-descriptions v-if="singleResult" :column="1" border size="small">
+                <el-descriptions-item label="状态">
                   <el-tag :type="singleResult.status === 'Success' ? 'success' : 'danger'" size="small">
                     {{ singleResult.status === 'Success' ? '成功查得' : '未查得' }}
                   </el-tag>
                 </el-descriptions-item>
-                <el-descriptions-item label="匹配官方型号">{{ singleResult.matchedModel || '-' }}</el-descriptions-item>
-                <el-descriptions-item label="商品订货号">
+                <el-descriptions-item label="官方型号">{{ singleResult.matchedModel || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="官方单价">
+                  <span style="color: #d32f2f; font-weight: 700;">
+                    {{ singleResult.price > 0 ? `¥ ${singleResult.price.toFixed(2)}` : '-' }}
+                  </span>
+                </el-descriptions-item>
+                <el-descriptions-item label="订货号">
                   <span style="color: #00796b; font-weight: 600; font-family: Consolas, monospace;">
                     {{ singleResult.orderNo || '-' }}
                   </span>
                 </el-descriptions-item>
-                <el-descriptions-item label="官方单价(面价)">
-                  <span style="color: #d32f2f; font-weight: 700; font-size: 14px;">
-                    {{ singleResult.price > 0 ? `¥ ${singleResult.price.toFixed(2)}` : '-' }}
-                  </span>
-                </el-descriptions-item>
                 <el-descriptions-item label="厂商品牌">{{ singleResult.vendor || '-' }}</el-descriptions-item>
-                <el-descriptions-item label="详细说明" :span="2">{{ singleResult.message || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="说明">{{ singleResult.message || '-' }}</el-descriptions-item>
               </el-descriptions>
             </div>
           </el-tab-pane>
         </el-tabs>
+      </div>
+    </div>
+
+    <!-- 底部固定操作栏 -->
+    <div class="bottom-bar">
+      <!-- 主操作按钮: 框选一键批量查价并回写 -->
+      <el-button
+        type="primary"
+        class="btn-batch-run"
+        :loading="isRunning"
+        :disabled="!selection.hasSelection || selection.validRowCount === 0"
+        @click="startBatchSearch"
+      >
+        <i class="fa-solid fa-bolt" style="margin-right: 5px;"></i>
+        框选一键批量查价并回写
+      </el-button>
+
+      <!-- 运行中辅助控制行 (继续下一批 / 中止) -->
+      <div v-if="isRunning" class="running-ctrl-row">
+        <el-button v-if="isBatchPaused" type="warning" size="small" @click="resumeNextBatch" style="font-weight: 700;">
+          <i class="fa-solid fa-play" style="margin-right: 4px;"></i>继续下一批 (余 {{ pausedRemaining }})
+        </el-button>
+        <el-button type="danger" size="small" @click="cancelBatchSearch">
+          中止任务
+        </el-button>
       </div>
     </div>
   </div>

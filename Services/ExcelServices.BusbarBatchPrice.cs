@@ -301,54 +301,46 @@ namespace ExcelAddInDemo
                 dynamic activeWb = app.ActiveWorkbook;
                 if (activeWb == null) return (false, "未找到活动工作簿", 0);
 
-                // 暂停屏幕刷新与弹窗警报，加速 COM 批量写入并防闪烁
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-
+                // 统计更新条数并按工作表对更新项进行分组处理
                 int updatedCount = 0;
+                var groupedBySheet = selectedItems.GroupBy(it => it.SheetName).ToList();
 
-                // 按工作表对更新项进行分组处理
-                var groupedBySheet = selectedItems.GroupBy(it => it.SheetName);
-
-                foreach (var group in groupedBySheet)
+                // 使用批量性能作用域统一挂起刷新、事件、弹窗与自动计算，逐表局部重算
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true, calculateOnExit: false))
                 {
-                    string sheetName = group.Key;
-                    dynamic ws = null;
-                    try { ws = activeWb.Worksheets[sheetName]; } catch { continue; }
-                    if (ws == null) continue;
-
-                    // 循环写入当前工作表各行的 M 列 (第 13 列: 表价/基准单价)
-                    foreach (var item in group)
+                    foreach (var group in groupedBySheet)
                     {
-                        if (item.RowIndex > 0)
+                        string sheetName = group.Key;
+                        dynamic ws = null;
+                        try { ws = activeWb.Worksheets[sheetName]; } catch { continue; }
+                        if (ws == null) continue;
+
+                        // 记录当前工作表是否产生写入，仅对受影响表局部重算
+                        int sheetUpdated = 0;
+                        foreach (var item in group)
                         {
-                            // 直接更新 M 列数值
-                            ws.Cells[item.RowIndex, 13].Value = item.NewUnitPrice;
-                            updatedCount++;
+                            if (item.RowIndex > 0)
+                            {
+                                // 直接更新 M 列数值
+                                ws.Cells[item.RowIndex, 13].Value = item.NewUnitPrice;
+                                updatedCount++;
+                                sheetUpdated++;
+                            }
+                        }
+
+                        // 仅刷新当前受影响工作表的公式计算结果
+                        if (sheetUpdated > 0)
+                        {
+                            try { ws.Calculate(); } catch { }
                         }
                     }
                 }
 
-                // 强制触发 Excel 全局公式链条重算 (驱动 G/H/J/K 列与箱柜小计自适应更新)
-                app.Calculate();
-
-                // 恢复屏幕刷新
-                app.ScreenUpdating = true;
-                app.DisplayAlerts = true;
-
-                return (true, $"成功更新 {groupedBySheet.Count()} 个工作表共 {updatedCount} 处母排单价！", updatedCount);
+                return (true, $"成功更新 {groupedBySheet.Count} 个工作表共 {updatedCount} 处母排单价！", updatedCount);
             }
             catch (Exception ex)
             {
-                // 恢复屏幕刷新避免 Excel 假死
-                try
-                {
-                    dynamic app = ExcelDnaUtil.Application;
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                }
-                catch { }
-
+                // 返回异常提示 (宿主状态已由 ExcelBatchScope 自动安全恢复)
                 return (false, $"批量回写 Excel 失败: {ex.Message}", 0);
             }
         }

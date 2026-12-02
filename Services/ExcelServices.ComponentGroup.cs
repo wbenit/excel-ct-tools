@@ -353,6 +353,8 @@ namespace ExcelAddInDemo
             dynamic? originalCalc = null;
             bool originalScreenUpdating = true;
             bool originalEnableEvents = true;
+            // 提升待处理工作表列表作用域，供 finally 仅对受影响工作表执行局部重算
+            var targetSheets = new List<(dynamic Sheet, string SheetName)>();
 
             try
             {
@@ -386,8 +388,7 @@ namespace ExcelAddInDemo
                     return result;
                 }
 
-                // 收集本次待处理的分类工作表列表
-                var targetSheets = new List<(dynamic Sheet, string SheetName)>();
+                // 收集本次待处理的分类工作表列表（复用外层集合）
                 if (scope == ComponentGroupBatchScope.AllCategories)
                 {
                     // 全项目分类模式: 遍历工作簿内全部标准分类明细表
@@ -516,8 +517,11 @@ namespace ExcelAddInDemo
                 {
                     try
                     {
-                        // 统一触发一次公式重算
-                        app.Calculate();
+                        // 仅对本次实际处理的目标工作表执行局部重算，避免拖慢无关工作表
+                        foreach (var ts in targetSheets)
+                        {
+                            try { ts.Sheet?.Calculate(); } catch { }
+                        }
                         if (originalCalc != null) app.Calculation = originalCalc;
                         app.ScreenUpdating = originalScreenUpdating;
                         app.EnableEvents = originalEnableEvents;

@@ -260,21 +260,6 @@ namespace ExcelAddInDemo
                         }, JsonOptions));
                         break;
 
-                    // 5.1 执行 Excel 参数提取并反查物料库回填 (含“点击查询”淡黄底色)
-                    case "executeMatchWithDb":
-                        ComponentMatchColumnConfig? matchColCfg = null;
-                        if (root.TryGetProperty("columnConfig", out var colCfgProp))
-                        {
-                            matchColCfg = JsonSerializer.Deserialize<ComponentMatchColumnConfig>(colCfgProp.GetRawText(), JsonOptions);
-                        }
-                        var matchDbRes = _controller.ExecuteBatchMatchWithDb(matchColCfg);
-                        PostWebMessageSafe(JsonSerializer.Serialize(new
-                        {
-                            action = "matchWithDbResult",
-                            result = matchDbRes
-                        }, JsonOptions));
-                        break;
-
                     // 5.2 从当前 Excel 选区导入元器件分类与特征代号字典
                     case "importCategoryFromSelection":
                         var (importOk, importMsg, importedDict) = _controller.ImportCategoryFromSelection();

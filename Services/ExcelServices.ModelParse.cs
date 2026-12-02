@@ -943,6 +943,9 @@ namespace ExcelAddInDemo
                 // 判断名称覆盖模式是否仅填充空单元格
                 bool onlyEmptyCat = string.Equals(config.CategoryOverwriteMode, "OnlyEmpty", StringComparison.OrdinalIgnoreCase);
 
+                // 使用批量性能作用域挂起刷新、事件与自动计算，提升选区批量写回流畅度
+                using (new ExcelBatchScope((object)app, disableAlerts: false, manualCalculation: true))
+                {
                 // 遍历当前选择的所有选区 (支持单个连续选区或按住 Ctrl 的同列多选区)
                 foreach (dynamic area in selection.Areas)
                 {
@@ -1061,6 +1064,7 @@ namespace ExcelAddInDemo
                     activeSheet.Range[$"{colMinCur}{startRow}:{colMinCur}{endRow}"].Value2 = minCurrentArray;
                     activeSheet.Range[$"{colPole}{startRow}:{colPole}{endRow}"].Value2 = poleArray;
                     activeSheet.Range[$"{colTrip}{startRow}:{colTrip}{endRow}"].Value2 = tripArray;
+                }
                 }
 
                 // 检查选区内是否有有效数据行

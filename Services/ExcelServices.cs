@@ -198,6 +198,12 @@ namespace ExcelAddInDemo
                     // 还原窗体
                     formInstance.WindowState = System.Windows.Forms.FormWindowState.Normal;
                 }
+
+                // 若窗体支持隐藏保活复用，二次打开时同步刷新前端最新数据与窗口态
+                if (formInstance is IKeepAliveModelessForm keepAliveForm)
+                {
+                    try { keepAliveForm.OnReuseShow(); } catch { }
+                }
             }
 
             // 无论新创建还是已存在实例，统一将窗体推至最前展示
@@ -205,6 +211,35 @@ namespace ExcelAddInDemo
 
             // 激活窗体获得焦点
             formInstance.Activate();
+        }
+
+        /// <summary>
+        /// 在插件卸载或 Excel 退出时强制关闭并释放所有隐藏保活的高频 WebView2 窗体
+        /// </summary>
+        public static void DisposeKeepAliveForms()
+        {
+            // 逐个安全释放保活单例并置空引用，防止阻塞 Excel 进程退出
+            static void CloseAndClear<T>(ref T? formRef) where T : System.Windows.Forms.Form
+            {
+                if (formRef == null) return;
+                try
+                {
+                    // 优先走保活窗体的强制关闭协议，否则直接 Close
+                    if (!formRef.IsDisposed)
+                    {
+                        if (formRef is IKeepAliveModelessForm keepAlive)
+                            keepAlive.ForceCloseForShutdown();
+                        else
+                            formRef.Close();
+                    }
+                }
+                catch { }
+                formRef = null;
+            }
+
+            CloseAndClear(ref _formulaAdjustFeeForm);
+            CloseAndClear(ref _matchSettingForm);
+            CloseAndClear(ref _cabinetAuxCalcForm);
         }
 
         /// <summary>
@@ -1207,6 +1242,120 @@ namespace ExcelAddInDemo
                 LogHelper.WriteLog($"[SaveAndCopyCurrentWorkbookToClipboard] 保存复制文件异常: {ex.Message}");
                 System.Windows.Forms.MessageBox.Show($"保存并复制文件失败：{ex.Message}", "错误", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
             }
+        }
+    }
+
+    /// <summary>
+    /// 支持关闭时隐藏保活、再次打开时瞬时复用的非模态窗体契约
+    /// </summary>
+    public interface IKeepAliveModelessForm
+    {
+        // 窗体从隐藏态重新显示时触发：还原迷你条并向前端刷新最新数据
+        void OnReuseShow();
+        // 宿主插件卸载或 Excel 退出时强制彻底关闭并释放底层资源
+        void ForceCloseForShutdown();
+    }
+
+    /// <summary>
+    /// Excel 批量操作性能作用域：统一挂起屏幕刷新、事件响应、弹窗警告与自动计算，并在退出时逆序安全恢复
+    /// </summary>
+    public sealed class ExcelBatchScope : IDisposable
+    {
+        // Excel COM 计算模式常量定义
+        private const int XlCalculationManual = -4135; // --硬编码: Excel COM xlCalculationManual--
+        private const int XlCalculationAutomatic = -4105; // --硬编码: Excel COM xlCalculationAutomatic--
+
+        // 宿主 Application 对象引用与状态备份字段
+        private readonly dynamic? _app;
+        private readonly bool _oldScreenUpdating = true;
+        private readonly bool _oldEnableEvents = true;
+        // 弹窗状态备份与变更标记
+        private readonly bool _oldDisplayAlerts = true;
+        private readonly bool _changedDisplayAlerts;
+        private readonly object? _oldCalculation;
+        // 计算模式变更标记、退出重算开关与释放标记
+        private readonly bool _changedCalculation;
+        private readonly bool _calculateOnExit;
+        private bool _disposed;
+
+        /// <summary>
+        /// 进入 Excel 批量操作作用域并挂起指定宿主状态
+        /// </summary>
+        public ExcelBatchScope(
+            object? excelApp,
+            bool disableAlerts = false,
+            bool manualCalculation = true,
+            bool calculateOnExit = false)
+        {
+            // 保存弱类型 COM 引用与退出重算标志
+            _app = excelApp;
+            _calculateOnExit = calculateOnExit;
+            if (_app == null) return;
+
+            // 1. 备份屏幕刷新与事件监听原值
+            try { _oldScreenUpdating = Convert.ToBoolean(_app.ScreenUpdating); } catch { }
+            try { _oldEnableEvents = Convert.ToBoolean(_app.EnableEvents); } catch { }
+
+            // 2. 按需备份并关闭系统弹窗警告
+            if (disableAlerts)
+            {
+                try
+                {
+                    _oldDisplayAlerts = Convert.ToBoolean(_app.DisplayAlerts);
+                    _app.DisplayAlerts = false;
+                    _changedDisplayAlerts = true;
+                }
+                catch { }
+            }
+
+            // 3. 按需备份并切换为手动计算模式以阻止逐行公式重算
+            if (manualCalculation)
+            {
+                try
+                {
+                    _oldCalculation = _app.Calculation;
+                    _app.Calculation = XlCalculationManual;
+                    _changedCalculation = true;
+                }
+                catch { }
+            }
+
+            // 4. 关闭事件与屏幕刷新，降低批量写入期间 COM 往返开销
+            try { _app.EnableEvents = false; } catch { }
+            try { _app.ScreenUpdating = false; } catch { }
+        }
+
+        /// <summary>
+        /// 逆序安全恢复 Excel 宿主状态，并按需触发一次全局计算
+        /// </summary>
+        public void Dispose()
+        {
+            // 防重复释放与空宿主防护
+            if (_disposed || _app == null) return;
+            _disposed = true;
+            dynamic app = _app;
+
+            // 1. 优先恢复计算模式，未取到原值时回退自动计算
+            if (_changedCalculation)
+            {
+                try { app.Calculation = _oldCalculation ?? XlCalculationAutomatic; } catch { }
+            }
+
+            // 2. 按需在恢复计算模式后集中执行一次全工作簿重算
+            if (_calculateOnExit)
+            {
+                try { app.Calculate(); } catch { }
+            }
+
+            // 3. 按需恢复系统弹窗警告状态
+            if (_changedDisplayAlerts)
+            {
+                try { app.DisplayAlerts = _oldDisplayAlerts; } catch { }
+            }
+
+            // 4. 最后恢复事件监听与屏幕刷新
+            try { app.EnableEvents = _oldEnableEvents; } catch { }
+            try { app.ScreenUpdating = _oldScreenUpdating; } catch { }
         }
     }
 }

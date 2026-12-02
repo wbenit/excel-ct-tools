@@ -549,13 +549,10 @@
         </el-tooltip>
       </div>
 
-      <!-- 右侧：保存并关闭、立即匹配选区、折叠态关闭按钮 -->
+      <!-- 右侧：保存并关闭、折叠态关闭按钮 -->
       <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
         <el-button type="primary" size="small" plain @click="saveConfig" title="保存并关闭设置窗口" style="padding: 5px 8px;">
           <i class="fa-solid fa-floppy-disk" style="margin-right: 3px;"></i>保存
-        </el-button>
-        <el-button type="primary" size="small" :loading="isExecuting" @click="executeBatch" style="padding: 5px 8px;">
-          <i class="fa-solid fa-bolt" style="margin-right: 3px;"></i>匹配选区
         </el-button>
         <!-- 折叠状态下的快速关闭按钮 -->
         <el-button v-if="isCollapsed" size="small" circle text title="关闭" @click.stop="onClose"
@@ -698,8 +695,6 @@
         const isTesting = ref(false);
         const testResult = ref(null);
         const testDuration = ref(0);
-        const isExecuting = ref(false);
-        const statusMsg = ref('');
 
         // 与 C# WinForms 宿主通信的安全辅助函数
         const postToHost = (action, payload = {}) => {
@@ -777,18 +772,6 @@
               testDuration.value = msg.duration || 0;
               break;
 
-            case 'batchResult':
-              isExecuting.value = false;
-              if (msg.result) {
-                statusMsg.value = msg.result.message;
-                ElementPlus.ElMessage({
-                  message: msg.result.message,
-                  type: msg.result.success ? 'success' : 'warning',
-                  duration: 4000
-                });
-              }
-              break;
-
             case 'saveSuccess':
               ElementPlus.ElMessage.success('匹配规则配置已成功保存！');
               break;
@@ -858,17 +841,6 @@
             selectedNames: [...filterConfig.selectedNames],
             rules: JSON.parse(JSON.stringify(filterConfig.mustContainRules)),
             dataSource: filterConfig.dataSource
-          });
-        };
-
-        // 立即执行当前选区批量匹配 (支持多选品牌)
-        const executeBatch = () => {
-          isExecuting.value = true;
-          statusMsg.value = filterConfig.dataSource === 'personal'
-            ? '正在从本地个人物料库检索并回填 Excel...'
-            : '正在从云端商城 WebAPI 检索物料并回填 Excel...';
-          postToHost('executeBatch', {
-            config: JSON.parse(JSON.stringify(filterConfig))
           });
         };
 
@@ -984,8 +956,6 @@
           isTesting,
           testResult,
           testDuration,
-          isExecuting,
-          statusMsg,
           isCollapsed,
           onDataSourceChange,
           openComponentManage,
@@ -998,7 +968,6 @@
           onSearchOverlayChange,
           saveConfig,
           runTest,
-          executeBatch,
           onTitleBarPointerDown,
           onFooterPointerDown,
           onTitleBarMouseDown,

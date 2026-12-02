@@ -147,15 +147,6 @@ namespace ExcelAddInDemo.Controllers
         }
 
         /// <summary>
-        /// 触发 Excel 直接基于已有电流极数脱扣反查物料库与多列批量回填 (含“点击查询”淡黄底色)
-        /// </summary>
-        public BatchMatchExecuteResult ExecuteBatchMatchWithDb(ComponentMatchColumnConfig? colConfig = null)
-        {
-            // 调用业务服务层执行按 S/T/U 列参数反查物料库与二维数组整块回填
-            return ExcelServices.ExecuteBatchMatchWithColumnConfig(colConfig);
-        }
-
-        /// <summary>
         /// 从 Excel 当前用户选择区域一键导入元器件分类与系列特征代号库 (第一行是类别名称，下方是代号)
         /// </summary>
         public (bool Success, string Message, Dictionary<string, List<string>>? CategoryDict) ImportCategoryFromSelection()

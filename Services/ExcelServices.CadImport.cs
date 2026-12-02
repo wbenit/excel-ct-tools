@@ -351,8 +351,8 @@ namespace ExcelAddInDemo
             }
             finally
             {
-                // 环境状态安全恢复
-                try { app.Calculate(); } catch { }
+                // 仅触发当前受影响工作表局部重算，并安全恢复宿主状态
+                try { activeSheet?.Calculate(); } catch { }
                 try { app.Calculation = prevCalculation; } catch { }
                 try { app.ScreenUpdating = prevUpdating; } catch { }
                 try { app.DisplayAlerts = prevAlerts; } catch { }

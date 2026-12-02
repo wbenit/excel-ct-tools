@@ -60,8 +60,8 @@ namespace ExcelAddInDemo
         private static readonly Dictionary<string, (DateTime CacheTime, List<(int StartRow, int EndRow)> Ranges)> _categoryRangesSheetCache =
             new Dictionary<string, (DateTime, List<(int, int)>)>(StringComparer.OrdinalIgnoreCase);
 
-        // 缓存有效期设为 3 秒 (保证连续光标移动 100% 内存瞬发命中，同时在删行或插行后数秒内即可快速自愈)
-        private static readonly TimeSpan CategoryRangesCacheExpiry = TimeSpan.FromSeconds(60);
+        // 缓存有效期设为 5 分钟 (配合写操作与整行事件主动失效，彻底消除频繁穿透扫 COM)
+        private static readonly TimeSpan CategoryRangesCacheExpiry = TimeSpan.FromMinutes(5);
 
         /// <summary>
         /// 清空分类表元器件行区间缓存 (当工作表插入行、删除分类或新建箱柜时主动调用)
@@ -122,7 +122,7 @@ namespace ExcelAddInDemo
         /// <summary>
         /// 判定指定工作表的某一行是否处于分类明细表的有效元器件行区间 (严格遵循规则 6 架构)
         /// 规则 6: Cab_Det_k.Row + 2 为元器件起始行，Cab_Subsum_k.Row - 1 为元器件终止行
-        /// 内置 10 分钟多工作表内存高速缓存与轻量名称短路，单表多次点击耗时 0 毫秒
+        /// 内置 5 分钟多工作表内存高速缓存，仅针对项目白名单分类表生效
         /// </summary>
         /// <param name="sheet">目标工作表 COM 句柄</param>
         /// <param name="row">待检测的目标行物理行号</param>
@@ -144,26 +144,21 @@ namespace ExcelAddInDemo
                     return false;
                 }
 
-                // 核心安全守门：优先白名单校验，若非白名单则做系统保留表安全过滤
-                bool isCategory = Tool.IsProjectCategorySheet(sheet);
-                if (!isCategory)
+                // 核心安全守门：仅对【项目信息】白名单内的分类表生效，非白名单及系统保留表直接拦截
+                if (!Tool.IsProjectCategorySheet((object)sheet))
                 {
-                    // 若白名单未命中，进一步做保留表安全排除：排除系统保留表 (封面/项目信息/元件汇总表等)
-                    if (Tool.IsReservedOrReportSheet(sheetName))
-                    {
-                        return false;
-                    }
-                    // 非系统保留表且未在白名单登记时，允许进入下方箱柜定义名称或结构嗅探，防止独立工作簿被误杀
+                    return false;
                 }
 
                 var now = DateTime.UtcNow;
 
-                // 提取所属工作簿标识 (支持多工作簿缓存隔离与切回快速命中)
+                // 提取所属工作簿标识 (支持多工作簿缓存隔离与后续复用箱柜缓存)
+                dynamic? pWb = null;
                 string wbKey = string.Empty;
                 try
                 {
                     // 向上获取父工作簿对象
-                    dynamic? pWb = sheet.Parent;
+                    pWb = sheet.Parent;
                     if (pWb != null)
                     {
                         // 优先提取工作簿完整路径，未保存时取名称
@@ -175,9 +170,8 @@ namespace ExcelAddInDemo
                 // 组装带工作簿隔离维度的复合缓存键
                 string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
 
-                // 1. 【高速多表内存缓存命中 (0ms)】：若在有效期内且已有缓存记录，直接比对内存区间！
-                if ((_categoryRangesSheetCache.TryGetValue(cacheKey, out var cachedEntry) ||
-                     _categoryRangesSheetCache.TryGetValue(sheetName, out cachedEntry)) &&
+                // 1. 【高速多表内存缓存命中 (0ms)】：按工作簿隔离键查缓存，未命中区间直接返回 false
+                if (_categoryRangesSheetCache.TryGetValue(cacheKey, out var cachedEntry) &&
                     (now - cachedEntry.CacheTime) < CategoryRangesCacheExpiry)
                 {
                     // 纯内存比较，0 次 COM 调用
@@ -186,136 +180,38 @@ namespace ExcelAddInDemo
                         // 若命中任一箱柜元器件有效行区间
                         if (row >= range.StartRow && row <= range.EndRow)
                         {
-                            // 立即快速返回有效
                             return true;
                         }
                     }
-
-                    // 核心自愈防错位：若未命中任何已有区间，但在 1 秒内刚刚完成扫描，确实非元器件行，直接返回 false
-                    if ((now - cachedEntry.CacheTime) < TimeSpan.FromSeconds(1))
-                    {
-                        // 1 秒内短路返回 false，阻断非元件行重复扫描
-                        return false;
-                    }
-                    // 若超过 1 秒且未命中缓存区间，不再草率判死刑，放行到下方穿透缓存重新执行轻量扫描以自动自愈
+                    // 有效期内未命中任何元器件区间，直接短路返回 false
+                    return false;
                 }
 
-                // 2. 缓存未命中：采用轻量级名称前缀短路扫描 (避免遍历无关名称导致上百次 COM 调用)
-                var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
-                var detDict = new Dictionary<int, int>();
-                var subsumDict = new Dictionary<int, int>();
-
-                // 内部辅助方法：快速解析名称集合中的 Det 和 Subsum
-                // 参数 isSheetScope 标明是否为工作表级局部定义名称
-                void QuickScanNames(dynamic? namesCollection, bool isSheetScope)
-                {
-                    if (namesCollection == null) return;
-                    try
-                    {
-                        foreach (dynamic n in namesCollection)
-                        {
-                            try
-                            {
-                                // 提取纯文本名称字符串 (纯内存操作，不触发 COM Range 创建)
-                                string rawName = Convert.ToString(n.Name) ?? string.Empty;
-                                string clean = Tool.ExtractCleanNameStr(rawName);
-
-                                // 关键短路：若既不含 Det 也不含 Subsum 前缀，立即跳过！绝不调用 RefersToRange！
-                                bool isDet = clean.StartsWith(detPrefix, StringComparison.OrdinalIgnoreCase);
-                                bool isSubsum = clean.StartsWith(subsumPrefix, StringComparison.OrdinalIgnoreCase);
-                                if (!isDet && !isSubsum) continue;
-
-                                // 提取箱柜序号 k
-                                int k = Tool.ExtractIndexFromName(clean, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix);
-                                if (k <= 0) continue;
-
-                                // 检查是否属于当前工作表:
-                                // 工作簿级全局名称 (isSheetScope == false) 其 RefersTo 必须包含本工作表名
-                                // 工作表级局部名称 (isSheetScope == true) 其 RefersTo 常常仅为 =$A$5，天然归属于本表
-                                if (!isSheetScope)
-                                {
-                                    string refersTo = Convert.ToString(n.RefersTo) ?? string.Empty;
-                                    if (!string.IsNullOrEmpty(refersTo) && !refersTo.Contains(sheetName))
-                                    {
-                                        // 公式明确属于其他工作表，跳过
-                                        continue;
-                                    }
-                                }
-
-                                // 仅针对命中的箱柜锚点安全读取行号
-                                dynamic? refRange = null;
-                                try { refRange = n.RefersToRange; } catch { }
-                                if (refRange == null) continue;
-
-                                int targetR = 0;
-                                try { targetR = Convert.ToInt32(refRange.Row); } catch { continue; }
-                                if (targetR <= 0) continue;
-
-                                if (isDet && !detDict.ContainsKey(k)) detDict[k] = targetR;
-                                if (isSubsum && !subsumDict.ContainsKey(k)) subsumDict[k] = targetR;
-                            }
-                            catch { }
-                        }
-                    }
-                    catch { }
-                }
-
-                // 优先从工作表级定义名称集合快速扫描 (标记为工作表级局部作用域)
-                try { QuickScanNames(sheet.Names, true); } catch { }
-
-                // 再次从工作簿级定义名称集合快速扫描 (标记为工作簿级全局作用域)
-                try
-                {
-                    dynamic? wb = sheet.Parent;
-                    if (wb != null) QuickScanNames(wb.Names, false);
-                }
-                catch { }
-
-                // 组装箱柜元器件行区间 (规则 6: Det + 2 到 Subsum - 1)
+                // 2. 缓存未命中：直接复用 Tool.GetSheetValidCabinets 缓存派生元器件行区间 (规则 6: Det + 2 到 Subsum - 1)
                 var newRanges = new List<(int StartRow, int EndRow)>();
-                foreach (var kvp in detDict)
+                var validCabinets = Tool.GetSheetValidCabinets((object)sheet, (object?)pWb, allowAutoRebuild: false);
+                if (validCabinets != null && validCabinets.Count > 0)
                 {
-                    int k = kvp.Key;
-                    int detRow = kvp.Value;
-                    if (subsumDict.TryGetValue(k, out int subsumRow))
+                    foreach (var kvp in validCabinets)
                     {
-                        int compStartRow = detRow + 2;
-                        int compEndRow = subsumRow - 1;
-                        if (compEndRow >= compStartRow)
+                        var anc = kvp.Value;
+                        if (anc == null) continue;
+                        // 优先读取纯内存缓存行号，仅在为 0 时才回退读取 COM Range.Row
+                        int detR = anc.DetRow;
+                        if (detR <= 0 && anc.Det != null) { try { detR = Convert.ToInt32(anc.Det.Row); } catch { } }
+                        int subR = anc.SubsumRow;
+                        if (subR <= 0 && anc.Subsum != null) { try { subR = Convert.ToInt32(anc.Subsum.Row); } catch { } }
+                        // 规则 6: Det + 2 到 Subsum - 1 为有效元器件行区间
+                        if (detR > 0 && subR > 0)
                         {
-                            newRanges.Add((compStartRow, compEndRow));
-                        }
-                    }
-                }
-
-                // 3. 容错回退检查：若轻量快速名称扫描未发现有效箱柜，调用只读箱柜嗅探兜底 (严禁 allowAutoRebuild)
-                if (newRanges.Count == 0)
-                {
-                    // 显式传入 allowAutoRebuild: false，确保事件检测路径绝对不触发耗时的定义名称重建
-                    var validCabinets = Tool.GetSheetValidCabinets((object)sheet, wb: null, allowAutoRebuild: false);
-                    if (validCabinets != null && validCabinets.Count > 0)
-                    {
-                        foreach (var kvp in validCabinets)
-                        {
-                            var anc = kvp.Value;
-                            if (anc?.Det == null || anc?.Subsum == null) continue;
-                            int detR = 0, subR = 0;
-                            try
-                            {
-                                detR = Convert.ToInt32(anc.Det.Row);
-                                subR = Convert.ToInt32(anc.Subsum.Row);
-                            }
-                            catch { continue; }
                             int cStart = detR + 2, cEnd = subR - 1;
                             if (cEnd >= cStart) newRanges.Add((cStart, cEnd));
                         }
                     }
                 }
 
-                // 写入多工作表内存长效缓存 (即便是空列表也缓存，防止非箱柜表反复暴力扫描)
-                // 同时写入复合键与基础表名键，保障多工作簿隔离与单表快速检索
+                // 仅按工作簿隔离键写入缓存 (即便是空列表也缓存，杜绝重复派生)
                 _categoryRangesSheetCache[cacheKey] = (now, newRanges);
-                _categoryRangesSheetCache[sheetName] = (now, newRanges);
 
                 // 纯内存比对当前行
                 foreach (var range in newRanges)
@@ -487,450 +383,6 @@ namespace ExcelAddInDemo
 
             // 返回合并去重后的候选集合
             return merged;
-        }
-
-        /// <summary>
-        /// 获取当前生效的列映射配置（优先联动读取用户在“识别极数电流”中配置的输出列，保证两处统一联动）
-        /// </summary>
-        public static ComponentMatchColumnConfig GetEffectiveColumnConfig(ComponentMatchFilterConfig? filterConfig = null)
-        {
-            var activeFilterCfg = filterConfig ?? LoadComponentMatchFilterConfig();
-            var colCfg = activeFilterCfg.ColumnConfig ?? new ComponentMatchColumnConfig();
-
-            try
-            {
-                // 读取用户在“识别极数电流”界面保存的 ModelParserConfig
-                var parserCtrl = new Controllers.ModelParamParserController();
-                var parserCfg = parserCtrl.LoadConfig();
-                if (parserCfg != null)
-                {
-                    // 若 ModelParserConfig 中配置了最小电流列，以其为准联动
-                    if (!string.IsNullOrWhiteSpace(parserCfg.MinCurrentColumn))
-                    {
-                        colCfg.CurrentColumn = parserCfg.MinCurrentColumn.Trim().ToUpper();
-                    }
-                    // 若 ModelParserConfig 中配置了极数列，以其为准联动
-                    if (!string.IsNullOrWhiteSpace(parserCfg.PoleColumn))
-                    {
-                        colCfg.PoleColumn = parserCfg.PoleColumn.Trim().ToUpper();
-                    }
-                    // 若 ModelParserConfig 中配置了脱扣列，以其为准联动
-                    if (!string.IsNullOrWhiteSpace(parserCfg.TripModeColumn))
-                    {
-                        colCfg.TripModeColumn = parserCfg.TripModeColumn.Trim().ToUpper();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLog($"GetEffectiveColumnConfig 联动异常: {ex.Message}");
-            }
-
-            return colCfg;
-        }
-
-        /// <summary>
-        /// 核心批处理方法: 直读选区已有的 B 列(名称)、T 列(额定电流)、U 列(极数)、V 列(脱扣方式)，应用品牌与必含字段约束反查 WebAPI 并批量回填
-        /// </summary>
-        /// <param name="filterConfig">多维匹配过滤配置 (包含品牌与必含字段规则，若为空则自动加载本地保存配置)</param>
-        /// <returns>执行统计结果报告</returns>
-        public static BatchMatchExecuteResult ExecuteBatchMatchWithDb(ComponentMatchFilterConfig? filterConfig = null)
-        {
-            // 初始化计时器
-            var stopwatch = Stopwatch.StartNew();
-            // 初始化返回结果
-            var result = new BatchMatchExecuteResult();
-
-            try
-            {
-                // 获取当前正在运行的 Excel 顶级 Application COM 句柄
-                dynamic? app = ExcelDna.Integration.ExcelDnaUtil.Application;
-                if (app == null)
-                {
-                    result.Success = false;
-                    result.Message = "未检测到运行中的 Excel 应用程序实例";
-                    return result;
-                }
-
-                // 获取当前活动工作簿与工作表
-                dynamic? activeSheet = app.ActiveSheet;
-                if (activeSheet == null)
-                {
-                    result.Success = false;
-                    result.Message = "请先在 Excel 中打开或激活一个工作表";
-                    return result;
-                }
-
-                // 获取当前工作表名称
-                string sheetName = Convert.ToString(activeSheet.Name)?.Trim() ?? string.Empty;
-                // 判断当前工作表是否为“元件汇总表”
-                bool isSummarySheet = string.Equals(sheetName, ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase);
-
-                // 规则 8 强约束: 在操作/提取分类明细表前，必须先调用 FixAndFillCabinetNamesForSheet 确保规则 6 定义名称与架构正确
-                if (!isSummarySheet)
-                {
-                    Tool.FixAndFillCabinetNamesForSheet(activeSheet);
-                }
-
-                // 获取当前用户选区 Selection
-                dynamic? selection = app.Selection;
-                if (selection == null)
-                {
-                    result.Success = false;
-                    result.Message = "请先在 Excel 中选择需要反查物料的数据行";
-                    return result;
-                }
-
-                // 加载生效的过滤规则与列映射配置
-                var activeFilterCfg = filterConfig ?? LoadComponentMatchFilterConfig();
-
-                // 提取多选品牌限定、名称约束与动态必含字段规则
-                var selectedBrands = activeFilterCfg.GetEffectiveBrands();
-                // 提取生效的名称约束列表 (方式 C + OR 关系)
-                var selectedNames = activeFilterCfg.GetEffectiveNames();
-                var mustContainRules = activeFilterCfg.MustContainRules ?? new List<MustContainRule>();
-
-                // 双表自适应列映射路由:
-                // 【元件汇总表】: B=名称, T=电流, U=极数, V=脱扣 | D=型号, I=品牌, L=表价, X=Param1, Y=Param2
-                // 【分类明细表】: B=名称, W=电流, X=极数, Y=脱扣 | C=型号, D=品牌, M=表价, AA=Param1, AB=Param2
-                string colName = "B";
-                string colCur = isSummarySheet ? "T" : "W";
-                string colPole = isSummarySheet ? "U" : "X";
-                string colTrip = isSummarySheet ? "V" : "Y";
-
-                string colModel = isSummarySheet ? "D" : "C";
-                string colBrand = isSummarySheet ? "I" : "D";
-                string colPrice = isSummarySheet ? "L" : "M";
-                string colParam1 = isSummarySheet ? "X" : "AA";
-                string colParam2 = isSummarySheet ? "Y" : "AB";
-
-                // 初始化统计计数器
-                int totalRows = 0;
-                int uniqueCount = 0;
-                int multipleCount = 0;
-                int noneCount = 0;
-
-                // 收集所有子选区的可撤销差量切片列表
-                var undoSlices = new List<RangeDeltaSlice>();
-
-                // 遍历当前选区的所有子区域 (支持连续区域及按住 Ctrl 的多选区)
-                foreach (dynamic area in selection.Areas)
-                {
-                    // 获取当前区域的起始行与总行数
-                    int startRow = (int)area.Row;
-                    int rowCount = (int)area.Rows.Count;
-                    int endRow = startRow + rowCount - 1;
-
-                    // 若行数无效则跳过
-                    if (rowCount <= 0) continue;
-
-                    // ==================== 1. 一次性从输入列读入内存 ====================
-                    // 一次性读入 B 列 (名称)
-                    dynamic nameRange = activeSheet.Range[$"{colName}{startRow}:{colName}{endRow}"];
-                    object[,] nameRawArray = ConvertTo2DArray(nameRange.Value2, rowCount);
-
-                    // 一次性读入电流列 (汇总表 T 列 / 分类表 W 列)
-                    dynamic curRange = activeSheet.Range[$"{colCur}{startRow}:{colCur}{endRow}"];
-                    object[,] curRawArray = ConvertTo2DArray(curRange.Value2, rowCount);
-
-                    // 一次性读入极数列 (汇总表 U 列 / 分类表 X 列)
-                    dynamic poleRange = activeSheet.Range[$"{colPole}{startRow}:{colPole}{endRow}"];
-                    object[,] poleRawArray = ConvertTo2DArray(poleRange.Value2, rowCount);
-
-                    // 一次性读入脱扣方式列 (汇总表 V 列 / 分类表 Y 列)
-                    dynamic tripRange = activeSheet.Range[$"{colTrip}{startRow}:{colTrip}{endRow}"];
-                    object[,] tripRawArray = ConvertTo2DArray(tripRange.Value2, rowCount);
-
-                    // ==================== 2. 读入输出列已有的原值作为安全底稿 (确保跳过的非元器件行与空行原样保留) ====================
-                    dynamic origModelRange = activeSheet.Range[$"{colModel}{startRow}:{colModel}{endRow}"];
-                    object[,] origModelRaw = ConvertTo2DArray(origModelRange.Value2, rowCount);
-
-                    dynamic origBrandRange = activeSheet.Range[$"{colBrand}{startRow}:{colBrand}{endRow}"];
-                    object[,] origBrandRaw = ConvertTo2DArray(origBrandRange.Value2, rowCount);
-
-                    dynamic origPriceRange = activeSheet.Range[$"{colPrice}{startRow}:{colPrice}{endRow}"];
-                    object[,] origPriceRaw = ConvertTo2DArray(origPriceRange.Value2, rowCount);
-
-                    dynamic origParam1Range = activeSheet.Range[$"{colParam1}{startRow}:{colParam1}{endRow}"];
-                    object[,] origParam1Raw = ConvertTo2DArray(origParam1Range.Value2, rowCount);
-
-                    dynamic origParam2Range = activeSheet.Range[$"{colParam2}{startRow}:{colParam2}{endRow}"];
-                    object[,] origParam2Raw = ConvertTo2DArray(origParam2Range.Value2, rowCount);
-
-                    // 在内存中分配 6 个回填目标列的二维数组，初始拷贝底稿原值
-                    object[,] nameArray = new object[rowCount, 1];
-                    object[,] modelArray = new object[rowCount, 1];
-                    object[,] brandArray = new object[rowCount, 1];
-                    object[,] priceArray = new object[rowCount, 1];
-                    object[,] param1Array = new object[rowCount, 1];
-                    object[,] param2Array = new object[rowCount, 1];
-
-                    for (int k = 0; k < rowCount; k++)
-                    {
-                        nameArray[k, 0] = nameRawArray[k + 1, 1];
-                        modelArray[k, 0] = origModelRaw[k + 1, 1];
-                        brandArray[k, 0] = origBrandRaw[k + 1, 1];
-                        priceArray[k, 0] = origPriceRaw[k + 1, 1];
-                        param1Array[k, 0] = origParam1Raw[k + 1, 1];
-                        param2Array[k, 0] = origParam2Raw[k + 1, 1];
-                    }
-
-                    // 汇总表 M 列折扣底稿
-                    object[,] discountMArray = null;
-                    object[,] origDiscountMArray = null;
-                    if (isSummarySheet)
-                    {
-                        dynamic discountMRange = activeSheet.Range[$"M{startRow}:M{endRow}"];
-                        object[,] discRaw = ConvertTo2DArray(discountMRange.Value2, rowCount);
-                        discountMArray = new object[rowCount, 1];
-                        origDiscountMArray = new object[rowCount, 1];
-                        for (int k = 0; k < rowCount; k++)
-                        {
-                            discountMArray[k, 0] = discRaw[k + 1, 1];
-                            origDiscountMArray[k, 0] = discRaw[k + 1, 1];
-                        }
-                    }
-
-                    // 记录型号列单元格的原始底色 (用于撤销时无损精准还原)
-                    int[,] origModelColorIndexes = new int[rowCount, 1];
-                    int[,] origModelColors = new int[rowCount, 1];
-                    for (int k = 0; k < rowCount; k++)
-                    {
-                        dynamic mCell = activeSheet.Range[$"{colModel}{startRow + k}"];
-                        origModelColorIndexes[k, 0] = (int)mCell.Interior.ColorIndex;
-                        origModelColors[k, 0] = (int)mCell.Interior.Color;
-                    }
-
-                    // 收集当前区域中需要高亮淡黄底色的行号集合
-                    var yellowHighlightRowList = new List<int>();
-                    // 收集不需要高亮/需清除底色的行号集合
-                    var clearHighlightRowList = new List<int>();
-
-                    // ==================== 3. 内存逐行匹配 ====================
-                    for (int i = 0; i < rowCount; i++)
-                    {
-                        // 计算当前内存行在 Excel 中的绝对物理行号
-                        int currentRealRow = startRow + i;
-
-                        // 门控 1: 在分类明细表中，严格校验是否为有效元器件行 (规则 6: Cab_Det+2 至 Cab_Subsum-1)
-                        if (!isSummarySheet && !IsCategoryComponentRow(activeSheet, currentRealRow))
-                        {
-                            // 落在汇总区、信息行、计费区或小计总计行时，严格保留底稿原值不修改
-                            continue;
-                        }
-
-                        // 直接获取当前行已存在的名称、电流、极数、脱扣方式内容
-                        string rawName = nameRawArray[i + 1, 1]?.ToString()?.Trim() ?? string.Empty;
-                        string minCur = curRawArray[i + 1, 1]?.ToString()?.Trim() ?? string.Empty;
-                        string pole = poleRawArray[i + 1, 1]?.ToString()?.Trim() ?? string.Empty;
-                        string tripMode = tripRawArray[i + 1, 1]?.ToString()?.Trim() ?? string.Empty;
-
-                        // 若该行名称、电流与极数均为空，视为空白元器件行，清除底色并保持原样
-                        if (string.IsNullOrWhiteSpace(rawName) && string.IsNullOrWhiteSpace(minCur) && string.IsNullOrWhiteSpace(pole))
-                        {
-                            clearHighlightRowList.Add(currentRealRow);
-                            continue;
-                        }
-
-                        totalRows++;
-
-                        // 提取该行已有品牌 (优先锁定单元格已有品牌，若为空则采用用户偏好设置)
-                        string existingBrand = origBrandRaw[i + 1, 1]?.ToString()?.Trim() ?? string.Empty;
-                        var rowBrands = new List<string>();
-                        if (!string.IsNullOrEmpty(existingBrand))
-                        {
-                            rowBrands.Add(existingBrand);
-                        }
-                        else
-                        {
-                            rowBrands.AddRange(selectedBrands);
-                        }
-
-                        // 调用统一名称约束检索助手 (支持方式 C、多选品牌与本地/云端分流)
-                        var matchedItems = QueryWithNameConstraint(
-                            null,
-                            rawName,
-                            minCur,
-                            pole,
-                            tripMode,
-                            rowBrands,
-                            mustContainRules,
-                            selectedNames,
-                            activeFilterCfg.DataSource ?? "cloud"
-                        );
-
-                        // =================================================================
-                        // 分支 1: 查询到唯一值 (Count == 1) -> 完整自动回填各字段
-                        // =================================================================
-                        if (matchedItems.Count == 1)
-                        {
-                            var item = matchedItems[0];
-                            // B 列 (标准名称)
-                            nameArray[i, 0] = !string.IsNullOrEmpty(item.Name) ? item.Name : rawName;
-                            // 型号列 (汇总表 D 列 / 分类明细表 C 列)
-                            modelArray[i, 0] = item.Model ?? string.Empty;
-                            // 品牌/生产厂家列 (汇总表 I 列 / 分类明细表 D 列)
-                            brandArray[i, 0] = item.Brand ?? string.Empty;
-                            // 表价列 (汇总表 L 列本体表价 / 分类明细表 M 列基准表价)
-                            priceArray[i, 0] = item.Price > 0 ? (object)(double)item.Price : string.Empty;
-                            // 扩展参数1列 (汇总表 X 列 / 分类明细表 AA 列)
-                            param1Array[i, 0] = item.Param1 ?? string.Empty;
-                            // 扩展参数2列 (汇总表 Y 列 / 分类明细表 AB 列)
-                            param2Array[i, 0] = item.Param2 ?? string.Empty;
-
-                            // 汇总表特殊维护: 若 M 列折扣为空或0，补为 1
-                            if (isSummarySheet && discountMArray != null)
-                            {
-                                string curM = discountMArray[i, 0]?.ToString()?.Trim() ?? string.Empty;
-                                if (string.IsNullOrEmpty(curM) || curM == "0")
-                                {
-                                    discountMArray[i, 0] = 1;
-                                }
-                            }
-
-                            clearHighlightRowList.Add(currentRealRow);
-                            uniqueCount++;
-                        }
-                        // =================================================================
-                        // 分支 2: 查出来多个匹配 (Count > 1) -> 保留原有名称，型号列填入“点击查询(条数)”并设淡黄底色
-                        // =================================================================
-                        else if (matchedItems.Count > 1)
-                        {
-                            // 型号列填入带匹配条数的提示文本 (如: 点击查询(7)) --硬编码--
-                            modelArray[i, 0] = $"{ComponentMatchDefaults.MultipleCandidatesText}({matchedItems.Count})";
-                            yellowHighlightRowList.Add(currentRealRow);
-                            multipleCount++;
-                        }
-                        // =================================================================
-                        // 分支 3: 没找到任何匹配 (Count == 0) -> 保留原样并清除底色
-                        // =================================================================
-                        else
-                        {
-                            clearHighlightRowList.Add(currentRealRow);
-                            noneCount++;
-                        }
-                    }
-
-                    // ==================== 4. 一次性将二维数组整块写回 Excel 目标字段列 (绝不覆盖电流/极数/脱扣输入列) ====================
-                    // 写回 B 列 (名称)
-                    activeSheet.Range[$"{colName}{startRow}:{colName}{endRow}"].Value2 = nameArray;
-                    // 写回型号列 (汇总表 D 列 / 分类明细表 C 列)
-                    activeSheet.Range[$"{colModel}{startRow}:{colModel}{endRow}"].Value2 = modelArray;
-                    // 写回品牌列 (汇总表 I 列 / 分类明细表 D 列)
-                    activeSheet.Range[$"{colBrand}{startRow}:{colBrand}{endRow}"].Value2 = brandArray;
-                    // 写回表价列 (汇总表 L 列 / 分类明细表 M 列)
-                    activeSheet.Range[$"{colPrice}{startRow}:{colPrice}{endRow}"].Value2 = priceArray;
-                    // 写回参数1列 (汇总表 X 列 / 分类明细表 AA 列)
-                    activeSheet.Range[$"{colParam1}{startRow}:{colParam1}{endRow}"].Value2 = param1Array;
-                    // 写回参数2列 (汇总表 Y 列 / 分类明细表 AB 列)
-                    activeSheet.Range[$"{colParam2}{startRow}:{colParam2}{endRow}"].Value2 = param2Array;
-
-                    // 汇总表写回 M 列折扣
-                    if (isSummarySheet && discountMArray != null)
-                    {
-                        activeSheet.Range[$"M{startRow}:M{endRow}"].Value2 = discountMArray;
-                    }
-
-                    // ==================== 5. 针对“点击查询”单元格统一应用淡黄底色 ====================
-                    // 统一设置多条匹配行的型号列单元格背景颜色为淡黄色
-                    foreach (int r in yellowHighlightRowList)
-                    {
-                        dynamic targetCell = activeSheet.Range[$"{colModel}{r}"];
-                        // 设置淡黄底色 (RGB: 255, 242, 204)
-                        targetCell.Interior.Color = ComponentMatchDefaults.LightYellowOleColor;
-                    }
-
-                    // 统一清除唯一匹配或无匹配行的型号列底色
-                    foreach (int r in clearHighlightRowList)
-                    {
-                        dynamic targetCell = activeSheet.Range[$"{colModel}{r}"];
-                        // 仅当已有底色时重置为无填充
-                        if ((int)targetCell.Interior.ColorIndex != ComponentMatchDefaults.XlNoneColorIndex)
-                        {
-                            targetCell.Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
-                        }
-                    }
-
-                    // 记录型号列最新底色 (用于重做时准确恢复淡黄等样式)
-                    int[,] newModelColorIndexes = new int[rowCount, 1];
-                    int[,] newModelColors = new int[rowCount, 1];
-                    for (int k = 0; k < rowCount; k++)
-                    {
-                        dynamic mCell = activeSheet.Range[$"{colModel}{startRow + k}"];
-                        newModelColorIndexes[k, 0] = (int)mCell.Interior.ColorIndex;
-                        newModelColors[k, 0] = (int)mCell.Interior.Color;
-                    }
-
-                    // 构造原值二维切片数组
-                    object[,] origNameArr = new object[rowCount, 1];
-                    object[,] origModelArr = new object[rowCount, 1];
-                    object[,] origBrandArr = new object[rowCount, 1];
-                    object[,] origPriceArr = new object[rowCount, 1];
-                    object[,] origParam1Arr = new object[rowCount, 1];
-                    object[,] origParam2Arr = new object[rowCount, 1];
-                    for (int k = 0; k < rowCount; k++)
-                    {
-                        origNameArr[k, 0] = nameRawArray[k + 1, 1];
-                        origModelArr[k, 0] = origModelRaw[k + 1, 1];
-                        origBrandArr[k, 0] = origBrandRaw[k + 1, 1];
-                        origPriceArr[k, 0] = origPriceRaw[k + 1, 1];
-                        origParam1Arr[k, 0] = origParam1Raw[k + 1, 1];
-                        origParam2Arr[k, 0] = origParam2Raw[k + 1, 1];
-                    }
-
-                    // 登记各输出列差量切片至撤销集合
-                    undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"{colName}{startRow}:{colName}{endRow}", OldValues = origNameArr, NewValues = nameArray });
-                    undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"{colModel}{startRow}:{colModel}{endRow}", OldValues = origModelArr, NewValues = modelArray, OldColorIndexes = origModelColorIndexes, NewColorIndexes = newModelColorIndexes, OldColors = origModelColors, NewColors = newModelColors });
-                    undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"{colBrand}{startRow}:{colBrand}{endRow}", OldValues = origBrandArr, NewValues = brandArray });
-                    undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"{colPrice}{startRow}:{colPrice}{endRow}", OldValues = origPriceArr, NewValues = priceArray });
-                    undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"{colParam1}{startRow}:{colParam1}{endRow}", OldValues = origParam1Arr, NewValues = param1Array });
-                    undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"{colParam2}{startRow}:{colParam2}{endRow}", OldValues = origParam2Arr, NewValues = param2Array });
-
-                    // 汇总表特殊维护：登记 M 列折扣切片
-                    if (isSummarySheet && discountMArray != null && origDiscountMArray != null)
-                    {
-                        undoSlices.Add(new RangeDeltaSlice { SheetName = sheetName, RangeAddress = $"M{startRow}:M{endRow}", OldValues = origDiscountMArray, NewValues = discountMArray });
-                    }
-                }
-
-                // 若有有效修改切片且实际处理了数据行，打包生成撤销命令并入栈
-                if (undoSlices.Count > 0 && totalRows > 0)
-                {
-                    // 创建批量物料匹配的差量撤销命令
-                    var batchCmd = new RangeDeltaCommand($"批量匹配物料 ({totalRows}行)", undoSlices);
-                    // 压入全局撤销重做中心
-                    UndoRedoManager.Instance.PushCommand(batchCmd);
-                }
-
-                // 停止计时并汇总执行结果
-                stopwatch.Stop();
-                result.Success = true;
-                result.TotalRows = totalRows;
-                result.UniqueMatchCount = uniqueCount;
-                result.MultipleMatchCount = multipleCount;
-                result.NoneMatchCount = noneCount;
-                result.ElapsedMilliseconds = stopwatch.ElapsedMilliseconds;
-                result.Message = $"批量处理完成：共处理 {totalRows} 行，唯一精确匹配 {uniqueCount} 行，多条待选 {multipleCount} 行(已高亮淡黄)，未匹配 {noneCount} 行，耗时 {stopwatch.ElapsedMilliseconds} ms";
-            }
-            catch (Exception ex)
-            {
-                stopwatch.Stop();
-                result.Success = false;
-                result.Message = $"反查匹配异常: {ex.Message}";
-            }
-
-            // 返回最终执行统计结果
-            return result;
-        }
-
-        /// <summary>
-        /// 兼容旧版仅传入列配置的重载方法
-        /// </summary>
-        public static BatchMatchExecuteResult ExecuteBatchMatchWithColumnConfig(ComponentMatchColumnConfig? colConfig)
-        {
-            var filterConfig = LoadComponentMatchFilterConfig();
-            if (colConfig != null) filterConfig.ColumnConfig = colConfig;
-            return ExecuteBatchMatchWithDb(filterConfig);
         }
 
         /// <summary>
