@@ -87,67 +87,83 @@
         color: #ffffff;
       }
 
-      /* 主体内容滚动区 */
+      /* 主体内容滚动区 (360px 瀑布式单列容器) */
       .main-body {
         flex: 1;
         display: flex;
         flex-direction: column;
-        padding: 10px 14px;
-        gap: 10px;
+        padding: 8px 10px;
+        gap: 7px;
         box-sizing: border-box;
         overflow: hidden;
+        min-height: 0;
       }
 
-      /* 顶部全局操作栏 */
-      .action-bar {
+      /* 折叠态主体容器内边距微调，确保 48px 高度内垂直居中 */
+      .main-body.is-collapsed {
+        padding: 6px 10px;
+        justify-content: center;
+      }
+
+      /* 顶部智能输入功能常驻开关条 (折叠态唯一保留区) */
+      .smart-switch-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #e0f2f1;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid #b2dfdb;
+        flex-shrink: 0;
+      }
+
+      /* 次级操作栏 (自动学习开关 + 刷新/保存按钮) */
+      .sub-action-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         background: #f1f5f9;
-        padding: 8px 12px;
+        padding: 5px 8px;
         border-radius: 6px;
         border: 1px solid #e2e8f0;
+        gap: 6px;
+        flex-shrink: 0;
       }
 
-      .action-left {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-
-      .action-right {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      /* 中部配置卡片区域 */
+      /* 瀑布式配置卡片纵向堆叠容器 */
       .config-cards {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex-shrink: 0;
       }
 
       .card-box {
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 6px;
-        padding: 10px 12px;
+        padding: 7px 10px;
         display: flex;
         flex-direction: column;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
       }
 
       .card-title {
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 600;
         color: #1e293b;
-        margin-bottom: 6px;
         display: flex;
         align-items: center;
         justify-content: space-between;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      /* 卡片展开时标题下方分隔线 */
+      .card-title.expanded {
+        margin-bottom: 5px;
         border-bottom: 1px solid #f1f5f9;
-        padding-bottom: 5px;
+        padding-bottom: 4px;
       }
 
       .card-title-left {
@@ -160,14 +176,15 @@
         color: #009688;
       }
 
-      /* 工作表多选列表容器 */
+      /* 工作表多选列表容器 (窄屏限高 76px 纵向滚动) */
       .sheet-list-container {
-        max-height: 90px;
+        max-height: 76px;
         overflow-y: auto;
+        overflow-x: hidden;
         display: flex;
         flex-direction: column;
-        gap: 4px;
-        padding: 4px 0;
+        gap: 3px;
+        padding: 2px 0;
       }
 
       .sheet-item-label {
@@ -193,9 +210,10 @@
         padding: 6px 0;
       }
 
-      /* 下部物料列表预览与快速填入区 */
+      /* 下部物料列表预览与快速填入区 (自适应剩余高度) */
       .preview-section {
         flex: 1;
+        min-height: 0;
         display: flex;
         flex-direction: column;
         background: #ffffff;
@@ -206,35 +224,109 @@
       }
 
       .preview-header {
-        padding: 6px 12px;
+        padding: 6px 10px;
         background: #f8fafc;
         border-bottom: 1px solid #e2e8f0;
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
+        flex-direction: column;
+        gap: 5px;
+        flex-shrink: 0;
       }
 
       .search-box {
-        width: 260px;
+        width: 100%;
       }
 
-      .preview-table-box {
+      /* 瀑布式物料卡片滚动容器 (严禁横向滚动条) */
+      .preview-card-list {
         flex: 1;
-        overflow: hidden;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        background: #f8fafc;
       }
 
-      /* 底部状态提示条 */
+      /* 单条物料双行紧凑卡片 */
+      .component-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 5px;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        cursor: pointer;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+      .component-card:hover {
+        border-color: #009688;
+        box-shadow: 0 1px 4px rgba(0, 150, 136, 0.12);
+      }
+
+      /* 物料卡片主行: 型号 + 标签 + 填入按钮 */
+      .comp-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      /* 规格型号省略截断，防止撑出横向滚动条 */
+      .comp-model {
+        flex: 1;
+        min-width: 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #009688;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* 物料卡片副行: 名称 · 厂家 · 单位 · 单价 */
+      .comp-card-bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 11px;
+        color: #64748b;
+        min-width: 0;
+      }
+
+      .comp-meta {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .comp-price {
+        flex-shrink: 0;
+        font-weight: 600;
+        color: #334155;
+      }
+
+      /* 底部单行精简状态提示条 */
       .status-footer {
-        height: 26px;
+        height: 24px;
         background: #f1f5f9;
         border-top: 1px solid #e2e8f0;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0 12px;
+        padding: 0 10px;
         font-size: 11px;
         color: #64748b;
+        white-space: nowrap;
+        overflow: hidden;
+        flex-shrink: 0;
       }
 
       /* Element Plus 主题定制 */
@@ -277,6 +369,14 @@
           <span>智能填写模式配置</span>
         </div>
         <div class="window-controls">
+          <!-- 新增独立折叠/展开按钮，折叠后仅保留“智能输入”开关 -->
+          <span
+            class="control-btn"
+            :title="isCollapsed ? '展开面板' : '折叠面板'"
+            @click="toggleCollapse"
+          >
+            <i :class="isCollapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up'"></i>
+          </span>
           <span class="control-btn" title="最小化" @click="handleMinimize">
             <i class="fa-solid fa-minus"></i>
           </span>
@@ -286,103 +386,112 @@
         </div>
       </div>
 
-      <!-- 2. 主体配置内容 -->
-      <div class="main-body">
-        <!-- 2.1 顶部全局操作栏 -->
-        <div class="action-bar">
-          <div class="action-left">
-            <!-- 刷新提取数据按钮 -->
+      <!-- 2. 主体瀑布式配置内容 -->
+      <div class="main-body" :class="{ 'is-collapsed': isCollapsed }">
+        <!-- 2.1 智能输入功能总开关 (折叠态下唯一保留展示的核心控件) -->
+        <div class="smart-switch-bar">
+          <span style="font-size: 12.5px; font-weight: 600; color: #00796b; display: flex; align-items: center; gap: 6px;">
+            <i class="fa-solid fa-power-off"></i>
+            <span>智能输入功能</span>
+          </span>
+          <el-switch
+            v-model="config.autoPopupFloatWindow"
+            active-text="已开启"
+            inactive-text="已关闭"
+            active-color="#009688"
+            inactive-color="#94a3b8"
+            inline-prompt
+            @change="autoSaveConfig"
+          ></el-switch>
+        </div>
+
+        <!-- 2.2 次级操作栏 (折叠时隐藏) -->
+        <div v-show="!isCollapsed" class="sub-action-bar">
+          <!-- 自动学习新输入物料开关 -->
+          <div style="display: inline-flex; align-items: center; gap: 5px;">
+            <span style="font-size: 11.5px; font-weight: 600; color: #166534;">
+              <i class="fa-solid fa-graduation-cap" style="margin-right: 2px;"></i>
+              自动学习:
+            </span>
+            <el-switch
+              v-model="config.autoLearnNewComponents"
+              size="small"
+              active-text="开"
+              inactive-text="关"
+              active-color="#16a34a"
+              inactive-color="#94a3b8"
+              inline-prompt
+              @change="autoSaveConfig"
+            ></el-switch>
+          </div>
+
+          <!-- 刷新与保存按钮组 -->
+          <div style="display: flex; align-items: center; gap: 5px;">
             <el-button
               type="primary"
               size="small"
               :loading="refreshing"
+              style="padding: 4px 8px;"
               @click="handleRefresh"
             >
-              <i class="fa-solid fa-arrows-rotate" style="margin-right: 5px"></i>
-              刷新 (提取各表元器件)
+              <i class="fa-solid fa-arrows-rotate" style="margin-right: 3px"></i>
+              刷新
             </el-button>
-
-            <!-- 智能输入功能总开关 -->
-            <div style="display: inline-flex; align-items: center; gap: 8px; margin-left: 10px; padding: 2px 10px; background: #e0f2f1; border-radius: 4px; border: 1px solid #b2dfdb;">
-              <span style="font-size: 12px; font-weight: 600; color: #00796b;">
-                <i class="fa-solid fa-power-off" style="margin-right: 4px;"></i>
-                智能输入功能:
-              </span>
-              <el-switch
-                v-model="config.autoPopupFloatWindow"
-                active-text="已开启"
-                inactive-text="已关闭"
-                active-color="#009688"
-                inactive-color="#94a3b8"
-                inline-prompt
-                @change="autoSaveConfig"
-              ></el-switch>
-            </div>
-
-            <!-- 自动学习新输入物料开关 -->
-            <div style="display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; padding: 2px 10px; background: #f0fdf4; border-radius: 4px; border: 1px solid #bbf7d0;">
-              <span style="font-size: 12px; font-weight: 600; color: #166534;">
-                <i class="fa-solid fa-graduation-cap" style="margin-right: 4px;"></i>
-                自动学习新物料:
-              </span>
-              <el-switch
-                v-model="config.autoLearnNewComponents"
-                active-text="开启"
-                inactive-text="关闭"
-                active-color="#16a34a"
-                inactive-color="#94a3b8"
-                inline-prompt
-                @change="autoSaveConfig"
-              ></el-switch>
-            </div>
-          </div>
-
-          <div class="action-right">
-            <!-- 保存配置按钮 (纯白色文字) -->
             <el-button
               size="small"
               type="primary"
-              style="color: #ffffff !important; background-color: #009688; border-color: #009688;"
+              style="color: #ffffff !important; background-color: #009688; border-color: #009688; padding: 4px 8px;"
               @click="handleSaveConfig"
             >
-              <i class="fa-solid fa-floppy-disk" style="margin-right: 5px; color: #ffffff !important;"></i>
-              <span style="color: #ffffff !important;">保存配置</span>
+              <i class="fa-solid fa-floppy-disk" style="margin-right: 3px; color: #ffffff !important;"></i>
+              <span style="color: #ffffff !important;">保存</span>
             </el-button>
           </div>
         </div>
 
-        <!-- 2.2 两列配置卡片 -->
-        <div class="config-cards">
+        <!-- 2.3 瀑布式纵向配置卡片区 (支持点击标题收起/展开) -->
+        <div v-show="!isCollapsed" class="config-cards">
           <!-- 卡片 1: 数据源工作表选择 -->
           <div class="card-box">
-            <div class="card-title">
+            <div
+              class="card-title"
+              :class="{ expanded: sheetsExpanded }"
+              @click="sheetsExpanded = !sheetsExpanded"
+            >
               <div class="card-title-left">
                 <i class="fa-solid fa-table-list card-title-icon"></i>
-                <span>1. 数据源工作表选择</span>
+                <span>1. 数据源工作表 ({{ (config.selectedSheets || []).length }}/{{ sheetList.length }})</span>
               </div>
-              <div>
-                <el-link
-                  type="primary"
-                  :underline="false"
-                  style="font-size: 11px; margin-right: 8px"
-                  @click="selectAllSheets"
-                >全选</el-link>
-                <el-link
-                  type="info"
-                  :underline="false"
-                  style="font-size: 11px"
-                  @click="clearAllSheets"
-                >清空</el-link>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <!-- 阻止冒泡，避免点击全选/清空时触发展开收起 -->
+                <span v-show="sheetsExpanded" @click.stop>
+                  <el-link
+                    type="primary"
+                    :underline="false"
+                    style="font-size: 11px; margin-right: 6px"
+                    @click="selectAllSheets"
+                  >全选</el-link>
+                  <el-link
+                    type="info"
+                    :underline="false"
+                    style="font-size: 11px"
+                    @click="clearAllSheets"
+                  >清空</el-link>
+                </span>
+                <i
+                  :class="sheetsExpanded ? 'fa-solid fa-angle-up' : 'fa-solid fa-angle-down'"
+                  style="color: #94a3b8; font-size: 12px;"
+                ></i>
               </div>
             </div>
 
             <!-- 工作表列表多选 -->
-            <div class="sheet-list-container">
+            <div v-show="sheetsExpanded" class="sheet-list-container">
               <el-empty
                 v-if="!sheetList || sheetList.length === 0"
-                description="暂无工作表数据，请点击上方【刷新】提取"
-                :image-size="30"
-                style="padding: 10px 0"
+                description="暂无工作表数据，请点击上方【刷新】"
+                :image-size="24"
+                style="padding: 6px 0"
               ></el-empty>
               <el-checkbox-group
                 v-else
@@ -392,12 +501,12 @@
                 <div
                   v-for="sheet in sheetList"
                   :key="sheet.sheetName"
-                  style="display: flex; align-items: center; margin-bottom: 2px"
+                  style="display: flex; align-items: center; margin-bottom: 1px"
                 >
                   <el-checkbox :label="sheet.sheetName">
                     <span style="font-size: 12px">{{ sheet.sheetName }}</span>
                     <span class="sheet-count-tag" style="margin-left: 6px">
-                      {{ sheet.uniqueCount }} 种规格
+                      {{ sheet.uniqueCount }} 种
                     </span>
                   </el-checkbox>
                 </div>
@@ -407,68 +516,79 @@
 
           <!-- 卡片 2: 回填字段范围设置 -->
           <div class="card-box">
-            <div class="card-title">
+            <div
+              class="card-title"
+              :class="{ expanded: fieldsExpanded }"
+              @click="fieldsExpanded = !fieldsExpanded"
+            >
               <div class="card-title-left">
                 <i class="fa-solid fa-sliders card-title-icon"></i>
-                <span>2. 回填字段范围设置</span>
+                <span>2. 回填字段设置</span>
               </div>
               <div style="display: flex; align-items: center; gap: 6px;">
-                <span style="font-size: 11px; color: #009688; font-weight: 600;">全字段自动回填</span>
-                <el-switch
-                  v-model="config.fillAllColumns"
-                  size="small"
-                  active-color="#009688"
-                  @change="autoSaveConfig"
-                ></el-switch>
+                <!-- 阻止冒泡，确保切换全字段开关不误触折叠 -->
+                <div style="display: flex; align-items: center; gap: 4px;" @click.stop>
+                  <span style="font-size: 11px; color: #009688; font-weight: 600;">全字段</span>
+                  <el-switch
+                    v-model="config.fillAllColumns"
+                    size="small"
+                    active-color="#009688"
+                    @change="autoSaveConfig"
+                  ></el-switch>
+                </div>
+                <i
+                  :class="fieldsExpanded ? 'fa-solid fa-angle-up' : 'fa-solid fa-angle-down'"
+                  style="color: #94a3b8; font-size: 12px;"
+                ></i>
               </div>
             </div>
 
-            <!-- 全字段回填模式提示 (遵循用户铁律: AD句柄列绝对不回填，A序号列保持公式不回填，数量不回填，其他列全量回填) -->
-            <div v-if="config.fillAllColumns" style="padding: 6px 0; font-size: 11.5px; color: #334155; line-height: 1.5;">
-              <div style="display: flex; align-items: center; gap: 5px; color: #009688; font-weight: 600; margin-bottom: 3px;">
-                <i class="fa-solid fa-shield-halved"></i>
-                <span>安全保护：A列(序号)、F列(数量)、AD列(CAD句柄)绝对不回填</span>
+            <!-- 展开时的回填设置详情 -->
+            <div v-show="fieldsExpanded">
+              <!-- 全字段回填模式提示 (安全排除 A/F/AD 列) -->
+              <div v-if="config.fillAllColumns" style="padding: 2px 0; font-size: 11px; color: #334155; line-height: 1.4;">
+                <div style="display: flex; align-items: center; gap: 4px; color: #009688; font-weight: 600;">
+                  <i class="fa-solid fa-shield-halved"></i>
+                  <span>安全保护：A(序号)、F(数量)、AD(CAD句柄)不回填</span>
+                </div>
+                <div style="color: #64748b; margin-top: 2px;">
+                  其余整行属性 (名称/厂家/单位/单价/面价/系数等) 全量回填。
+                </div>
               </div>
-              <div style="color: #64748b; font-size: 11px;">
-                其余整行物料属性 (名称B、厂家D、单位E、单价G、面价M、系数L/N、备注I、类别Q及扩展列) 均自动全量回填并保护公式链条。
+
+              <!-- 自定义字段多选 (关闭全字段回填时展示) -->
+              <div v-else class="fields-group">
+                <el-checkbox v-model="config.fillName" @change="autoSaveConfig">
+                  <span style="font-size: 11.5px; font-weight: 500">B 列 (名称)</span>
+                </el-checkbox>
+                <el-checkbox v-model="config.fillManufacturer" @change="autoSaveConfig">
+                  <span style="font-size: 11.5px; font-weight: 500">D 列 (厂家)</span>
+                </el-checkbox>
+                <el-checkbox v-model="config.fillUnit" @change="autoSaveConfig">
+                  <span style="font-size: 11.5px; font-weight: 500">E 列 (单位)</span>
+                </el-checkbox>
+                <el-checkbox v-model="config.fillUnitPrice" @change="autoSaveConfig">
+                  <span style="font-size: 11.5px; font-weight: 500">G 列 (单价)</span>
+                </el-checkbox>
               </div>
-            </div>
-
-            <!-- 自定义字段多选 (在关闭全字段回填时展示) -->
-            <div v-else class="fields-group">
-              <el-checkbox v-model="config.fillName" @change="autoSaveConfig">
-                <span style="font-size: 12px; font-weight: 500">B 列 (元件名称)</span>
-              </el-checkbox>
-
-              <el-checkbox v-model="config.fillManufacturer" @change="autoSaveConfig">
-                <span style="font-size: 12px; font-weight: 500">D 列 (生产厂家)</span>
-              </el-checkbox>
-
-              <el-checkbox v-model="config.fillUnit" @change="autoSaveConfig">
-                <span style="font-size: 12px; font-weight: 500">E 列 (计量单位)</span>
-              </el-checkbox>
-
-              <el-checkbox v-model="config.fillUnitPrice" @change="autoSaveConfig">
-                <span style="font-size: 12px; font-weight: 500">G 列 (销售单价)</span>
-              </el-checkbox>
-            </div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 4px">
-              提示：在 Excel 中输入/选择 C 列型号后，将自动带出同行的物料属性。
             </div>
           </div>
         </div>
 
-        <!-- 2.3 下部物料候选预览与双击快捷填入区 -->
-        <div class="preview-section">
+        <!-- 2.4 下部物料候选预览与双击快捷填入区 (瀑布式紧凑卡片列表) -->
+        <div v-show="!isCollapsed" class="preview-section">
           <div class="preview-header">
-            <div style="display: flex; align-items: center; gap: 8px">
-              <i class="fa-solid fa-list-check" style="color: #009688"></i>
-              <span style="font-size: 12px; font-weight: 600; color: #334155">
-                3. 物料候选预览 (已汇聚 {{ filteredComponents.length }} 条，支持双击回填当前行)
-              </span>
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <div style="display: flex; align-items: center; gap: 6px">
+                <i class="fa-solid fa-list-check" style="color: #009688"></i>
+                <span style="font-size: 12px; font-weight: 600; color: #334155">
+                  3. 物料候选预览 ({{ filteredComponents.length }} 条)
+                </span>
+              </div>
+              <span style="font-size: 10.5px; color: #94a3b8;">双击卡片回填当前行</span>
             </div>
 
-            <!-- 搜索框 -->
+            <!-- 铺满宽度的搜索框 -->
             <div class="search-box">
               <el-input
                 v-model="searchKeyword"
@@ -483,118 +603,72 @@
             </div>
           </div>
 
-          <!-- 表格展示 -->
-          <div class="preview-table-box">
-            <el-table
-              :data="filteredComponents"
-              size="small"
-              height="100%"
-              style="width: 100%"
-              empty-text="所选工作表中无匹配的元器件数据"
-              @row-dblclick="handleRowDoubleClick"
+          <!-- 瀑布式物料卡片列表 (无水平滚动条) -->
+          <div class="preview-card-list">
+            <el-empty
+              v-if="filteredComponents.length === 0"
+              description="所选工作表中无匹配的元器件数据"
+              :image-size="40"
+              style="margin: auto 0;"
+            ></el-empty>
+            <div
+              v-for="(row, idx) in filteredComponents"
+              :key="row.model + '_' + idx"
+              class="component-card"
+              @dblclick="handleRowDoubleClick(row)"
             >
-              <el-table-column
-                prop="model"
-                label="规格型号 (C列)"
-                min-width="150"
-                show-overflow-tooltip
-              >
-                <template #default="{ row }">
-                  <span style="font-weight: 600; color: #009688">{{ row.model }}</span>
-                </template>
-              </el-table-column>
-
-              <el-table-column
-                prop="name"
-                label="元件名称 (B列)"
-                min-width="120"
-                show-overflow-tooltip
-              ></el-table-column>
-
-              <el-table-column
-                prop="manufacturer"
-                label="生产厂家 (D列)"
-                min-width="110"
-                show-overflow-tooltip
-              ></el-table-column>
-
-              <el-table-column
-                prop="unit"
-                label="单位 (E列)"
-                width="70"
-                align="center"
-              ></el-table-column>
-
-              <el-table-column
-                prop="unitPrice"
-                label="单价 (G列)"
-                width="85"
-                align="right"
-              >
-                <template #default="{ row }">
-                  <span>{{ row.unitPrice > 0 ? row.unitPrice.toFixed(2) : '-' }}</span>
-                </template>
-              </el-table-column>
-
-              <el-table-column
-                prop="sheetName"
-                label="来源表"
-                width="85"
-                align="center"
-              >
-                <template #default="{ row }">
-                  <el-tag size="small" type="info">{{ row.sheetName }}</el-tag>
-                </template>
-              </el-table-column>
-
-              <el-table-column
-                prop="cabinetNo"
-                label="所属区域"
-                width="95"
-                align="center"
-              >
-                <template #default="{ row }">
-                  <el-tag size="small" :type="row.cabinetNo && row.cabinetNo.includes('计费') ? 'warning' : 'success'">
-                    {{ row.cabinetNo && row.cabinetNo.includes('计费') ? '计费区' : '明细区' }}
+              <!-- 卡片主行: 规格型号 + 来源标签 + 填入按钮 -->
+              <div class="comp-card-top">
+                <span class="comp-model" :title="row.model">{{ row.model }}</span>
+                <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                  <el-tag size="small" type="info" style="height: 18px; line-height: 16px; padding: 0 4px;">
+                    {{ row.sheetName }}
                   </el-tag>
-                </template>
-              </el-table-column>
-
-              <el-table-column label="操作" width="95" align="center">
-                <template #default="{ row }">
+                  <el-tag
+                    size="small"
+                    :type="row.cabinetNo && row.cabinetNo.includes('计费') ? 'warning' : 'success'"
+                    style="height: 18px; line-height: 16px; padding: 0 4px;"
+                  >
+                    {{ row.cabinetNo && row.cabinetNo.includes('计费') ? '计费' : '明细' }}
+                  </el-tag>
                   <el-button
                     type="primary"
                     size="small"
-                    style="color: #ffffff !important; background-color: #009688; border-color: #009688; padding: 4px 10px; font-weight: 500;"
-                    @click="handleFillRow(row)"
+                    style="color: #ffffff !important; background-color: #009688; border-color: #009688; padding: 2px 7px; height: 20px; font-size: 11px;"
+                    @click.stop="handleFillRow(row)"
                   >
-                    <i class="fa-solid fa-arrow-down-to-bracket" style="margin-right: 3px; color: #ffffff !important;"></i>
                     <span style="color: #ffffff !important;">填入</span>
                   </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
+                </div>
+              </div>
+
+              <!-- 卡片副行: 名称 · 厂家 · 单位 · 单价 -->
+              <div class="comp-card-bottom">
+                <span
+                  class="comp-meta"
+                  :title="(row.name || '-') + ' | ' + (row.manufacturer || '-') + ' | ' + (row.unit || '-')"
+                >
+                  {{ row.name || '-' }} · {{ row.manufacturer || '-' }} · {{ row.unit || '-' }}
+                </span>
+                <span class="comp-price">
+                  {{ row.unitPrice > 0 ? '¥' + row.unitPrice.toFixed(2) : '-' }}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- 3. 底部状态栏 -->
-      <div class="status-footer">
-        <div>
-          <span>已勾选数据源：</span>
-          <strong style="color: #009688">{{ (config.selectedSheets || []).length }}</strong> / {{ sheetList.length }} 个工作表
-          <span style="margin: 0 8px">|</span>
-          <span>联动字段：</span>
-          <span>{{ activeFieldsText }}</span>
-          <span style="margin: 0 8px">|</span>
-          <span>自动学习：</span>
-          <strong :style="{ color: config.autoLearnNewComponents ? '#16a34a' : '#94a3b8' }">
-            {{ config.autoLearnNewComponents ? '已开启' : '已关闭' }}
+      <!-- 3. 底部单行精简状态栏 (折叠时隐藏) -->
+      <div v-show="!isCollapsed" class="status-footer">
+        <span>
+          数据源 <strong style="color: #009688">{{ (config.selectedSheets || []).length }}/{{ sheetList.length }}</strong>
+          <span style="margin: 0 5px">|</span>
+          学习: <strong :style="{ color: config.autoLearnNewComponents ? '#16a34a' : '#94a3b8' }">
+            {{ config.autoLearnNewComponents ? '开' : '关' }}
           </strong>
-        </div>
-        <div>
-          <span>最后提取时间：{{ lastUpdatedTime || '未提取' }}</span>
-        </div>
+        </span>
+        <span>{{ lastUpdatedTime || '未提取' }}</span>
       </div>
     </div>
 
@@ -609,6 +683,12 @@
           const applying = ref(false);
           const searchKeyword = ref("");
           const lastUpdatedTime = ref("");
+          // 窗口整体折叠状态 (默认展开 360x700px)
+          const isCollapsed = ref(false);
+          // 数据源工作表卡片折叠状态 (默认展开)
+          const sheetsExpanded = ref(true);
+          // 回填字段设置卡片折叠状态 (默认展开)
+          const fieldsExpanded = ref(true);
 
           // 智能输入配置对象
           const config = ref({
@@ -799,6 +879,14 @@
           // 兼容旧版调用
           const handleHeaderMouseDown = handleHeaderPointerDown;
 
+          // 切换窗口折叠/展开状态并通知 C# 调整窗体高度
+          const toggleCollapse = () => {
+            // 翻转当前折叠布尔状态
+            isCollapsed.value = !isCollapsed.value;
+            // 通知宿主窗体同步调整 ClientSize 高度 (360x82 <-> 360x700)
+            postToHost("setCollapsed", { collapsed: isCollapsed.value });
+          };
+
           const handleMinimize = () => {
             postToHost("minimize");
           };
@@ -883,6 +971,9 @@
             applying,
             searchKeyword,
             lastUpdatedTime,
+            isCollapsed,
+            sheetsExpanded,
+            fieldsExpanded,
             config,
             sheetList,
             allSelectedComponents,
@@ -899,6 +990,7 @@
             handleRowDoubleClick,
             handleHeaderPointerDown,
             handleHeaderMouseDown,
+            toggleCollapse,
             handleMinimize,
             handleClose,
           };

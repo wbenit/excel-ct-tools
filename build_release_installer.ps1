@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param (
     [string]$Version = "1.0.0",
     # 是否跳过混淆步骤（调试打包排查用）

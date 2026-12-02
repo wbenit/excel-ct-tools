@@ -68,15 +68,15 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 配置窗体基本外观与尺寸 (820x600 像素)
+        /// 配置窗体基本外观与尺寸 (360x700 像素瀑布式布局)
         /// </summary>
         private void InitializeFormProperties()
         {
             // 设置窗体标题文本
             this.Text = "智能填写配置";
 
-            // 设置尺寸为 820x600 像素
-            this.ClientSize = new Size(820, 600);
+            // 设置默认展开尺寸为 360x700 像素
+            this.ClientSize = new Size(360, 700);
 
             // 设置屏幕居中弹出
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -336,6 +336,18 @@ namespace ExcelAddInDemo
                     // 7. 最小化窗口（切换为可拖动 160x30px 迷你悬浮条）
                     case "minimize":
                         _miniHelper.EnterMiniMode();
+                        break;
+
+                    // 7.1 折叠/展开窗口（折叠后收缩为 360x82px 仅显示智能输入开关）
+                    case "setCollapsed":
+                        // 解析前端传入的折叠状态标志
+                        bool isCollapsed = root.TryGetProperty("collapsed", out var colProp) && colProp.GetBoolean();
+                        // 在 UI 线程安全调整窗体客户区尺寸，保持当前位置不变
+                        SafeInvoke(() =>
+                        {
+                            // 折叠时高度收缩为 82px，展开时恢复为 700px
+                            this.ClientSize = new Size(360, isCollapsed ? 82 : 700);
+                        });
                         break;
 
                     // 8. 关闭窗口

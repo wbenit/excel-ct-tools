@@ -211,6 +211,7 @@ namespace ExcelAddInDemo.Services
                             current     INTEGER,
                             poles       TEXT,
                             tripping    TEXT,
+                            ics         TEXT,
                             created_at  TEXT,
                             updated_at  TEXT
                         );
@@ -422,6 +423,15 @@ namespace ExcelAddInDemo.Services
                     alterCmd.ExecuteNonQuery();
                     LogHelper.WriteLog("[PersonalDb] 成功为 components 表追加 order_number 订货号列");
                 }
+
+                // 若缺少 ics 分断能力列，执行热迁移追加
+                if (!existingCols.Contains("ics"))
+                {
+                    // 执行追加 ics 列指令
+                    using var alterIcsCmd = new SQLiteCommand("ALTER TABLE components ADD COLUMN ics TEXT DEFAULT '';", conn); // --硬编码: 迁移DDL--
+                    alterIcsCmd.ExecuteNonQuery();
+                    LogHelper.WriteLog("[PersonalDb] 成功为 components 表追加 ics 分断能力列");
+                }
             }
             catch (Exception ex)
             {
@@ -586,7 +596,7 @@ namespace ExcelAddInDemo.Services
 
                     // 构建 SQL 基础查询
                     var sb = new StringBuilder(@"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
                         FROM components 
                         WHERE 1=1 
                     "); // --硬编码-- 查询字段列表
@@ -697,7 +707,7 @@ namespace ExcelAddInDemo.Services
 
                     // 构建查询
                     var sb = new StringBuilder(@"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
                         FROM components 
                         WHERE 1=1 
                     ");
@@ -813,7 +823,7 @@ namespace ExcelAddInDemo.Services
                     if (result.Count == 0 && !string.IsNullOrWhiteSpace(searchKeyword))
                     {
                         var fallbackSb = new StringBuilder(@"
-                            SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping 
+                            SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
                             FROM components 
                             WHERE 1=1 
                         ");
@@ -935,7 +945,7 @@ namespace ExcelAddInDemo.Services
                     conn.Open();
                     // 构造查询语句，严格精确匹配品牌与型号规格 (不区分大小写)
                     string sql = @"
-                        SELECT id, brand, original_id, name, model, price, remark, param1, param2, current, poles, tripping, order_number 
+                        SELECT id, brand, original_id, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
                         FROM components 
                         WHERE UPPER(TRIM(brand)) = UPPER(TRIM(@brand)) 
                           AND UPPER(TRIM(model)) = UPPER(TRIM(@model)) 
@@ -964,7 +974,9 @@ namespace ExcelAddInDemo.Services
                             Poles = Convert.ToString(reader["poles"]),
                             Tripping = Convert.ToString(reader["tripping"]),
                             // 映射订货号字段
-                            OrderNumber = Convert.ToString(reader["order_number"])
+                            OrderNumber = Convert.ToString(reader["order_number"]),
+                            // 映射 Ics 分断能力字段
+                            Ics = Convert.ToString(reader["ics"])
                         };
                     }
                 }
@@ -999,8 +1011,8 @@ namespace ExcelAddInDemo.Services
                     using var trans = conn.BeginTransaction();
 
                     string insertSql = @"
-                        INSERT INTO components (brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, created_at, updated_at) 
-                        VALUES (@brand, @name, @model, @price, @remark, @param1, @param2, @current, @poles, @tripping, @order_number, @created_at, @updated_at);
+                        INSERT INTO components (brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, created_at, updated_at) 
+                        VALUES (@brand, @name, @model, @price, @remark, @param1, @param2, @current, @poles, @tripping, @order_number, @ics, @created_at, @updated_at);
                         SELECT last_insert_rowid();
                     ";
 
@@ -1035,6 +1047,8 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@tripping", req.Tripping ?? string.Empty);
                         // 绑定订货号参数
                         cmd.Parameters.AddWithValue("@order_number", req.OrderNumber ?? string.Empty);
+                        // 绑定 Ics 分断能力参数
+                        cmd.Parameters.AddWithValue("@ics", req.Ics ?? string.Empty);
                         cmd.Parameters.AddWithValue("@created_at", nowIso);
                         cmd.Parameters.AddWithValue("@updated_at", nowIso);
 
@@ -1055,7 +1069,9 @@ namespace ExcelAddInDemo.Services
                             Poles = req.Poles,
                             Tripping = req.Tripping,
                             // 填充返回的订货号
-                            OrderNumber = req.OrderNumber
+                            OrderNumber = req.OrderNumber,
+                            // 填充返回的 Ics 分断能力
+                            Ics = req.Ics
                         });
                     }
 
@@ -1103,6 +1119,7 @@ namespace ExcelAddInDemo.Services
                             poles = @poles,
                             tripping = @tripping,
                             order_number = @order_number,
+                            ics = @ics,
                             updated_at = @updated_at 
                         WHERE id = @id;
                     ";
@@ -1125,6 +1142,8 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@tripping", req.Tripping ?? string.Empty);
                         // 绑定更新订货号参数
                         cmd.Parameters.AddWithValue("@order_number", req.OrderNumber ?? string.Empty);
+                        // 绑定更新 Ics 分断能力参数
+                        cmd.Parameters.AddWithValue("@ics", req.Ics ?? string.Empty);
                         cmd.Parameters.AddWithValue("@updated_at", nowIso);
 
                         int rows = cmd.ExecuteNonQuery();
@@ -1200,7 +1219,7 @@ namespace ExcelAddInDemo.Services
 
                     // 新规范: 附件标记从扩展参数1移至极数(poles) --硬编码: 附件标识--
                     string sql = @"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
                         FROM components 
                         WHERE brand = @brand AND poles = '附件' 
                         ORDER BY id DESC;
@@ -1278,7 +1297,9 @@ namespace ExcelAddInDemo.Services
                 Poles = reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
                 Tripping = reader.IsDBNull(10) ? string.Empty : reader.GetString(10),
                 // 提取订货号 (若字段存在)
-                OrderNumber = reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : string.Empty
+                OrderNumber = reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : string.Empty,
+                // 提取 Ics 分断能力 (若字段存在)
+                Ics = reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : string.Empty
             };
         }
 

@@ -100,14 +100,15 @@
       color: #ff5252;
     }
 
-    /* 主体内容滚动容器 */
+    /* 主体内容滚动容器 (350px 窄屏瀑布流，严禁水平滚动条) */
     .main-body {
       flex: 1;
       display: flex;
       flex-direction: column;
-      padding: 14px 16px;
-      gap: 14px;
+      padding: 10px;
+      gap: 10px;
       overflow-y: auto;
+      overflow-x: hidden;
       background-color: #f8fafc;
     }
 
@@ -116,15 +117,16 @@
       background: #ffffff;
       border-radius: 6px;
       border: 1px solid #e2e8f0;
-      padding: 12px 14px;
+      padding: 10px 12px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+      flex-shrink: 0;
     }
 
     .section-title {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
       color: #1e293b;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -134,25 +136,24 @@
       color: #009688;
     }
 
-    /* 表单项布局 */
+    /* 表单项瀑布流布局 */
     .filter-grid {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
 
     .filter-row {
       display: flex;
-      align-items: center;
-      gap: 10px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
     }
 
     .filter-label {
-      width: 65px;
-      font-size: 12px;
+      font-size: 11px;
       color: #64748b;
-      flex-shrink: 0;
-      text-align: right;
+      font-weight: 500;
     }
 
     /* 选区检测状态展示卡 */
@@ -160,37 +161,56 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 12px;
+      gap: 6px;
+      padding: 8px 10px;
       border-radius: 6px;
       background: #e0f2f1;
       border: 1px solid #80cbc4;
+      flex-shrink: 0;
     }
 
     .selection-info {
       display: flex;
       align-items: center;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 5px;
       font-size: 12px;
       color: #004d40;
+      min-width: 0;
+    }
+
+    .selection-sheet {
+      font-size: 11px;
+      color: #64748b;
+      word-break: break-all;
     }
 
     .selection-count {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       color: #00796b;
     }
 
-    /* 操作按钮区域网格 */
+    /* 操作按钮区域 2+1 紧凑网格 */
     .action-grid {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
 
     .action-button-group {
       display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 10px;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* 消除 Element Plus 相邻按钮默认左边距 */
+    .action-button-group .el-button + .el-button {
+      margin-left: 0 !important;
+    }
+
+    .action-btn-full {
+      grid-column: 1 / -1;
     }
 
     .btn-update {
@@ -209,24 +229,43 @@
       color: #fff !important;
     }
 
-    /* 底部操作说明 */
+    /* 底部可折叠操作说明 */
     .instructions-box {
       font-size: 11px;
       color: #64748b;
-      line-height: 1.6;
+      line-height: 1.55;
       background: #f1f5f9;
-      padding: 10px 12px;
+      padding: 8px 10px;
       border-radius: 6px;
       border-left: 3px solid #009688;
+      flex-shrink: 0;
+    }
+
+    .instructions-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      color: #334155;
+      font-weight: 600;
     }
 
     .instructions-box ol {
       padding-left: 16px;
-      margin-top: 4px;
+      margin-top: 6px;
     }
 
-    /* 数据源切换胶囊样式 (贴合 #009688 主题色) */
+    /* 数据源切换胶囊样式 (贴合 #009688 主题色，等分占满窄屏宽度) */
+    .datasource-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+    }
+    .datasource-group .el-radio-button {
+      width: 100%;
+    }
     .datasource-group .el-radio-button__inner {
+      width: 100%;
       border-color: #009688 !important;
     }
     .datasource-group .el-radio-button__original-radio:checked + .el-radio-button__inner {
@@ -257,21 +296,19 @@
     <!-- 主体内容 -->
     <div class="main-body">
       <!-- 0. 物料数据源设置 (Data Source) -->
-      <div class="section-card" style="padding: 10px 14px;">
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <div style="font-size: 13px; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 6px;">
-            <i class="fa-solid fa-database" style="color: #009688;"></i>
-            <span>管理物料库源:</span>
-          </div>
-          <el-radio-group v-model="dataSource" size="small" @change="onDataSourceChange" class="datasource-group">
-            <el-radio-button label="cloud">
-              <i class="fa-solid fa-cloud" style="margin-right: 4px;"></i>云端公共库
-            </el-radio-button>
-            <el-radio-button label="personal">
-              <i class="fa-solid fa-laptop-file" style="margin-right: 4px;"></i>本地个人库
-            </el-radio-button>
-          </el-radio-group>
+      <div class="section-card">
+        <div class="section-title" style="margin-bottom: 6px;">
+          <i class="fa-solid fa-database"></i>
+          <span>管理物料库源</span>
         </div>
+        <el-radio-group v-model="dataSource" size="small" @change="onDataSourceChange" class="datasource-group">
+          <el-radio-button label="cloud">
+            <i class="fa-solid fa-cloud" style="margin-right: 4px;"></i>云端公共库
+          </el-radio-button>
+          <el-radio-button label="personal">
+            <i class="fa-solid fa-laptop-file" style="margin-right: 4px;"></i>本地个人库
+          </el-radio-button>
+        </el-radio-group>
       </div>
 
       <!-- 1. 筛选拉取区域卡片 -->
@@ -342,21 +379,21 @@
       <div class="selection-banner">
         <div class="selection-info">
           <i class="fa-solid fa-table-cells"></i>
-          <span>当前选区:</span>
+          <span>选区:</span>
           <span v-if="selectionInfo.selectedRowCount > 0" class="selection-count">
             {{ selectionInfo.selectedRowCount }} 行
           </span>
-          <span v-else style="color: #64748b;">(未选中有效行)</span>
-          <span style="font-size: 11px; color: #64748b;">[工作表: {{ selectionInfo.sheetName || '未检测' }}]</span>
+          <span v-else style="color: #64748b;">(未选行)</span>
+          <span class="selection-sheet">[{{ selectionInfo.sheetName || '未检测' }}]</span>
         </div>
         <el-button
           size="small"
           text
           @click="detectSelection"
           title="刷新选区"
-          style="color: #00796b;"
+          style="color: #00796b; flex-shrink: 0; padding: 2px 6px;"
         >
-          <i class="fa-solid fa-rotate"></i> 刷新选区
+          <i class="fa-solid fa-rotate"></i> 刷新
         </el-button>
       </div>
 
@@ -395,9 +432,10 @@
               选中行新增
             </el-button>
 
-            <!-- 删除选中行 -->
+            <!-- 删除选中行 (占满第二行) -->
             <el-button
               type="danger"
+              class="action-btn-full"
               :loading="deleting"
               :disabled="selectionInfo.selectedRowCount === 0"
               @click="confirmDeleteSelectedRows"
@@ -410,12 +448,15 @@
         </div>
       </div>
 
-      <!-- 4. 业务操作指引说明 -->
+      <!-- 4. 业务操作指引说明 (默认折叠，点击展开) -->
       <div class="instructions-box">
-        <strong><i class="fa-solid fa-circle-info"></i> 使用操作指引 (当前模式: {{ dataSource === 'personal' ? '本地个人库' : '云端公共库' }})：</strong>
-        <ol>
-          <li><strong>更新</strong>：在表格中修改品牌/型号/单价/订货号等，鼠标框选要保存的行，点击【更新选中行】保存至当前库。</li>
-          <li><strong>新增</strong>：在空白行填写新物料（或复制现有行微调，可录入订货号），框选这几行，点击【选中行新增】，系统自动生成并在 A 列赋予新 ID。</li>
+        <div class="instructions-header" @click="showGuide = !showGuide">
+          <span><i class="fa-solid fa-circle-info" style="color: #009688; margin-right: 4px;"></i>使用操作指引 ({{ dataSource === 'personal' ? '本地个人库' : '云端公共库' }})</span>
+          <i :class="showGuide ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"></i>
+        </div>
+        <ol v-show="showGuide">
+          <li><strong>更新</strong>：在表格中修改品牌/型号/单价/Ics/订货号等，框选要保存的行，点击【更新选中行】保存至当前库。</li>
+          <li><strong>新增</strong>：在空白行填写新物料（或复制现有行微调，可录入 Ics 与订货号），框选这几行，点击【选中行新增】，系统自动生成并在 A 列赋予新 ID。</li>
           <li><strong>删除</strong>：鼠标框选要移除的物料行，点击【删除选中行】即可同步从数据库及 Excel 整行移出。</li>
         </ol>
       </div>
@@ -429,6 +470,8 @@
       setup() {
         // 物料数据源 ("cloud" 或 "personal")
         const dataSource = ref('cloud');
+        // 操作指引折叠状态 (默认折叠，节省 350x600 首屏空间)
+        const showGuide = ref(false);
 
         // 品牌列表与筛选参数
         const brandList = ref([]);
@@ -689,6 +732,7 @@
 
         return {
           dataSource,
+          showGuide,
           brandList,
           selectedBrand,
           searchKeyword,

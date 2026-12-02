@@ -142,28 +142,42 @@ namespace ExcelAddInDemo
                         string sheetName = Convert.ToString(sheet.Name) ?? string.Empty;
                         string trimmedName = sheetName.Trim();
 
-                        // 精准排除系统保留工作表与非分类报表 --硬编码--
-                        if (string.Equals(trimmedName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "元件汇总调价清单", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "屏柜分项表", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(trimmedName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
+                        // 复用公共保留表/报表过滤逻辑，统一排除系统保留表及隐藏模板表 _CabinetTemplate_ 等
+                        if (Tool.IsReservedOrReportSheet(trimmedName))
                         {
-                            // 忽略系统保留表
+                            // 忽略系统保留表与非业务分类表
                             continue;
                         }
 
                         // 声明当前分类下的箱柜累计总台数
                         int totalCount = 0;
 
-                        // 规则 7: 优先通过内存二维数组极速只读扫描顶部汇总表区域 A1:H60 (仅 1 次 COM 调用，1ms 级响应)
+                        // 规则 7: 优先通过内存二维数组极速只读扫描顶部汇总表区域 (以首个箱柜的 Det.Row - 8 作为汇总区末行边界)
                         try
                         {
-                            // 读取顶部 60 行 8 列矩形区域 (足以覆盖各类标准成套报价表汇总区)
-                            dynamic topRange = sheet.Range["A1:H60"];
+                            // 默认扫描前 60 行；若存在带明细块的箱柜，则以第一个箱柜的 det.row - 8 为准
+                            int scanEndRow = 60;
+                            try
+                            {
+                                // 复用公共箱柜锚点映射，获取所有有效箱柜中的最小 Det 物理行号
+                                var validCabinets = Tool.GetSheetValidCabinets((object)sheet, (object)activeWb);
+                                // 过滤出具备有效明细起始行 (DetRow > 0) 的第一个箱柜行号
+                                int firstDetRow = validCabinets
+                                    .Where(c => c.Value.DetRow > 0)
+                                    .Select(c => c.Value.DetRow)
+                                    .DefaultIfEmpty(0)
+                                    .Min();
+                                // 有效 Det 行号大于 8 时，取 det.row - 8 作为顶部汇总区扫描末行
+                                if (firstDetRow > 8)
+                                {
+                                    // 限定汇总区读取截止行，避免读取庞大明细区
+                                    scanEndRow = firstDetRow - 8;
+                                }
+                            }
+                            catch { }
+
+                            // 一次性读取 A1:H{scanEndRow} 矩形区域到内存二维数组
+                            dynamic topRange = sheet.Range[$"A1:H{scanEndRow}"];
                             object[,]? topMatrix = topRange?.Value2 as object[,];
 
                             if (topMatrix != null)
@@ -210,9 +224,10 @@ namespace ExcelAddInDemo
                                             break;
                                         }
 
-                                        // 排除 A、B、C 列全为空的无效空行
-                                        if (string.IsNullOrWhiteSpace(noStr) && string.IsNullOrWhiteSpace(cabNo) && string.IsNullOrWhiteSpace(cabName))
+                                        // 排除 B 列(柜号)与 C 列(箱柜名称)同时为空的预留空行（防止仅 A 列有序号的空行被误计为 1 台）
+                                        if (string.IsNullOrWhiteSpace(cabNo) && string.IsNullOrWhiteSpace(cabName))
                                         {
+                                            // 跳过未录入箱柜内容的空白行
                                             continue;
                                         }
 

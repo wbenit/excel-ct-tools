@@ -60,9 +60,10 @@ namespace ExcelAddInDemo.Forms
             _controller = new ComponentManageController();
             _webView = new WebView2();
 
-            // 配置窗体几何与外观属性 (480x560 像素，精致悬浮面板)
+            // 配置窗体几何与外观属性 (350x600 像素，窄屏瀑布式悬浮面板)
             this.Text = "元器件数据管理";
-            this.ClientSize = new Size(480, 560);
+            // 设置窗体尺寸为 350x600 --硬编码--
+            this.ClientSize = new Size(350, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.None;
             // 全程隐藏任务栏独立图标

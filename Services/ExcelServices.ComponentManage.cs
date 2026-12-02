@@ -65,6 +65,13 @@ namespace ExcelAddInDemo
                 if (string.Equals(Convert.ToString(sh.Name), sheetName, StringComparison.OrdinalIgnoreCase))
                 {
                     sh.Activate();
+                    // 若旧工作表第 9 列(I)表头不是 Ics，自动刷新为最新 14 列表头避免列错位
+                    string? col9Header = Convert.ToString(sh.Cells[1, _manageColCfg.IcsCol].Value2);
+                    if (!string.Equals(col9Header?.Trim(), "Ics", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 重写 14 列标准表头与列宽
+                        WriteComponentManageHeaders(sh);
+                    }
                     return sh;
                 }
             }
@@ -74,7 +81,34 @@ namespace ExcelAddInDemo
             newSheet.Name = sheetName;
             newSheet.Activate();
 
-            // 3. 一次性写入标准表头 (A1:L1)
+            // 3. 写入 14 列标准表头并设置样式与列宽
+            WriteComponentManageHeaders(newSheet);
+
+            // 4. 开启自动筛选与冻结首行表头
+            try
+            {
+                // 获取表头区域并开启自动筛选
+                dynamic headerRange = newSheet.Range[newSheet.Cells[1, 1], newSheet.Cells[1, _manageColCfg.TotalColumns]];
+                headerRange.AutoFilter(1);
+                // 冻结首行表头
+                app.ActiveWindow.SplitRow = 1;
+                app.ActiveWindow.FreezePanes = true;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[ExcelServices] 初始化表头冻结与筛选异常: {ex.Message}");
+            }
+
+            return newSheet;
+        }
+
+        /// <summary>
+        /// 写入【元器件数据管理】工作表 14 列标准表头并设置主题样式与默认列宽
+        /// </summary>
+        /// <param name="sheet">目标 Worksheet COM 实例</param>
+        private static void WriteComponentManageHeaders(dynamic sheet)
+        {
+            // 一次性构造 14 列表头二维数组 (A1:N1)
             object[,] headers = new object[1, _manageColCfg.TotalColumns];
             headers[0, _manageColCfg.IdCol - 1] = "系统ID";
             headers[0, _manageColCfg.BrandCol - 1] = "品牌";
@@ -84,19 +118,22 @@ namespace ExcelAddInDemo
             headers[0, _manageColCfg.CurrentCol - 1] = "额定电流(A)";
             headers[0, _manageColCfg.PolesCol - 1] = "极数";
             headers[0, _manageColCfg.TrippingCol - 1] = "脱扣方式";
+            // 第 9 列(I)写入 Ics 分断能力表头
+            headers[0, _manageColCfg.IcsCol - 1] = "Ics";
             headers[0, _manageColCfg.Param1Col - 1] = "扩展参数1";
             headers[0, _manageColCfg.Param2Col - 1] = "扩展参数2";
-            // 第 11 列写入订货号标准表头
+            // 第 12 列(L)写入订货号标准表头
             headers[0, _manageColCfg.OrderNumberCol - 1] = "订货号";
             headers[0, _manageColCfg.RemarkCol - 1] = "备注";
             headers[0, _manageColCfg.StatusCol - 1] = "操作状态";
 
-            dynamic headerRange = newSheet.Range[newSheet.Cells[1, 1], newSheet.Cells[1, _manageColCfg.TotalColumns]];
+            // 一次性写入表头区域
+            dynamic headerRange = sheet.Range[sheet.Cells[1, 1], sheet.Cells[1, _manageColCfg.TotalColumns]];
             headerRange.Value2 = headers;
 
-            // 4. 设置表头样式 (绿蓝主色调 #009688，白色粗体居中)
             try
             {
+                // 设置表头样式 (绿蓝主色调 #009688，白色粗体居中)
                 headerRange.Interior.Color = ComponentManageDefaults.ThemeHeaderOleColor; // --硬编码-- 主色调
                 headerRange.Font.Color = 0xFFFFFF; // 白色 --硬编码--
                 headerRange.Font.Bold = true;
@@ -104,35 +141,28 @@ namespace ExcelAddInDemo
                 headerRange.VerticalAlignment = -4108; // xlVAlignCenter --硬编码--
                 headerRange.RowHeight = 26;
 
-                // 开启工作表自动筛选
-                headerRange.AutoFilter(1);
-
-                // 冻结首行表头
-                app.ActiveWindow.SplitRow = 1;
-                app.ActiveWindow.FreezePanes = true;
-
                 // 设置各列标准默认列宽
-                ((dynamic)newSheet.Columns[_manageColCfg.IdCol]).ColumnWidth = 10;
-                ((dynamic)newSheet.Columns[_manageColCfg.BrandCol]).ColumnWidth = 14;
-                ((dynamic)newSheet.Columns[_manageColCfg.NameCol]).ColumnWidth = 18;
-                ((dynamic)newSheet.Columns[_manageColCfg.ModelCol]).ColumnWidth = 30;
-                ((dynamic)newSheet.Columns[_manageColCfg.PriceCol]).ColumnWidth = 14;
-                ((dynamic)newSheet.Columns[_manageColCfg.CurrentCol]).ColumnWidth = 12;
-                ((dynamic)newSheet.Columns[_manageColCfg.PolesCol]).ColumnWidth = 10;
-                ((dynamic)newSheet.Columns[_manageColCfg.TrippingCol]).ColumnWidth = 12;
-                ((dynamic)newSheet.Columns[_manageColCfg.Param1Col]).ColumnWidth = 16;
-                ((dynamic)newSheet.Columns[_manageColCfg.Param2Col]).ColumnWidth = 16;
-                // 设置订货号列默认宽度为 20
-                ((dynamic)newSheet.Columns[_manageColCfg.OrderNumberCol]).ColumnWidth = 20;
-                ((dynamic)newSheet.Columns[_manageColCfg.RemarkCol]).ColumnWidth = 20;
-                ((dynamic)newSheet.Columns[_manageColCfg.StatusCol]).ColumnWidth = 22;
+                ((dynamic)sheet.Columns[_manageColCfg.IdCol]).ColumnWidth = 10;
+                ((dynamic)sheet.Columns[_manageColCfg.BrandCol]).ColumnWidth = 14;
+                ((dynamic)sheet.Columns[_manageColCfg.NameCol]).ColumnWidth = 18;
+                ((dynamic)sheet.Columns[_manageColCfg.ModelCol]).ColumnWidth = 30;
+                ((dynamic)sheet.Columns[_manageColCfg.PriceCol]).ColumnWidth = 14;
+                ((dynamic)sheet.Columns[_manageColCfg.CurrentCol]).ColumnWidth = 12;
+                ((dynamic)sheet.Columns[_manageColCfg.PolesCol]).ColumnWidth = 10;
+                ((dynamic)sheet.Columns[_manageColCfg.TrippingCol]).ColumnWidth = 12;
+                // 设置 Ics 列默认宽度为 12
+                ((dynamic)sheet.Columns[_manageColCfg.IcsCol]).ColumnWidth = 12;
+                ((dynamic)sheet.Columns[_manageColCfg.Param1Col]).ColumnWidth = 16;
+                ((dynamic)sheet.Columns[_manageColCfg.Param2Col]).ColumnWidth = 16;
+                ((dynamic)sheet.Columns[_manageColCfg.OrderNumberCol]).ColumnWidth = 20;
+                ((dynamic)sheet.Columns[_manageColCfg.RemarkCol]).ColumnWidth = 20;
+                ((dynamic)sheet.Columns[_manageColCfg.StatusCol]).ColumnWidth = 22;
             }
             catch (Exception ex)
             {
+                // 记录表头样式异常
                 LogHelper.WriteLog($"[ExcelServices] 初始化表头样式异常: {ex.Message}");
             }
-
-            return newSheet;
         }
 
         /// <summary>
@@ -203,6 +233,8 @@ namespace ExcelAddInDemo
                         dataArray[i, _manageColCfg.CurrentCol - 1] = item.Current.HasValue ? item.Current.Value.ToString() : string.Empty;
                         dataArray[i, _manageColCfg.PolesCol - 1] = item.Poles ?? string.Empty;
                         dataArray[i, _manageColCfg.TrippingCol - 1] = item.Tripping ?? string.Empty;
+                        // 写入 Ics 分断能力至第 9 列(I)
+                        dataArray[i, _manageColCfg.IcsCol - 1] = item.Ics ?? string.Empty;
                         dataArray[i, _manageColCfg.Param1Col - 1] = item.Param1 ?? string.Empty;
                         dataArray[i, _manageColCfg.Param2Col - 1] = item.Param2 ?? string.Empty;
                         // 写入订货号至二维数组第 11 列
@@ -380,9 +412,11 @@ namespace ExcelAddInDemo
                         Current = ComponentApiClient.ExtractIntegerCurrent(Convert.ToString(rowValues[1, _manageColCfg.CurrentCol])),
                         Poles = ComponentApiClient.NormalizePolesParam(Convert.ToString(rowValues[1, _manageColCfg.PolesCol])),
                         Tripping = Convert.ToString(rowValues[1, _manageColCfg.TrippingCol])?.Trim(),
+                        // 从第 9 列(I)提取 Ics 分断能力
+                        Ics = Convert.ToString(rowValues[1, _manageColCfg.IcsCol])?.Trim(),
                         Param1 = Convert.ToString(rowValues[1, _manageColCfg.Param1Col])?.Trim(),
                         Param2 = Convert.ToString(rowValues[1, _manageColCfg.Param2Col])?.Trim(),
-                        // 从第 11 列提取订货号
+                        // 从第 12 列(L)提取订货号
                         OrderNumber = Convert.ToString(rowValues[1, _manageColCfg.OrderNumberCol])?.Trim(),
                         Remark = Convert.ToString(rowValues[1, _manageColCfg.RemarkCol])?.Trim()
                     };
@@ -559,9 +593,11 @@ namespace ExcelAddInDemo
                         Current = ComponentApiClient.ExtractIntegerCurrent(Convert.ToString(rowValues[1, _manageColCfg.CurrentCol])),
                         Poles = ComponentApiClient.NormalizePolesParam(Convert.ToString(rowValues[1, _manageColCfg.PolesCol])),
                         Tripping = Convert.ToString(rowValues[1, _manageColCfg.TrippingCol])?.Trim(),
+                        // 从第 9 列(I)提取 Ics 分断能力写入新增 DTO
+                        Ics = Convert.ToString(rowValues[1, _manageColCfg.IcsCol])?.Trim(),
                         Param1 = Convert.ToString(rowValues[1, _manageColCfg.Param1Col])?.Trim(),
                         Param2 = Convert.ToString(rowValues[1, _manageColCfg.Param2Col])?.Trim(),
-                        // 从第 11 列提取订货号写入新增 DTO
+                        // 从第 12 列(L)提取订货号写入新增 DTO
                         OrderNumber = Convert.ToString(rowValues[1, _manageColCfg.OrderNumberCol])?.Trim(),
                         Remark = Convert.ToString(rowValues[1, _manageColCfg.RemarkCol])?.Trim()
                     };

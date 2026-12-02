@@ -208,6 +208,10 @@ namespace ExcelAddInDemo.Models
         // 脱扣方式/脱扣器代号 (如: "C", "D", "TM", "MA")
         [JsonPropertyName("tripping")]
         public string? Tripping { get; set; }
+
+        // 额定运行短路分断能力 Ics (如: "35kA", "50")
+        [JsonPropertyName("ics")]
+        public string? Ics { get; set; }
     }
 
     /// <summary>
