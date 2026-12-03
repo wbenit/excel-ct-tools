@@ -169,16 +169,8 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 统计工作簿内非项目信息的分类表总数量
-                int catCount = 0;
-                foreach (dynamic ws in activeWb.Worksheets)
-                {
-                    string name = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    if (!string.Equals(name, "项目信息", StringComparison.OrdinalIgnoreCase))
-                    {
-                        catCount++;
-                    }
-                }
+                // 统一调用汇总展示分类方法统计当前工作簿有效分类表总数量
+                int catCount = GetCategorySheetsWithCabinetCount().Count;
 
                 // 保证项目中至少保留一个分类工作表
                 if (catCount <= 1)
@@ -501,26 +493,23 @@ namespace ExcelAddInDemo
                 // 尝试执行一次工作簿分类汇总超链接自愈规范化，确保历史错乱的超链接自动对齐 ExWinner 原生样式
                 NormalizeCategorySummaryLinks(activeWb);
 
-                // 获取当前活动工作表名称
+                // 获取当前活动工作表名称，过滤系统保留表及隐藏模板表
                 string activeSheetName = Convert.ToString(app.ActiveSheet?.Name)?.Trim() ?? string.Empty;
-                if (!string.Equals(activeSheetName, "项目信息", StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrWhiteSpace(activeSheetName) && !Tool.IsReservedOrReportSheet(activeSheetName))
                 {
-                    // 若当前处于分类表，则记录为当前激活分类
+                    // 若当前处于有效分类表，则记录为当前激活分类
                     info.ActiveCategoryName = activeSheetName;
                 }
 
                 int maxCatIndex = 0;
                 var existingNames = new List<string>();
 
-                // 遍历当前工作簿中所有的工作表
-                foreach (dynamic sheet in activeWb.Worksheets)
+                // 统一调用汇总展示分类明细方法提取全部已有分类表名称
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    string sName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
-                    // 排除系统辅助表 --硬编码--
-                    if (string.Equals(sName, "项目信息", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                    string sName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(sName)) continue;
 
                     // 记录已有分类表名
                     existingNames.Add(sName);
@@ -1026,7 +1015,7 @@ namespace ExcelAddInDemo
                     return new CategoryOperationResult { Success = false, Message = "【项目信息】是系统主表中枢，严禁删除！" };
                 }
 
-                // 查找目标工作表
+                // 查找目标工作表并统计有效分类表数量（排除系统保留表及隐藏模板表）
                 dynamic? sheetToDelete = null;
                 int totalCatSheets = 0;
                 foreach (dynamic ws in activeWb.Worksheets)
@@ -1036,9 +1025,12 @@ namespace ExcelAddInDemo
                     {
                         sheetToDelete = ws;
                     }
-                    if (!string.Equals(name, "项目信息", StringComparison.OrdinalIgnoreCase))
+                    // 仅统计非保留且非极深隐藏的真实分类工作表
+                    if (!string.IsNullOrWhiteSpace(name) && !Tool.IsReservedOrReportSheet(name))
                     {
-                        totalCatSheets++;
+                        bool isVeryHidden = false;
+                        try { isVeryHidden = Convert.ToInt32(ws.Visible) == 2; } catch { }
+                        if (!isVeryHidden) totalCatSheets++;
                     }
                 }
 
@@ -1072,16 +1064,22 @@ namespace ExcelAddInDemo
                         _copiedCategorySheetName = string.Empty;
                     }
 
-                    // 3. 激活第一个剩余的分类工作表或项目信息表
+                    // 3. 激活第一个剩余的可见分类工作表或项目信息表
                     try
                     {
                         foreach (dynamic ws in activeWb.Worksheets)
                         {
                             string wName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                            if (!string.Equals(wName, "项目信息", StringComparison.OrdinalIgnoreCase))
+                            // 跳过系统保留表及极深隐藏模板表
+                            if (!string.IsNullOrWhiteSpace(wName) && !Tool.IsReservedOrReportSheet(wName))
                             {
-                                ws.Activate();
-                                break;
+                                bool isVeryHidden = false;
+                                try { isVeryHidden = Convert.ToInt32(ws.Visible) == 2; } catch { }
+                                if (!isVeryHidden)
+                                {
+                                    ws.Activate();
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1182,19 +1180,12 @@ namespace ExcelAddInDemo
                 }
                 catch { }
 
-                // 系统保留工作表黑名单 (严禁作为分类删除) --硬编码: 系统保留表名--
-                var reservedSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    "项目信息", "封面", "元件汇总表", "材料分布表",
-                    "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理"
-                };
-
-                // 收集工作簿中现存的所有有效分类工作表名称集合
+                // 统一调用汇总展示分类明细方法收集现存有效分类工作表名称集合（自动过滤保留表及 _CabinetTemplate_）
                 var existingCategorySheetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (dynamic ws in activeWb.Worksheets)
+                foreach (var cat in GetCategorySheetsWithCabinetCount())
                 {
-                    string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    if (!string.IsNullOrWhiteSpace(wsName) && !reservedSheets.Contains(wsName))
+                    string wsName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(wsName))
                     {
                         existingCategorySheetNames.Add(wsName);
                     }
@@ -1383,23 +1374,8 @@ namespace ExcelAddInDemo
 
                 dynamic activeWb = app.ActiveWorkbook;
 
-                // 系统保留工作表黑名单
-                var reservedSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    "项目信息", "封面", "元件汇总表", "材料分布表",
-                    "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理"
-                };
-
-                // 统计工作簿中当前现存有效分类表总数
-                int totalCatSheets = 0;
-                foreach (dynamic ws in activeWb.Worksheets)
-                {
-                    string name = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    if (!string.IsNullOrWhiteSpace(name) && !reservedSheets.Contains(name))
-                    {
-                        totalCatSheets++;
-                    }
-                }
+                // 统一调用汇总展示分类明细方法统计当前现存有效分类表总数
+                int totalCatSheets = GetCategorySheetsWithCabinetCount().Count;
 
                 // 校验项目内分类表保有量：若删除了真实分类表，删除后必须至少保留一个有效分类工作表
                 if (validCatNames.Count > 0 && (totalCatSheets - validCatNames.Count < 1))
@@ -1497,13 +1473,19 @@ namespace ExcelAddInDemo
                         }
                         else
                         {
+                            // 遍历工作表激活首个非保留且可见的分类工作表
                             foreach (dynamic ws in activeWb.Worksheets)
                             {
                                 string wName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                                if (!reservedSheets.Contains(wName))
+                                if (!string.IsNullOrWhiteSpace(wName) && !Tool.IsReservedOrReportSheet(wName))
                                 {
-                                    ws.Activate();
-                                    break;
+                                    bool isVeryHidden = false;
+                                    try { isVeryHidden = Convert.ToInt32(ws.Visible) == 2; } catch { }
+                                    if (!isVeryHidden)
+                                    {
+                                        ws.Activate();
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -2744,25 +2726,8 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 统计工作簿中除系统主表外的分类表总数
-                dynamic wb = app.ActiveWorkbook;
-                int catCount = 0;
-                // 系统保留表黑名单 --硬编码: 系统保留表名--
-                var reservedSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    "项目信息", "封面", "元件汇总表", "材料分布表",
-                    "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理"
-                };
-
-                // 遍历统计有效分类工作表
-                foreach (dynamic ws in wb.Worksheets)
-                {
-                    string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    if (!string.IsNullOrWhiteSpace(wsName) && !reservedSheets.Contains(wsName))
-                    {
-                        catCount++;
-                    }
-                }
+                // 统一调用汇总展示分类明细方法统计有效分类工作表数量
+                int catCount = GetCategorySheetsWithCabinetCount().Count;
 
                 // 规则 9 守门：必须至少存在 2 个分类工作表才能进行合并
                 if (catCount < 2)
@@ -2811,19 +2776,17 @@ namespace ExcelAddInDemo
                 dynamic? activeSheet = app.ActiveSheet;
                 string activeSheetName = Convert.ToString(activeSheet?.Name)?.Trim() ?? string.Empty;
 
-                // 系统保留工作表黑名单 --硬编码: 系统保留表名--
-                var reservedSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                // 统一调用汇总展示分类明细方法获取全部有效分类工作表
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    "项目信息", "封面", "元件汇总表", "材料分布表",
-                    "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理"
-                };
+                    string wsName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(wsName)) continue;
 
-                // 遍历收集有效分类工作表
-                foreach (dynamic ws in wb.Worksheets)
-                {
-                    string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    // 跳过空白表名与系统保留表
-                    if (string.IsNullOrWhiteSpace(wsName) || reservedSheets.Contains(wsName)) continue;
+                    // 按分类名定位工作表 COM 对象
+                    dynamic? ws = null;
+                    try { ws = wb.Worksheets[wsName]; } catch { }
+                    if (ws == null) continue;
 
                     // 实例化单分类摘要 DTO
                     var item = new CategoryBriefSummaryDto

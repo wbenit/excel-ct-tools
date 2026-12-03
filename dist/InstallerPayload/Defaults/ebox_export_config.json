@@ -1,0 +1,67 @@
+﻿{
+  "HoleDiameter": 23.0,
+  "HolePitch": 70.0,
+  "RowPitch": 70.0,
+  "GroupPitch": 70.0,
+  "SideMargin": 90.0,
+  "TopMargin": 150.0,
+  "BoxGap": 300.0,
+  "MaxRowWidth": 8000.0,
+  "RowGap": 600.0,
+  "DoubleDoorWidth": 1000.0,
+  "DoorGap": 2.0,
+  "DimOffset": 80.0,
+  "TextOffsetY": 60.0,
+  "TextLineSpacing": 75.0,
+  "OutlineLayerName": "1轮廓线层",
+  "DimLayerName": "6尺寸标标注层",
+  "ModelTextLayerName": "壳体",
+  "IdTextLayerName": "1",
+  "CustomHoleDwgDir": "D:\\CAD_Lib\\CustomHoles",
+  "SmFilePath": "E:\\BaiduNetdiskWorkspace\\BaseData\\新库\\说明.dwg",
+  "GroupDefinitions": {
+    "圆2": [
+      "2"
+    ],
+    "圆3": [
+      "3"
+    ],
+    "圆5": [
+      "L2",
+      "3"
+    ],
+    "圆6": [
+      "3",
+      "3"
+    ],
+    "圆7": [
+      "2",
+      "2",
+      "3"
+    ],
+    "圆9": [
+      "1",
+      "4",
+      "4"
+    ]
+  },
+  "RoundHoleNames": [
+    "按钮",
+    "指示灯",
+    "旋钮",
+    "蜂鸣器",
+    "信号灯",
+    "转换开关",
+    "急停",
+    "钥匙开关"
+  ],
+  "OnlyOnce": false,
+  "DrawSideViewWithDoor": true,
+  "CabinetBeamDepth": 110.0,
+  "SummaryKeywords": [
+    "暗",
+    "明",
+    "落地",
+    "IP65"
+  ]
+}

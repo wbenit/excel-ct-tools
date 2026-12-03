@@ -1229,9 +1229,15 @@
                 else if (response.action === 'onSummaryUpdated') {
                   updating.value = false;
                   if (response.success) {
+                    // 成功时由宿主关闭窗体并弹出原生统计提示框
                     ElMessage.success(response.message || '一键更新成功！');
                   } else {
-                    ElMessage.warning(response.message || '一键更新操作未完成');
+                    // 失败时保留汇总表与窗体，延长提示时长方便用户查看完整报错原因
+                    ElMessage.warning({
+                      message: response.message || '一键更新操作未完成',
+                      duration: 5000,
+                      showClose: true
+                    });
                   }
                 }
                 // 4. 列隐藏状态加载返回

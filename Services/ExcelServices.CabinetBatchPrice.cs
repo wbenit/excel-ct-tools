@@ -110,15 +110,11 @@ namespace ExcelAddInDemo
                 // 记录当前活动分类工作表名称
                 result.CurrentSheetName = Convert.ToString(activeSheet?.Name)?.Trim() ?? string.Empty;
 
-                // 收集全项目所有非系统辅助分类工作表
-                var allCategorySheets = new List<string>();
-                foreach (dynamic ws in activeWb.Worksheets)
-                {
-                    string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    // 过滤排除系统保留表 (如 项目信息, 汇总表, 字典表等)
-                    if (IsSystemAuxiliarySheet(wsName)) continue;
-                    allCategorySheets.Add(wsName);
-                }
+                // 统一调用汇总展示分类明细方法，收集全项目有效分类工作表
+                var allCategorySheets = GetCategorySheetsWithCabinetCount()
+                    .Select(c => c.SheetName)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .ToList();
                 result.AvailableSheets = allCategorySheets;
 
                 // 确定待扫描的工作表清单

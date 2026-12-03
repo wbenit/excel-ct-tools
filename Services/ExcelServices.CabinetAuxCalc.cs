@@ -3222,6 +3222,12 @@ namespace ExcelAddInDemo
                     return (false, scanData.CabinetName, $"箱柜【{scanData.CabinetName}】推导计算失败。");
                 }
 
+                // 扣减「辅材壳体填写」模块当日试用次数（正式授权离线放行）
+                if (!Auth.AuxBoxQuotaGuard.TryPrepareAndConsumeSingle("write_single_cabinet", out string quotaErr))
+                {
+                    return (false, scanData.CabinetName, quotaErr);
+                }
+
                 // 将计算结果与动态算式公式批量回写至 Excel
                 bool ok = WriteCabinetCalcResultToSheet(ws, scanData, result, rules);
                 if (ok)
@@ -3463,11 +3469,13 @@ namespace ExcelAddInDemo
         /// <param name="ws">目标分类工作表</param>
         /// <param name="rules">定额与规则实体</param>
         /// <param name="onProgress">阶段进度通知委托 (百分比, 状态描述)</param>
+        /// <param name="skipQuotaCheck">是否跳过内部额度扣减（供全工作簿批量更新外层统一扣减一次使用）</param>
         /// <returns>CabinetAuxBatchUpdateReport 汇总报告</returns>
         public static CabinetAuxBatchUpdateReport UpdateCurrentCategoryAuxAndShellWithReport(
             Worksheet ws,
             QuotationRules rules,
-            Action<int, string>? onProgress = null)
+            Action<int, string>? onProgress = null,
+            bool skipQuotaCheck = false)
         {
             // 初始化失败默认报告
             if (ws == null)
@@ -3540,6 +3548,12 @@ namespace ExcelAddInDemo
                         Success = false,
                         Message = $"工作表【{ws.Name}】中未检测到有效的明细箱柜。"
                     };
+                }
+
+                // 非外层全工作簿调度时，在此扣减当前分类更新的 1 次额度（正式授权离线放行）
+                if (!skipQuotaCheck && !Auth.AuxBoxQuotaGuard.TryPrepareAndConsumeSingle("update_current_category", out string quotaErr))
+                {
+                    return new CabinetAuxBatchUpdateReport { Success = false, Message = quotaErr };
                 }
 
                 // 核心法则: 按照 Det 物理行号从大到小倒序排列 (自底向上遍历)
@@ -3714,6 +3728,12 @@ namespace ExcelAddInDemo
                     return new CabinetAuxBatchUpdateReport { Success = false, Message = "未在工作簿中检测到可更新的有效分类表。" };
                 }
 
+                // 全工作簿批量更新统一在外层扣减 1 次额度，避免按工作表循环重复扣次
+                if (!Auth.AuxBoxQuotaGuard.TryPrepareAndConsumeSingle("update_all_categories", out string quotaErr))
+                {
+                    return new CabinetAuxBatchUpdateReport { Success = false, Message = quotaErr };
+                }
+
                 // 逐个分类表执行批量倒序更新与公式回写
                 for (int sIdx = 0; sIdx < sheetTotal; sIdx++)
                 {
@@ -3724,14 +3744,14 @@ namespace ExcelAddInDemo
                     {
                         // 直接在目标工作表对象上更新，免除跨表切表 Activate 开销
                         int currentSheetIndex = sIdx;
-                        // 调用当前分类表的批量更新方法并平滑聚合全局进度
+                        // 调用当前分类表的批量更新方法（跳过内层重复扣次）并平滑聚合全局进度
                         var categoryResult = UpdateCurrentCategoryAuxAndShellWithReport(ws, rules, (subPercent, subMsg) =>
                         {
                             // 全局百分比 = (已完成表数 / 总表数) * 100 + (单表百分比 / 总表数)
                             int globalPercent = (int)Math.Round(((double)currentSheetIndex / sheetTotal * 100.0) + ((double)subPercent / sheetTotal));
                             if (globalPercent > 99) globalPercent = 99;
                             onProgress?.Invoke(globalPercent, $"[{wsName}] ({currentSheetIndex + 1}/{sheetTotal}): {subMsg}");
-                        });
+                        }, skipQuotaCheck: true);
 
                         if (categoryResult.Success && categoryResult.UpdatedCabinets > 0)
                         {

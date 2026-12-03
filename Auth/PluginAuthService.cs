@@ -43,6 +43,11 @@ namespace ExcelAddInDemo.Auth
         private string _lastErrorMessage = "请先登录并激活鑫壬报价授权";
 
         /// <summary>
+        /// 认证会话变更事件（登录、注销、心跳刷新后触发，供模块额度缓存同步清理）
+        /// </summary>
+        public event Action? AuthSessionChanged;
+
+        /// <summary>
         /// 私有构造函数
         /// </summary>
         private PluginAuthService()
@@ -129,6 +134,8 @@ namespace ExcelAddInDemo.Auth
                         _lastErrorMessage = "已通过本地安全租约验证";
                     }
                     StartHeartbeatTimer(cfg.HeartbeatIntervalMinutes);
+                    // 通知订阅方会话已恢复
+                    NotifyAuthSessionChanged();
                     // 后台静默校验是否被管理员冻结或异地顶号
                     _ = Task.Run(() => HeartbeatOnceAsync());
                 }
@@ -159,6 +166,205 @@ namespace ExcelAddInDemo.Auth
             }
             catch { }
             return false;
+        }
+
+        /// <summary>
+        /// 获取当前登录账号文本（未登录时返回空字符串）
+        /// </summary>
+        public string CurrentAccount
+        {
+            get
+            {
+                // 加锁读取当前内存会话账号
+                lock (_lockObj) { return _currentSession?.Account ?? string.Empty; }
+            }
+        }
+
+        /// <summary>
+        /// 获取当前生效的客户端授权配置模型
+        /// </summary>
+        public AuthConfigModel GetAuthConfig()
+        {
+            // 统一复用内部配置加载逻辑
+            return LoadAuthConfig();
+        }
+
+        /// <summary>
+        /// 尝试提取当前已授权会话的鉴权请求头上下文；未授权时自动弹出登录窗并返回 false
+        /// </summary>
+        public bool TryGetAuthorizedContext(
+            out string jwtToken,
+            out string deviceHwid,
+            out string sessionId,
+            out string pluginCode,
+            out string reason)
+        {
+            // 初始化输出参数为空字符串
+            jwtToken = string.Empty;
+            deviceHwid = string.Empty;
+            sessionId = string.Empty;
+            pluginCode = string.Empty;
+            reason = string.Empty;
+
+            // 先执行基础授权校验，未登录时自动引导登录
+            if (!EnsureAuthorized())
+            {
+                reason = _lastErrorMessage;
+                return false;
+            }
+
+            // 加锁读取内存会话中的 JWT、设备指纹与会话编号
+            lock (_lockObj)
+            {
+                if (_currentSession == null || string.IsNullOrWhiteSpace(_currentSession.JwtToken))
+                {
+                    // 会话令牌缺失时引导重新登录
+                    reason = "当前登录会话令牌缺失，请重新登录";
+                    try { ExcelServices.ShowLoginDialog(); } catch { }
+                    return false;
+                }
+
+                // 加载配置中的插件编码并组装返回上下文
+                var cfg = LoadAuthConfig();
+                jwtToken = _currentSession.JwtToken;
+                deviceHwid = !string.IsNullOrWhiteSpace(_currentSession.DeviceHwid)
+                    ? _currentSession.DeviceHwid
+                    : HardwareFingerprint.GetDeviceHwid();
+                sessionId = _currentSession.SessionId ?? string.Empty;
+                pluginCode = cfg.PluginCode ?? string.Empty;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 静默读取当前已授权会话请求头上下文（未授权时不弹出登录窗口）
+        /// </summary>
+        public bool TryGetAuthorizedContextNoPrompt(
+            out string jwtToken,
+            out string deviceHwid,
+            out string sessionId,
+            out string pluginCode)
+        {
+            // 初始化输出参数为空字符串
+            jwtToken = string.Empty;
+            deviceHwid = string.Empty;
+            sessionId = string.Empty;
+            pluginCode = string.Empty;
+
+            // 先校验离线租约是否有效，无效直接返回而不弹窗打扰
+            if (!IsAuthorized)
+                return false;
+
+            // 加锁读取内存会话和设备硬件指纹
+            lock (_lockObj)
+            {
+                if (_currentSession == null || string.IsNullOrWhiteSpace(_currentSession.JwtToken))
+                    return false;
+
+                // 加载配置读取插件编码并返回上下文
+                var cfg = LoadAuthConfig();
+                jwtToken = _currentSession.JwtToken;
+                deviceHwid = !string.IsNullOrWhiteSpace(_currentSession.DeviceHwid)
+                    ? _currentSession.DeviceHwid
+                    : HardwareFingerprint.GetDeviceHwid();
+                sessionId = _currentSession.SessionId ?? string.Empty;
+                pluginCode = cfg.PluginCode ?? string.Empty;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 检查当前离线租约是否已正式开通指定细粒度功能模块（如 excel_auto_aux_box）
+        /// </summary>
+        public bool HasFeatureModule(string featureCode)
+        {
+            // 模块编码为空时直接判定未开通
+            if (string.IsNullOrWhiteSpace(featureCode))
+                return false;
+
+            // 读取当前有效租约中的功能权限配置 JSON
+            string? featuresJson;
+            lock (_lockObj)
+            {
+                featuresJson = _currentLease?.FeaturesJson;
+            }
+            if (string.IsNullOrWhiteSpace(featuresJson))
+                return false;
+
+            try
+            {
+                // 兼容数组 ["excel_auto_aux_box"]、对象 {"excel_auto_aux_box":true} 与嵌套 {"modules":[...]}
+                using var doc = JsonDocument.Parse(featuresJson);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Array)
+                {
+                    // 遍历字符串数组忽略大小写比对模块编码
+                    foreach (var item in root.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.String &&
+                            string.Equals(item.GetString()?.Trim(), featureCode, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    return false;
+                }
+
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    // 优先检查对象直接以模块编码命名的布尔开关
+                    foreach (var prop in root.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, featureCode, StringComparison.OrdinalIgnoreCase) &&
+                            (prop.Value.ValueKind == JsonValueKind.True || prop.Value.ValueKind == JsonValueKind.False))
+                        {
+                            return prop.Value.GetBoolean();
+                        }
+                    }
+
+                    // 其次检查常见的 modules / features 嵌套数组字段
+                    foreach (var prop in root.EnumerateObject())
+                    {
+                        if ((string.Equals(prop.Name, "modules", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(prop.Name, "features", StringComparison.OrdinalIgnoreCase)) &&
+                            prop.Value.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in prop.Value.EnumerateArray())
+                            {
+                                if (item.ValueKind == JsonValueKind.String &&
+                                    string.Equals(item.GetString()?.Trim(), featureCode, StringComparison.OrdinalIgnoreCase))
+                                    return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // 租约功能字段解析异常时保守降级为未开通正式模块
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 处理云端业务接口返回的 401/403 未授权状态：吊销本地会话并弹出登录窗口
+        /// </summary>
+        public void HandleUnauthorizedResponse(string reason)
+        {
+            // 组装友好的中文授权过期提示
+            string msg = string.IsNullOrWhiteSpace(reason) ? "登录状态已失效或权限不足，请重新登录" : reason;
+            // 清理本地租约缓存避免反复拦截死循环
+            RevokeLocalSession(msg);
+            // 弹出登录界面引导重新激活
+            try
+            {
+                System.Windows.Forms.MessageBox.Show(
+                    msg,
+                    "鑫壬报价授权提示",
+                    System.Windows.Forms.MessageBoxButtons.OK,
+                    System.Windows.Forms.MessageBoxIcon.Information);
+                ExcelServices.ShowLoginDialog();
+            }
+            catch { }
         }
 
         /// <summary>
@@ -243,6 +449,8 @@ namespace ExcelAddInDemo.Auth
                     _lastErrorMessage = "登录并授权成功";
                 }
                 StartHeartbeatTimer(cfg.HeartbeatIntervalMinutes);
+                // 通知订阅方会话已更新
+                NotifyAuthSessionChanged();
                 return (true, "授权校验通过");
             }
             catch (Exception ex)
@@ -435,6 +643,21 @@ namespace ExcelAddInDemo.Auth
                 _heartbeatTimer = null;
                 string cachePath = GetCacheFilePath();
                 if (File.Exists(cachePath)) File.Delete(cachePath);
+            }
+            catch { }
+            // 广播会话注销或失效通知
+            NotifyAuthSessionChanged();
+        }
+
+        /// <summary>
+        /// 安全触发认证会话变更事件通知
+        /// </summary>
+        private void NotifyAuthSessionChanged()
+        {
+            try
+            {
+                // 通知模块额度客户端清理或刷新缓存
+                AuthSessionChanged?.Invoke();
             }
             catch { }
         }

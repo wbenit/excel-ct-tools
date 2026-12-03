@@ -97,24 +97,17 @@ namespace ExcelAddInDemo
                 // 预置默认的【元件】标签 (元器件行 Q 列固定为元件)
                 tagAggDict["元件"] = (0m, false, 0, "component");
 
-                // 遍历活动工作簿中的所有工作表
-                foreach (dynamic sheet in activeWb.Worksheets)
+                // 统一调用汇总展示分类方法，过滤系统保留表及隐藏模板表 _CabinetTemplate_
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    // 获取工作表名称
-                    string sheetName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
+                    // 获取分类工作表名称并定位工作表 COM 对象
+                    string sheetName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (string.IsNullOrEmpty(sheetName)) continue;
 
-                    // 排除系统辅助保留表 --硬编码--
-                    if (string.Equals(sheetName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "元件汇总调价清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "屏柜分项表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sheetName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                    dynamic? sheet = null;
+                    try { sheet = activeWb.Worksheets[sheetName]; } catch { }
+                    if (sheet == null) continue;
 
                     // 规则 8: 操作前强制自愈并校准当前分类表的 4 个定义名称
                     try
@@ -124,14 +117,14 @@ namespace ExcelAddInDemo
                     catch { }
 
                     // 调用公共方法读取当前分类表的有效箱柜锚点字典 (规则 6)
-                    var validCabinets = Tool.GetSheetValidCabinets(sheet, activeWb);
+                    var validCabinets = Tool.GetSheetValidCabinets((object)sheet, (object)activeWb);
                     if (validCabinets == null || validCabinets.Count == 0)
                     {
                         continue;
                     }
 
-                    // 统计当前分类表的有效箱柜数量
-                    int cabCount = validCabinets.Count;
+                    // 统计当前分类表的有效箱柜数量（优先沿用汇总展示的统一台数口径）
+                    int cabCount = cat.CabinetCount > 0 ? cat.CabinetCount : validCabinets.Count;
 
                     // 规则 7: 单次 COM 调用抓取该分类表整表矩形数据矩阵到内存 (0 次频繁 COM 交互)
                     int maxUsedRow = 200;

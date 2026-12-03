@@ -39,7 +39,7 @@ namespace ExcelAddInDemo
                 // 提取工程项目名称 (默认取工作簿文件名)
                 string projectName = Path.GetFileNameWithoutExtension(Convert.ToString(activeWb.Name) ?? "");
 
-                // 遍历活动工作簿下的所有工作表
+                // 遍历检测【人工清单】及读取【项目信息】工程名称
                 foreach (dynamic sheet in activeWb.Worksheets)
                 {
                     // 获取工作表名称并清洗两端空白
@@ -49,6 +49,7 @@ namespace ExcelAddInDemo
                     if (string.Equals(sName, "人工清单", StringComparison.OrdinalIgnoreCase))
                     {
                         initData.HasExistingLaborList = true;
+                        continue;
                     }
 
                     // 尝试从【项目信息】工作表 B5 单元格提取工程项目名称 --硬编码: B5 项目名称单元格--
@@ -61,61 +62,21 @@ namespace ExcelAddInDemo
                         }
                         catch { }
                     }
+                }
 
-                    // 排除系统保留与非分类工作表 --硬编码: 系统保留表名--
-                    if (string.Equals(sName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "采购清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "领料清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "人工清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
+                // 统一调用汇总展示分类明细方法，仅纳入包含有效箱柜的分类表
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
+                {
+                    if (cat.CabinetCount <= 0) continue;
+
+                    // 添加至人工清单可选分类列表中
+                    initData.Categories.Add(new LaborListCategoryDto
                     {
-                        continue;
-                    }
-
-                    // 白名单安全守门校验：是否为分类表
-                    if (!Tool.IsProjectCategorySheet(sheet)) continue;
-
-                    // 规则 8: 校验前确保规则 6 拓扑健康
-                    Tool.FixAndFillCabinetNamesForSheet(sheet);
-
-                    // 提取当前分类表下有效箱柜列表
-                    var validCabinets = Tool.GetSheetValidCabinets(sheet, activeWb);
-                    // 仅统计汇总行具有有效数量 (> 0) 的箱柜
-                    int cabCount = 0;
-                    if (validCabinets != null && validCabinets.Count > 0)
-                    {
-                        // 遍历各个箱柜检测汇总行数量
-                        foreach (var kvp in validCabinets)
-                        {
-                            // 检查是否存在汇总行锚点
-                            if (kvp.Value.Sum != null)
-                            {
-                                int sRow = Convert.ToInt32(kvp.Value.Sum.Row);
-                                // 读取汇总行 F 列 (第 6 列) 数量
-                                object? qVal = sheet.Cells[sRow, 6].Value2;
-                                if (qVal != null && decimal.TryParse(Convert.ToString(qVal)?.Trim(), out decimal q) && q > 0)
-                                {
-                                    // 仅当数量存在且大于 0 时计入
-                                    cabCount++;
-                                }
-                            }
-                        }
-                    }
-
-                    // 若该分类下存在箱柜，添加至返回列表中
-                    if (cabCount > 0)
-                    {
-                        initData.Categories.Add(new LaborListCategoryDto
-                        {
-                            SheetName = sName,
-                            CabinetCount = cabCount,
-                            IsSelected = true
-                        });
-                    }
+                        SheetName = cat.SheetName,
+                        CabinetCount = cat.CabinetCount,
+                        IsSelected = cat.IsSelected
+                    });
                 }
 
                 // 回填提取到的项目名称

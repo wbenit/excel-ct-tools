@@ -270,17 +270,6 @@ namespace ExcelAddInDemo
                 var candidateSheetNames = new List<string>();
                 var sheetsWithCabinets = new List<string>();
 
-                // 1. 若当前工作簿为成套报价工程工作簿，优先读取项目信息登记的分类表白名单
-                HashSet<string> projectCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    if (Tool.IsProjectWorkbook(wb))
-                    {
-                        projectCategories = Tool.GetProjectCategorySheetNames(wb);
-                    }
-                }
-                catch { }
-
                 // 获取当前活动工作表名称
                 string currentActiveSheetName = "";
                 try
@@ -290,53 +279,19 @@ namespace ExcelAddInDemo
                 }
                 catch { }
 
-                // 遍历工作簿中的所有工作表 (使用 dynamic 避免图表工作表等强转 COM 失败)
-                foreach (dynamic ws in wb.Worksheets)
+                // 统一调用汇总展示分类明细方法获取合法分类表清单
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    string sName = "";
-                    try { sName = Convert.ToString(ws.Name)?.Trim() ?? ""; } catch { }
+                    string sName = cat.SheetName?.Trim() ?? "";
                     if (string.IsNullOrWhiteSpace(sName)) continue;
 
-                    // 排除系统保留与报表工作表 (项目信息、清单、封面、调价等)
-                    if (Tool.IsReservedOrReportSheet(sName) ||
-                        sName.Contains("清单") ||
-                        sName.Contains("项目信息") ||
-                        sName.Contains("成品交接") ||
-                        sName.Contains("调价") ||
-                        sName.Contains("封面"))
+                    // 加入候选分类工作表列表
+                    candidateSheetNames.Add(sName);
+                    // 记录存在有效箱柜的分类表用于默认优先选中
+                    if (cat.CabinetCount > 0)
                     {
-                        continue;
-                    }
-
-                    // 若登记在工程白名单中，或者未定义白名单 (普通工作簿放行所有非保留表)
-                    if (projectCategories.Count == 0 || projectCategories.Contains(sName))
-                    {
-                        candidateSheetNames.Add(sName);
-                        // 探测该工作表是否有箱柜锚点 (规则 6 架构)
-                        try
-                        {
-                            var validCabs = Tool.GetSheetValidCabinets(ws, wb);
-                            if (validCabs != null && validCabs.Count > 0)
-                            {
-                                sheetsWithCabinets.Add(sName);
-                            }
-                        }
-                        catch { }
-                    }
-                }
-
-                // 容错兜底：若白名单过滤后无任何表，但工作簿存在非保留表，全量放行非保留表
-                if (candidateSheetNames.Count == 0)
-                {
-                    foreach (dynamic ws in wb.Worksheets)
-                    {
-                        string sName = "";
-                        try { sName = Convert.ToString(ws.Name)?.Trim() ?? ""; } catch { }
-                        if (string.IsNullOrWhiteSpace(sName)) continue;
-                        if (!Tool.IsReservedOrReportSheet(sName))
-                        {
-                            candidateSheetNames.Add(sName);
-                        }
+                        sheetsWithCabinets.Add(sName);
                     }
                 }
 

@@ -73,23 +73,20 @@ namespace ExcelAddInDemo
                 }
                 catch { }
 
-                // 遍历工作簿全部工作表，筛选出标准分类明细表
-                foreach (dynamic ws in activeWb.Worksheets)
+                // 统一调用汇总展示分类明细方法获取合法分类工作表清单
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    if (Tool.IsProjectCategorySheet(ws, activeWb))
+                    string wsName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (string.IsNullOrEmpty(wsName)) continue;
+
+                    // 加入标准分类明细表清单
+                    categorySheets.Add(wsName);
+                    // 仅当当前活动工作表属于标准分类明细表时才标记为默认选中
+                    if (!string.IsNullOrEmpty(currentActiveName) &&
+                        string.Equals(wsName, currentActiveName, StringComparison.OrdinalIgnoreCase))
                     {
-                        string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                        if (!string.IsNullOrEmpty(wsName))
-                        {
-                            // 加入标准分类明细表清单
-                            categorySheets.Add(wsName);
-                            // 仅当当前活动工作表属于标准分类明细表时才标记为默认选中
-                            if (!string.IsNullOrEmpty(currentActiveName) &&
-                                string.Equals(wsName, currentActiveName, StringComparison.OrdinalIgnoreCase))
-                            {
-                                activeCategorySheetName = wsName;
-                            }
-                        }
+                        activeCategorySheetName = wsName;
                     }
                 }
             }

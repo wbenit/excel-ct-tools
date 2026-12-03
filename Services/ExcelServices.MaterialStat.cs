@@ -53,83 +53,27 @@ namespace ExcelAddInDemo
                 dynamic? activeWb = app.ActiveWorkbook;
                 if (activeWb == null) return initData;
 
-                // 遍历活动工作簿下的所有工作表
+                // 轻量检测当前工作簿是否已包含【采购清单】工作表 --硬编码: 系统工作表名称--
                 foreach (dynamic sheet in activeWb.Worksheets)
                 {
-                    // 获取工作表名称并清洗两端空白
                     string sName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
-
-                    // 检查是否已包含【采购清单】工作表 --硬编码: 系统工作表名称--
                     if (string.Equals(sName, "采购清单", StringComparison.OrdinalIgnoreCase))
                     {
                         initData.HasExistingPurchaseList = true;
+                        break;
                     }
+                }
 
-                    // 排除系统保留工作表 --硬编码: 系统保留表名--
-                    if (string.Equals(sName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "采购清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "领料清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "人工清单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "成品交接单", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "尺寸安装方式", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "9x41标签", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "二次元器件汇总", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(sName, "元器件数据管理", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    // 白名单安全守门校验
-                    if (!Tool.IsProjectCategorySheet(sheet)) continue;
-
-                    // 规则 8: 校验前确保规则 6 拓扑健康
-                    Tool.FixAndFillCabinetNamesForSheet(sheet);
-
-                    // 提取当前分类表下有效箱柜列表
-                    var validCabinets = Tool.GetSheetValidCabinets(sheet, activeWb);
-                    // 初始化有效箱柜统计计数
-                    int cabCount = 0;
-                    if (validCabinets != null && validCabinets.Count > 0)
-                    {
-                        // 遍历各个箱柜检测顶部汇总行数量
-                        for (int i = 0; i < validCabinets.Count; i++)
-                        {
-                            var cabAnchor = validCabinets[i].Value;
-                            // 校验是否存在汇总行锚点
-                            if (cabAnchor.Sum != null)
-                            {
-                                int sumRow = Convert.ToInt32(cabAnchor.Sum.Row);
-                                // 规则 7: 一次性读取汇总行第 1~10 列至内存二维数组
-                                dynamic sumRange = sheet.Range[sheet.Cells[sumRow, 1], sheet.Cells[sumRow, 10]];
-                                object[,]? sumMatrix = sumRange.Value2 as object[,];
-
-                                if (sumMatrix != null)
-                                {
-                                    // F 列对应第 6 列 (箱柜数量)，备选第 5 列 E 列
-                                    object qVal = sumMatrix[1, 6] ?? sumMatrix[1, 5];
-                                    // 核心判定：未填写、为null、空白文本、解析失败或数值<=0，均视作无数量跳过
-                                    if (qVal == null || !decimal.TryParse(Convert.ToString(qVal)?.Trim(), out decimal q) || q <= 0)
-                                    {
-                                        // 汇总行无数量或明确<=0直接跳过不计入有效箱柜
-                                        continue;
-                                    }
-                                }
-                            }
-                            // 累计有效箱柜数量
-                            cabCount++;
-                        }
-                    }
-
-                    // 添加至返回列表中
+                // 统一调用汇总展示分类明细方法，避免各处独立过滤遗漏隐藏模板表
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
+                {
+                    // 映射至材料统计分类 DTO
                     initData.Categories.Add(new MaterialStatCategoryDto
                     {
-                        SheetName = sName,
-                        CabinetCount = cabCount,
-                        IsSelected = true
+                        SheetName = cat.SheetName,
+                        CabinetCount = cat.CabinetCount,
+                        IsSelected = cat.IsSelected
                     });
                 }
             }

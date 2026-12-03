@@ -29,13 +29,17 @@ namespace ExcelAddInDemo
 
                 string activeSheetName = Convert.ToString(app.ActiveSheet?.Name)?.Trim() ?? string.Empty;
 
-                foreach (dynamic sheet in activeWb.Worksheets)
+                // 统一调用汇总展示分类明细方法，过滤系统保留表及隐藏模板表
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    string sName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
-                    if (string.IsNullOrEmpty(sName) || string.Equals(sName, "项目信息", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                    string sName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (string.IsNullOrEmpty(sName)) continue;
+
+                    // 安全获取对应分类工作表 COM 实例
+                    dynamic? sheet = null;
+                    try { sheet = activeWb.Worksheets[sName]; } catch { }
+                    if (sheet == null) continue;
 
                     dynamic used = sheet.UsedRange;
                     if (used == null) continue;
@@ -50,8 +54,8 @@ namespace ExcelAddInDemo
                     int headerRow = FindQuoteHeaderRow(values, rowCount, colCount);
                     if (headerRow > 0)
                     {
-                        // 统计该表有效箱柜数量
-                        int count = CountValidCabinetsInSheet(values, rowCount, colCount, headerRow);
+                        // 统计该表有效箱柜数量，优先沿用汇总展示的统一台数口径
+                        int count = cat.CabinetCount > 0 ? cat.CabinetCount : CountValidCabinetsInSheet(values, rowCount, colCount, headerRow);
                         sheetList.Add(new QuoteSheetInfoDto
                         {
                             Name = sName,

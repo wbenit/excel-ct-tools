@@ -108,25 +108,20 @@ namespace ExcelAddInDemo
                     LogHelper.WriteLog($"[TenderReport] 读取项目信息工作表异常: {exInfo.Message}");
                 }
 
-                // 2. 遍历所有工作表，提取有效分类及箱柜基础台数统计
-                foreach (dynamic sheet in activeWb.Worksheets)
+                // 2. 统一调用汇总展示分类方法，提取全项目有效分类工作表（自动排除系统保留表与 _CabinetTemplate_ 隐藏模板表）
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    string sheetName = Convert.ToString(sheet.Name) ?? string.Empty;
-                    string trimmedName = sheetName.Trim();
+                    string sheetName = cat.SheetName?.Trim() ?? string.Empty;
+                    if (string.IsNullOrEmpty(sheetName)) continue;
 
-                    // 过滤已知的系统非分类辅助表 --硬编码--
-                    if (string.Equals(trimmedName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(trimmedName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(trimmedName, "汇总调价表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(trimmedName, "封面", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(trimmedName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(trimmedName, "屏柜分项表", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                    // 按分类名称定位工作表 COM 对象
+                    dynamic? sheet = null;
+                    try { sheet = activeWb.Worksheets[sheetName]; } catch { }
+                    if (sheet == null) continue;
 
                     // 调用全局通用工具方法提取当前表的有效箱柜锚点 (规则 6 / 规则 11)
-                    var validCabinets = Tool.GetSheetValidCabinets(sheet, activeWb);
+                    var validCabinets = Tool.GetSheetValidCabinets((object)sheet, (object)activeWb);
 
                     int cabTotalQty = 0;
                     decimal cabTotalAmount = 0;
@@ -224,11 +219,11 @@ namespace ExcelAddInDemo
                     }
                     else
                     {
-                        // 若未扫描到锚点但不是系统表，保留作为候选分类 (台数0) 供用户按需选勾
+                        // 若未扫描到锚点但属于有效分类工作表，复用汇总统计台数供用户按需选勾
                         categories.Add(new TenderReportCategoryGroup
                         {
                             CategoryName = sheetName,
-                            TotalCabinetCount = 0,
+                            TotalCabinetCount = cat.CabinetCount,
                             TotalAmount = 0,
                             IsSelected = true,
                             Cabinets = cabinetList

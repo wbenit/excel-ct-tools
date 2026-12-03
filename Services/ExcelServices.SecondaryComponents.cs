@@ -43,40 +43,22 @@ namespace ExcelAddInDemo
                 ReadWorkbookProjectAndCompanyInfo((object)activeWb, out string projectName, out string _);
                 initData.ProjectName = projectName;
 
-                // 遍历工作簿中全部工作表
-                foreach (dynamic sheet in activeWb.Worksheets)
+                // 轻量检测当前工作簿是否已存在【二次元器件汇总】工作表
+                initData.HasExistingSummarySheet = FindWorksheetByName(activeWb, SecondaryCompSheetName) != null;
+
+                // 统一调用汇总展示分类明细方法，仅纳入包含有效箱柜的分类表
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
                 {
-                    string sName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(sName)) continue;
+                    if (cat.CabinetCount <= 0) continue;
 
-                    // 检测是否已存在【二次元器件汇总】工作表
-                    if (string.Equals(sName, SecondaryCompSheetName, StringComparison.OrdinalIgnoreCase))
+                    // 收录有效分类表
+                    initData.Categories.Add(new SecondaryComponentCategoryDto
                     {
-                        initData.HasExistingSummarySheet = true;
-                        continue;
-                    }
-
-                    // 排除系统保留与非分类工作表
-                    if (IsNonCategoryReportSheet(sName)) continue;
-
-                    // 白名单守门校验是否为有效分类明细表
-                    if (!Tool.IsProjectCategorySheet((object)sheet)) continue;
-
-                    // 规则 8: 校验前确保箱柜定义名称拓扑健康
-                    Tool.FixAndFillCabinetNamesForSheet(sheet);
-
-                    // 统计当前分类表下汇总行数量 > 0 的有效箱柜台数
-                    int validCabCount = CountValidCabinetsInSheet(sheet, activeWb);
-                    if (validCabCount > 0)
-                    {
-                        // 收录有效分类表
-                        initData.Categories.Add(new SecondaryComponentCategoryDto
-                        {
-                            SheetName = sName,
-                            CabinetCount = validCabCount,
-                            IsSelected = true
-                        });
-                    }
+                        SheetName = cat.SheetName,
+                        CabinetCount = cat.CabinetCount,
+                        IsSelected = cat.IsSelected
+                    });
                 }
             }
             catch (Exception ex)

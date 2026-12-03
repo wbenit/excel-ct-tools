@@ -360,41 +360,17 @@ namespace ExcelAddInDemo.Forms
                                 // 读取当前工作表名称
                                 string currentSheetName = Convert.ToString(app?.ActiveSheet?.Name)?.Trim() ?? "";
 
-                                // 提取目标候选分类表名称列表 (自动排除当前表和系统保留表)
+                                // 统一调用汇总展示分类明细方法提取目标候选分类表名称列表（自动排除当前表及系统保留/隐藏模板表）
                                 var categorySheetNames = new List<string>();
-                                // 优先从项目白名单读取已登记分类表
-                                var projectSheets = Tool.GetProjectCategorySheetNames(wb);
-                                if (projectSheets != null && projectSheets.Count > 0)
+                                var summaryCategories = ExcelServices.GetCategorySheetsWithCabinetCount();
+                                foreach (var cat in summaryCategories)
                                 {
-                                    // 遍历白名单中的分类表
-                                    foreach (var sName in projectSheets)
+                                    string sName = cat.SheetName?.Trim() ?? "";
+                                    if (!string.IsNullOrEmpty(sName) &&
+                                        !string.Equals(sName, currentSheetName, StringComparison.OrdinalIgnoreCase))
                                     {
-                                        // 排除当前表以及系统保留/报表
-                                        if (!string.Equals(sName, currentSheetName, StringComparison.OrdinalIgnoreCase) &&
-                                            !Tool.IsReservedOrReportSheet(sName))
-                                        {
-                                            categorySheetNames.Add(sName);
-                                        }
-                                    }
-                                }
-                                else if (wb?.Worksheets != null)
-                                {
-                                    // 兜底方案：遍历工作簿中的所有工作表
-                                    foreach (dynamic ws in wb.Worksheets)
-                                    {
-                                        try
-                                        {
-                                            // 读取工作表名称
-                                            string wsName = Convert.ToString(ws.Name)?.Trim() ?? "";
-                                            // 校验非空、非当前表且非保留表
-                                            if (!string.IsNullOrEmpty(wsName) &&
-                                                !string.Equals(wsName, currentSheetName, StringComparison.OrdinalIgnoreCase) &&
-                                                !Tool.IsReservedOrReportSheet(wsName))
-                                            {
-                                                categorySheetNames.Add(wsName);
-                                            }
-                                        }
-                                        catch { }
+                                        // 加入可复制的目标分类列表
+                                        categorySheetNames.Add(sName);
                                     }
                                 }
 

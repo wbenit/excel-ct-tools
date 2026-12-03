@@ -386,6 +386,12 @@ namespace ExcelAddInDemo
                     return;
                 }
 
+                // 1.5 前置核验辅材壳体填写模块授权与当日剩余试用额度（不扣次）
+                if (!Auth.AuxBoxQuotaGuard.TryPrepareQuota(out _, out _))
+                {
+                    return;
+                }
+
                 // 2. 若窗体已打开且未释放，直接切换更新范围并置前激活
                 if (_cabinetAuxQuickUpdateForm != null && !_cabinetAuxQuickUpdateForm.IsDisposed)
                 {

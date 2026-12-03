@@ -1,0 +1,13 @@
+{
+  "loginBaseUrl": "https://www.xingren.online/api",
+  "loginByPhonePath": "/Login/LoginByPhone",
+  "passwordAesKey": "2XNN4K8LC0ELVWN4",
+  "mallBaseUrl": "https://mall.xingren.online/",
+  "verifyLoginPath": "/api/api/PluginAuth/VerifyLogin",
+  "heartbeatPath": "/api/api/PluginAuth/Heartbeat",
+  "myLicensesPath": "/api/api/PluginAuth/MyLicenses",
+  "getPublicKeyPath": "/api/api/PluginAuth/GetPublicKey",
+  "pluginCode": "EXCEL_CT",
+  "heartbeatIntervalMinutes": 10,
+  "signingPublicKeyPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEA82GwEkYkuZzwTtIiRPm8bUr6PZ6\n1ZlLrbTHkGKt9MZ4PkRni3n/0UzFJjBIBMufjGsNVrIvHFUGrkLa1kJuzg==\n-----END PUBLIC KEY-----"
+}

@@ -1011,7 +1011,12 @@
                       progress.visible = false;
                     }, 2200);
                   } else {
-                    ElementPlus.ElMessage.error(response.message || '更新失败');
+                    // 失败时保留分布表与窗体，延长错误提示展示时间以便查看完整原因
+                    ElementPlus.ElMessage.error({
+                      message: response.message || '更新失败',
+                      duration: 5000,
+                      showClose: true
+                    });
                     progress.statusText = '更新过程中出现异常终止';
                     setTimeout(() => {
                       progress.visible = false;

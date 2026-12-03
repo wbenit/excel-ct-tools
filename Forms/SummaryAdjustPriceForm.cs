@@ -370,8 +370,53 @@ namespace ExcelAddInDemo
                         {
                             // 调用控制器执行一键更新业务
                             string resultJson = _controller.UpdateFromSummary(jsonString);
-                            // 跨线程安全向前端回发更新结果
+                            // 跨线程安全向前端回发更新结果，先解除前端按钮 loading 状态
                             PostWebMessageAsStringSafe(resultJson);
+
+                            // 解析一键更新执行结果，仅在成功时自动关闭窗体并弹出提示
+                            bool isSuccess = false;
+                            string successMsg = "一键更新成功！";
+                            try
+                            {
+                                // 反序列化控制器返回报文提取成功标志与消息文本
+                                using var resDoc = JsonDocument.Parse(resultJson);
+                                if (resDoc.RootElement.TryGetProperty("success", out var succElem))
+                                {
+                                    isSuccess = succElem.GetBoolean();
+                                }
+                                // 读取统计提示信息
+                                if (resDoc.RootElement.TryGetProperty("message", out var msgElem))
+                                {
+                                    successMsg = msgElem.GetString() ?? successMsg;
+                                }
+                            }
+                            catch { }
+
+                            // 更新成功时：先关闭汇总调价 UI 窗体，再于独立 STA 线程弹窗提示统计信息（避免阻塞宏队列与 WebView2 IPC）
+                            if (isSuccess)
+                            {
+                                // 切回主线程关闭汇总调价悬浮窗体
+                                SafeInvoke(() => this.Close());
+
+                                // 启动后台 STA 线程展示原生成功提示弹窗
+                                var notifyThread = new System.Threading.Thread(() =>
+                                {
+                                    try
+                                    {
+                                        // 弹出原生成功统计提示框
+                                        MessageBox.Show(successMsg, "一键更新成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                    }
+                                    catch (Exception msgEx)
+                                    {
+                                        // 记录弹窗异常日志
+                                        LogHelper.WriteLog($"[SummaryAdjustPriceForm] 成功提示弹窗异常: {msgEx.Message}");
+                                    }
+                                });
+                                // 必须设定为 STA 单元模式以安全展示 WinForms 消息框
+                                notifyThread.SetApartmentState(System.Threading.ApartmentState.STA);
+                                notifyThread.IsBackground = true;
+                                notifyThread.Start();
+                            }
                         }
                         catch (Exception ex)
                         {

@@ -47,7 +47,7 @@ namespace ExcelAddInDemo
                 // 默认使用工作簿文件名作为项目名称回退值
                 string projectName = Path.GetFileNameWithoutExtension(Convert.ToString(activeWb.Name) ?? "");
 
-                // 遍历当前工作簿下所有工作表
+                // 轻量检测【9x41标签】是否存在并从【项目信息】读取工程名称
                 foreach (dynamic sheet in activeWb.Worksheets)
                 {
                     // 读取工作表名称并去除首尾空白
@@ -71,30 +71,22 @@ namespace ExcelAddInDemo
                             if (!string.IsNullOrWhiteSpace(pName)) projectName = pName;
                         }
                         catch { }
-                        continue;
                     }
+                }
 
-                    // 排除系统保留与衍生报表工作表 --硬编码: 系统保留表名--
-                    if (IsNonCategoryReportSheet(sName)) continue;
+                // 统一调用汇总展示分类明细方法，仅纳入包含有效箱柜的分类表
+                var summaryCategories = GetCategorySheetsWithCabinetCount();
+                foreach (var cat in summaryCategories)
+                {
+                    if (cat.CabinetCount <= 0) continue;
 
-                    // 白名单守门校验是否为有效分类明细表
-                    if (!Tool.IsProjectCategorySheet(sheet)) continue;
-
-                    // 规则 8: 校验前确保箱柜定义名称拓扑健康
-                    Tool.FixAndFillCabinetNamesForSheet(sheet);
-
-                    // 统计当前分类表下汇总行数量 > 0 的有效箱柜台数
-                    int validCabCount = CountValidCabinetsInSheet(sheet, activeWb);
-                    if (validCabCount > 0)
+                    // 加入前端可选分类列表
+                    initData.Categories.Add(new DoorLabelCategoryDto
                     {
-                        // 加入前端可选分类列表
-                        initData.Categories.Add(new DoorLabelCategoryDto
-                        {
-                            SheetName = sName,
-                            CabinetCount = validCabCount,
-                            IsSelected = true
-                        });
-                    }
+                        SheetName = cat.SheetName,
+                        CabinetCount = cat.CabinetCount,
+                        IsSelected = cat.IsSelected
+                    });
                 }
 
                 // 填充解析到的工程项目名称
@@ -352,20 +344,8 @@ namespace ExcelAddInDemo
         /// </summary>
         private static bool IsNonCategoryReportSheet(string sheetName)
         {
-            // 排除标准系统保留工作表及各类衍生清单表 --硬编码: 系统保留表名--
-            return string.Equals(sheetName, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "采购清单", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "领料清单", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "人工清单", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "成品交接单", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "尺寸安装方式", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, DoorLabelSheetName, StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "二次元器件汇总", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(sheetName, "元器件数据管理", StringComparison.OrdinalIgnoreCase);
+            // 直接复用全局公共保留表/报表判断方法，避免重复维护黑名单
+            return Tool.IsReservedOrReportSheet(sheetName);
         }
 
         /// <summary>

@@ -315,19 +315,37 @@ namespace ExcelAddInDemo
 
                 // 读取分类映射与分类明细登记表名白名单
                 var categoryOrderMap = GetProjectCategoryOrderMap(activeWb);
-                var validSheetNames = Tool.GetProjectCategorySheetNames(activeWb);
-                if (validSheetNames == null || validSheetNames.Count == 0)
-                {
-                    validSheetNames = new HashSet<string>(categoryOrderMap.Keys, StringComparer.OrdinalIgnoreCase);
-                }
 
-                // 遍历当前活动工作簿的实际工作表
-                foreach (dynamic sheet in activeWb.Worksheets)
+                // 若未显式传入非活动工作簿，统一调用汇总展示分类方法获取全部有效分类表
+                if (wb == null || object.ReferenceEquals(activeWb, ExcelDnaSafeAccessor.GetApplication()?.ActiveWorkbook))
                 {
-                    string sName = Convert.ToString(sheet.Name) ?? "";
-                    if (validSheetNames.Contains(sName) && !result.Contains(sName, StringComparer.OrdinalIgnoreCase))
+                    var summaryCategories = GetCategorySheetsWithCabinetCount();
+                    foreach (var cat in summaryCategories)
                     {
-                        result.Add(sName);
+                        string sName = cat.SheetName?.Trim() ?? "";
+                        if (!string.IsNullOrEmpty(sName) && !result.Contains(sName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            result.Add(sName);
+                        }
+                    }
+                }
+                else
+                {
+                    // 非活动工作簿回退读取白名单并过滤保留与极深隐藏模板表
+                    var validSheetNames = Tool.GetProjectCategorySheetNames(activeWb);
+                    if (validSheetNames == null || validSheetNames.Count == 0)
+                    {
+                        validSheetNames = new HashSet<string>(categoryOrderMap.Keys, StringComparer.OrdinalIgnoreCase);
+                    }
+
+                    foreach (dynamic sheet in activeWb.Worksheets)
+                    {
+                        string sName = Convert.ToString(sheet.Name)?.Trim() ?? "";
+                        if (string.IsNullOrEmpty(sName) || Tool.IsReservedOrReportSheet(sName)) continue;
+                        if (validSheetNames.Contains(sName) && !result.Contains(sName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            result.Add(sName);
+                        }
                     }
                 }
 

@@ -1,3 +1,9 @@
+- **【为「辅材壳体填写」及子菜单接入通用模块授权与每日试用限制（模块编码 `excel_auto_aux_box`）】([`DrawMall.Web/appsettings.json`](file:///e:/Ace/draw-mall/draw-mall/DrawMall.Web/appsettings.json), [`Auth/PluginAuthModels.cs`](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthModels.cs), [`Auth/PluginAuthService.cs`](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthService.cs), [`Auth/PluginModuleQuotaClient.cs`](file:///e:/Ace/excel-ct-tools/Auth/PluginModuleQuotaClient.cs), [`Auth/AuxBoxQuotaGuard.cs`](file:///e:/Ace/excel-ct-tools/Auth/AuxBoxQuotaGuard.cs), [`Services/ExcelServices.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.cs), [`Services/ExcelServices.CabinetAuxCalc.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.CabinetAuxCalc.cs))**：
+  1. **后端配置 (`draw-mall`)**：直接复用 `PluginQuotaController` / `PluginQuotaServicer` 通用接口，在 `appsettings.json` 的 `PluginModuleTrial.Modules` 下新增 `excel_auto_aux_box`（默认每日 `10` 次、支持用户级 `excelAutoAuxBoxDailyTrialLimit` 覆盖与 `FeaturesJson` 正式模块放行）。
+  2. **客户端通用额度底座 (`Auth/PluginAuthModels.cs`, `PluginAuthService.cs`, `PluginModuleQuotaClient.cs`)**：基于 `System.Text.Json` 补齐 `PluginModuleQuotaDto` 等模型、在 `PluginAuthService` 补充 `AuthSessionChanged`、`GetAuthConfig`、`TryGetAuthorizedContext`、`TryGetAuthorizedContextNoPrompt`、`HasFeatureModule` 与 `HandleUnauthorizedResponse`，并实现单例 `PluginModuleQuotaClient` 对接 `/api/api/PluginQuota/Status` 与 `/api/api/PluginQuota/Consume`（402 不吊销登录态）。
+  3. **守卫与计次边界 (`Auth/AuxBoxQuotaGuard.cs`, `ExcelServices.cs`, `ExcelServices.CabinetAuxCalc.cs`)**：新增 `AuxBoxQuotaGuard` 与 `#009688` 主题超限引导弹窗；在 `ShowCabinetAuxQuickUpdateDialog` 打开前执行只读额度核验（不扣次），在 `WriteSingleCabinetAuxAndShell`、`UpdateCurrentCategoryAuxAndShellWithReport`（含 `skipQuotaCheck` 防全工作簿循环重扣）与 `UpdateAllCategoriesAuxAndShellWithReport` 实际写入前各扣减 `1` 次；「设置」大界面打开、规则保存、分析预览、报警扫描与定位等其余操作均保持免费。
+  4. **编译与验证**：`DrawMall.Test` 过滤 `PluginQuota` 通过（`5/5`）；检测到 `EXCEL.EXE`（PID `13620`）运行中，执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，579 条既有警告）；已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\`（SHA256：`42C85F2F97341EC2C916BA7D8FCF202C94C86342AF3856B0F46678598B65B0E5`）。
+
 - **【调整「汇总调价」顶部汇总扫描末行计算：改用首个箱柜 `DetRow - 8` 替代 `UsedRange`】([`Services/ExcelServices.SummaryAdjustPrice.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.SummaryAdjustPrice.cs#L155-L180))**：
   1. **精准定位汇总区边界**：在 `GetCategorySheetsWithCabinetCount` 中移除 `UsedRange` 计算，改为调用 `Tool.GetSheetValidCabinets((object)sheet, (object)activeWb)` 取所有有效箱柜中的最小 `DetRow`（即第一个箱柜的 `det.row`），当 `firstDetRow > 8` 时取 `scanEndRow = firstDetRow - 8`（缺省保底 `60`）。
   2. **编译与同步**：检测到 `EXCEL.EXE`（PID `18024`）运行中，执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，577 条既有警告）；已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\`（SHA256：`96AFB2035C1221BC1C79541CA59B0AC9D38B6E713F170ED873452403CC259E80`）。
@@ -34,6 +40,12 @@
      - `CreateCategory` 改为直接复制工作簿隐藏模板表（临时恢复 `Visible = -1` 后拷贝再还原 `VeryHidden`），不再每次打开关闭外部 `CabinetTemplate.xlsx`；
      - `UpdateCabinetTemplateDefaultFee` 在默认公式写回保存后调用 `InvalidateHiddenCabinetTemplateSheets(app)` 主动失效旧缓存。
   4. **编译与同步**：无运行中 Excel 进程，完整执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" --no-restore -v:q` 编译与 `.xll` 打包通过（**0 错误**，577 条既有可空警告）；已同步 `XingRenQuote.dll`、`XingRenQuote.pdb`、`XingRenQuote.xll`、`XingRenQuote64.xll` 至 `publish\` 并校验 SHA256 一致。
+
+- **【为「辅材壳体填写」及子菜单接入通用模块授权与每日试用限制（模块编码 `excel_auto_aux_box`）】([`DrawMall.Web/appsettings.json`](file:///e:/Ace/draw-mall/draw-mall/DrawMall.Web/appsettings.json), [`Auth/PluginAuthModels.cs`](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthModels.cs), [`Auth/PluginAuthService.cs`](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthService.cs), [`Auth/PluginModuleQuotaClient.cs`](file:///e:/Ace/excel-ct-tools/Auth/PluginModuleQuotaClient.cs), [`Auth/AuxBoxQuotaGuard.cs`](file:///e:/Ace/excel-ct-tools/Auth/AuxBoxQuotaGuard.cs), [`Services/ExcelServices.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.cs), [`Services/ExcelServices.CabinetAuxCalc.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.CabinetAuxCalc.cs))**：
+  1. **后端配置 (`draw-mall`)**：直接复用 `PluginQuotaController` / `PluginQuotaServicer` 通用接口，在 `appsettings.json` 的 `PluginModuleTrial.Modules` 下新增 `excel_auto_aux_box`（默认每日 `10` 次、支持用户级 `excelAutoAuxBoxDailyTrialLimit` 覆盖与 `FeaturesJson` 正式模块放行）。
+  2. **客户端通用额度底座 (`Auth/PluginAuthModels.cs`, `PluginAuthService.cs`, `PluginModuleQuotaClient.cs`)**：基于 `System.Text.Json` 补齐 `PluginModuleQuotaDto` 等模型、在 `PluginAuthService` 补充 `AuthSessionChanged`、`GetAuthConfig`、`TryGetAuthorizedContext`、`TryGetAuthorizedContextNoPrompt`、`HasFeatureModule` 与 `HandleUnauthorizedResponse`，并实现单例 `PluginModuleQuotaClient` 对接 `/api/api/PluginQuota/Status` 与 `/api/api/PluginQuota/Consume`（402 不吊销登录态）。
+  3. **守卫与计次边界 (`Auth/AuxBoxQuotaGuard.cs`, `ExcelServices.cs`, `ExcelServices.CabinetAuxCalc.cs`)**：新增 `AuxBoxQuotaGuard` 与 `#009688` 主题超限引导弹窗；在 `ShowCabinetAuxQuickUpdateDialog` 打开前执行只读额度核验（不扣次），在 `WriteSingleCabinetAuxAndShell`、`UpdateCurrentCategoryAuxAndShellWithReport`（含 `skipQuotaCheck` 防全工作簿循环重扣）与 `UpdateAllCategoriesAuxAndShellWithReport` 实际写入前各扣减 `1` 次；「设置」大界面打开、规则保存、分析预览、报警扫描与定位等其余操作均保持免费。
+  4. **编译与验证**：`DrawMall.Test` 过滤 `PluginQuota` 通过（`5/5`）；检测到 `EXCEL.EXE`（PID `13620`）运行中，执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，579 条既有警告）；已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\`（SHA256：`42C85F2F97341EC2C916BA7D8FCF202C94C86342AF3856B0F46678598B65B0E5`）。
 
 - **【调整「汇总调价」顶部汇总扫描末行计算：改用首个箱柜 `DetRow - 8` 替代 `UsedRange`】([`Services/ExcelServices.SummaryAdjustPrice.cs`](file:///e:/Ace/excel-ct-tools/Services/ExcelServices.SummaryAdjustPrice.cs#L155-L180))**：
   1. **精准定位汇总区边界**：在 `GetCategorySheetsWithCabinetCount` 中移除 `UsedRange` 计算，改为调用 `Tool.GetSheetValidCabinets((object)sheet, (object)activeWb)` 取所有有效箱柜中的最小 `DetRow`（即第一个箱柜的 `det.row`），当 `firstDetRow > 8` 时取 `scanEndRow = firstDetRow - 8`（缺省保底 `60`）。
@@ -3868,3 +3880,34 @@
      - 将“1. 数据源工作表”与“2. 回填字段设置”改为纵向堆叠且支持点击标题收起/展开；
      - 将“3. 物料候选预览”由 8 列表格重构为无横向滚动条的双行紧凑物料卡片列表，支持双击卡片或点击“填入”回填当前行；底部状态栏精简为单行摘要。
   3. **编译与产物同步**：执行 `dotnet build ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:DebugType=none` 编译通过（0 错误），并同步 `Resources/smart_input.html` 与 `XingRenQuote.dll` 至 `publish/` 目录。
+
+- **【完成交付】汇总调价 AA 列隐藏主键匹配与一键更新闭环改造 (`Services/ExcelServices.SummaryAdjustPrice.cs`, `Forms/SummaryAdjustPriceForm.cs`, `Resources/summary_adjust_price.html`)**：
+  1. **统一合并主键口径与 AA 列隐藏写入**：
+     - 在 `ExcelServices.SummaryAdjustPrice.cs` 新增 `ParseListPriceM`（优先解析 `Value2` 并回退公式求和）与 `BuildSummaryMergeKey`（按 `ByName`->B列、`ByModel`->C列、`ByManufacturer`->D列、`ByPrice`->M列表价保留2位小数、`ByRemark`->I列、`ByOriginalModel`->U列原始型号，以 `||` 拼接，全未勾选兜底 C 列）；
+     - `GenerateComponentSummarySheet` 改用 `BuildSummaryMergeKey` + `StringComparer.OrdinalIgnoreCase` 分组聚合，并在【元件汇总表】第 27 列（`AA4:AA5` 表头“合并主键”，数据区 `AA6:AA{end}` 强制 `@` 文本格式后 `.Value2` 批量写入）写入合并主键，生成末尾自动整列隐藏 `AA` 列。
+  2. **按 AA 列主键 O(1) 匹配与严格校验**：
+     - `UpdateFromComponentSummarySheet` 改为严格校验 `AB1` 构建配置及汇总表非空行 `AA` 列主键，旧版缺失主键或 `AB1` 直接报错提示重新生成，不做旧逻辑兜底；
+     - 分类明细表按同一 `BuildSummaryMergeKey` 构造行键在字典中精确匹配（移除原无型号行拦截），支持无型号行及修改了名称/厂家/备注/价格/型号的汇总行精准反向替换（型号按 `D 列新型号优先、兼容直接改 C 列` 规则写回明细表 C 列）。
+  3. **一键更新成功自动闭环收尾**：
+     - 若匹配更新 `0` 项则报错并保留【元件汇总表】与窗体；若更新成功（`> 0` 项），在 `DisplayAlerts = false` 保护下先激活首个参与汇总的可见分类表并静默删除【元件汇总表】；
+     - `SummaryAdjustPriceForm.cs` 接收到成功返回后，自动关闭汇总调价 UI 窗体，并在独立后台 STA 线程弹出原生 `MessageBox` 展示更新统计；`summary_adjust_price.html` 延长失败警告显示时间。
+  4. **编译验证**：执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" -c Release` 构建成功，**0 个错误**（待在 Excel 实战环境中人工抽检回归）。
+
+- **【完成交付】分布调价隐藏主键列匹配与一键更新闭环改造 (`Services/ExcelServices.DistributedAdjustPrice.cs`, `Forms/DistributedAdjustPriceForm.cs`, `Resources/distributed_adjust_price.html`)**：
+  1. **动态右侧隐藏主键列与构建配置持久化**：
+     - 适配分布表 `L` 列向右动态横向箱柜列特点，在最后一个箱柜列紧邻右侧新增整列隐藏的 `"合并主键"` 列（第 8 行表头 `"合并主键"`，第 1 行以纯文本写入 `DistributionBuildConfig` JSON，第 9 行起强制 `@` 文本格式批量 `.Value2` 写入主键）；
+     - 新增 `BuildDistributionMergeKey`（按名称 B、型号 C、厂家 D 含无厂家、价格 M 保留 2 位小数、备注 I、方案名 AC 以 `||` 拼接，全未勾选兜底 C 列，复用 `ParseListPriceM`）与 `LocateDistributionMergeKeyColumn`。
+  2. **严格校验与按隐藏主键精确匹配回写**：
+     - `UpdateFromComponentDistributionSheet` 严格校验 `"合并主键"` 列与第 1 行构建配置，缺失时直接报错提示重新生成分布表；
+     - 阶段 1 取消原有 5 级模糊匹配与 `globalPriceRules` 兜底，改为构造明细行 `rowKey` 与带有非空 `MergeKey` 的分布项精确匹配（允许不合并模式同主键多行复用），完整回写 B/C/D/E/I/F/L/M/N 及联动公式，并记录 `rowSortIdMap` 供阶段 3 排序；手工插行（主键为空）保留合法路径直接进入阶段 2 追加插入。
+  3. **一键更新闭环与右键边界联动保护**：
+     - 匹配 `0` 项时报错并保留【元件汇总分布表】与窗体；更新成功时激活首个可见分类表并静默删除【元件汇总分布表】，`DistributedAdjustPriceForm` 关闭窗体并在独立 STA 线程弹出成功统计框；
+     - 同步适配 `InsertDistributionComponentRow`、`FocusFilterDistributionRows`、`ClearDistributionFilter` 排除右侧隐藏主键列并维持其隐藏状态。
+  4. **编译验证**：执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" -c Release` 构建成功，**0 个错误**（当前系统仍有 PID `15964` Excel 进程运行中，故未覆写 Debug 输出 `.xll`）。
+
+- **【缺陷修复】分布调价分类列表多余 `_CabinetTemplate_` 表及箱柜数量虚高 (`Services/ExcelServices.DistributedAdjustPrice.cs`, `Services/ExcelServices.SummaryAdjustPrice.cs`)**：
+  1. **问题定位**：`GetCategorySheetsForDistribution()` 未复用公共过滤方法 `Tool.IsReservedOrReportSheet`，导致隐藏模板表 `_CabinetTemplate_` 被列为分类表；同时其顶部扫描写死 `A1:H60` 且未过滤“仅 `A` 列有序号、`B/C` 列全空”的预留空行，将空行误计为 `1` 台。
+  2. **修复措施**：
+     - 重构 `GetCategorySheetsForDistribution()` 直接复用 `GetCategorySheetsWithCabinetCount()` 并映射返回 `List<DistributionCategoryDto>`，彻底消除重复扫描逻辑；
+     - 在 `GetCategorySheetsWithCabinetCount()` 中引入 `hasValidCabinetRow` 标记并修正 `F` 列数量明确填 `0` 或负数时按 `0` 计，避免误按默认值 `1` 统计或被兜底逻辑覆盖。
+  3. **编译验证**：执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" -c Release --no-restore` 构建成功。

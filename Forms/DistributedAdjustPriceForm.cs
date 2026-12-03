@@ -351,8 +351,59 @@ namespace ExcelAddInDemo
                     response = JsonDocument.Parse(jsonResult).RootElement
                 };
 
-                // 线程安全回传前端
+                // 线程安全回传前端，先恢复前端按钮与进度状态
                 PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+
+                // 解析执行结果，仅在更新成功时自动关闭分布调价窗体并弹出统计提示
+                bool isSuccess = false;
+                string successMsg = "分布调价更新成功！";
+                try
+                {
+                    // 反序列化执行结果提取成功标志与消息文本
+                    using var resDoc = JsonDocument.Parse(jsonResult);
+                    if (resDoc.RootElement.TryGetProperty("success", out var succElem))
+                    {
+                        isSuccess = succElem.GetBoolean();
+                    }
+                    // 读取更新统计说明
+                    if (resDoc.RootElement.TryGetProperty("message", out var msgElem))
+                    {
+                        successMsg = msgElem.GetString() ?? successMsg;
+                    }
+                }
+                catch { }
+
+                // 更新成功时：先切回 UI 线程关闭窗体，再于独立 STA 线程弹窗提示（防阻塞宏队列与 WebView2 IPC）
+                if (isSuccess)
+                {
+                    if (!this.IsDisposed && this.IsHandleCreated)
+                    {
+                        // 异步切回 WinForms UI 线程关闭窗口
+                        this.BeginInvoke(new Action(() =>
+                        {
+                            if (!this.IsDisposed) this.Close();
+                        }));
+                    }
+
+                    // 启动独立 STA 线程展示原生成功统计弹窗
+                    var notifyThread = new System.Threading.Thread(() =>
+                    {
+                        try
+                        {
+                            // 弹出原生成功消息框
+                            MessageBox.Show(successMsg, "分布调价更新成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                        catch (Exception msgEx)
+                        {
+                            // 记录弹窗异常日志
+                            LogHelper.WriteLog($"[分布调价] 成功提示弹窗异常: {msgEx.Message}");
+                        }
+                    });
+                    // 设定 STA 单元模式并启动后台通知线程
+                    notifyThread.SetApartmentState(System.Threading.ApartmentState.STA);
+                    notifyThread.IsBackground = true;
+                    notifyThread.Start();
+                }
             });
         }
 

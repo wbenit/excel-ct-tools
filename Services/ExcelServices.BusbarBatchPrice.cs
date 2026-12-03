@@ -82,15 +82,11 @@ namespace ExcelAddInDemo
                 // 记录当前活动工作表名称
                 result.CurrentSheetName = Convert.ToString(activeSheet?.Name)?.Trim() ?? string.Empty;
 
-                // 收集全项目所有有效分类工作表
-                var allCategorySheets = new List<string>();
-                foreach (dynamic ws in activeWb.Worksheets)
-                {
-                    string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    // 过滤排除系统保留辅助表 --硬编码: 系统辅助表白名单过滤--
-                    if (IsSystemAuxiliarySheet(wsName)) continue;
-                    allCategorySheets.Add(wsName);
-                }
+                // 统一调用汇总展示分类明细方法，收集全项目有效分类工作表
+                var allCategorySheets = GetCategorySheetsWithCabinetCount()
+                    .Select(c => c.SheetName)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .ToList();
                 result.AvailableSheets = allCategorySheets;
 
                 // 确定实际需要扫描的工作表清单
@@ -473,18 +469,9 @@ namespace ExcelAddInDemo
         /// </summary>
         private static bool IsSystemAuxiliarySheet(string sheetName)
         {
+            // 空表名或命中全局保留表/隐藏模板表黑名单均视为系统辅助表
             if (string.IsNullOrWhiteSpace(sheetName)) return true;
-            string s = sheetName.Trim();
-            // 排除核心系统表 --硬编码--
-            return string.Equals(s, "项目信息", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "材料分布表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "元件汇总分布表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "元件汇总表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "元件汇总调价清单", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "屏柜汇总表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "屏柜分项表", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "元器件数据管理", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(s, "汇总调价表", StringComparison.OrdinalIgnoreCase);
+            return Tool.IsReservedOrReportSheet(sheetName);
         }
 
         /// <summary>

@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>在线查价与一键静默回写</title>
+  
+  <!-- 引入项目全局绿蓝相间主题规范 (主色调 #009688) -->
+  <link rel="stylesheet" href="theme.css">
+  
+  <!-- 引入 Element Plus CSS 样式库 (优先阿里高速国内镜像，自动回退 unpkg) -->
+  <link rel="stylesheet" href="./lib/index.css" />
+  <!-- 引入 FontAwesome 图标库 -->
+  <link rel="stylesheet" href="./lib/fontawesome/css/all.min.css" />
+  
+  <!-- 引入 Vue 3 与 Element Plus 核心库 (优先阿里高速国内镜像，自动回退 unpkg) -->
+  <script src="./lib/vue.global.prod.js"></script>
+  <script src="./lib/index.full.min.js"></script>
+  <!-- 引入天工矩阵 sign 算法核心脚本 -->
+  <script src="JavaScript1.js"></script>
+
+  <style>
+    /* 全局盒模型与防横向溢出基准 (适配 360x700px 窄屏瀑布流) */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    /* 根容器禁止外层滚动，由中间瀑布流独立纵向滚动 */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      max-width: 100vw;
+      overflow: hidden !important;
+      overflow-x: hidden !important;
+      background-color: #f4f7f6;
+      color: #1e293b;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      user-select: none;
+    }
+
+    /* 整体三段式纵向弹性框架: 标题+选区吸顶 / 瀑布流滚动 / 底部操作固定 */
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 100%;
+      height: 100vh;
+      overflow: hidden !important;
+      overflow-x: hidden !important;
+      border: 1px solid #b2dfdb;
+      background: #f4f7f6;
+    }
+
+    /* 顶部无边框拖拽标题栏 (绿蓝渐变，主色调 #009688) */
+    .title-bar {
+      height: 36px;
+      background: linear-gradient(135deg, #009688 0%, #0284c7 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      cursor: move;
+      flex-shrink: 0;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* 标题栏左侧图标与文案 */
+    .title-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    /* 标题栏右侧窗口控制按钮组 */
+    .title-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    /* 最小化与关闭按钮样式 */
+    .win-btn {
+      width: 26px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      color: #ffffff;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.15s ease;
+    }
+
+    .win-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .win-btn.btn-close:hover {
+      background: #e53935;
+    }
+
+    /* 吸顶选区状态条: 紧凑展示工作表、有效条数与一键刷新 */
+    .selection-strip {
+      background: #ffffff;
+      border-bottom: 1px solid #d5ebe8;
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex-shrink: 0;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* 选区条第一行: 表名 + 数量角标 + 刷新按钮 */
+    .sel-strip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    /* 工作表名与数量组合区 */
+    .sel-strip-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    /* 工作表名绿色胶囊 */
+    .sel-sheet-badge {
+      background: #e0f2f1;
+      color: #00796b;
+      border: 1px solid #99f6e4;
+      border-radius: 3px;
+      padding: 1px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* 待查数量提示文本 */
+    .sel-count-text {
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 选区条第二行: 行范围与首项预览 */
+    .sel-strip-sub {
+      font-size: 11px;
+      color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 中间瀑布流主滚动容器: 单向纵向滚动，严禁水平溢出 */
+    .waterfall-body {
+      flex: 1;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      overflow-x: hidden !important;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    /* 瀑布流通用轻卡片容器 */
+    .wf-card {
+      background: #ffffff;
+      border-radius: 6px;
+      border: 1px solid #dceeed;
+      box-shadow: 0 1px 4px rgba(0, 150, 136, 0.06);
+      padding: 8px 10px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      overflow-x: hidden !important;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    /* 卡片标题栏: 左侧标题 + 右侧状态角标 */
+    .wf-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #00796b;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 平台三等分网格单选组: 彻底解决 360px 窄屏换行问题 */
+    .platform-radio-group {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      width: 100%;
+    }
+
+    /* 覆盖 Element Plus 单选按钮在窄屏网格中的内边距与圆角 */
+    .platform-radio-group .el-radio-button {
+      width: 100%;
+    }
+
+    .platform-radio-group .el-radio-button__inner {
+      width: 100%;
+      padding: 6px 4px !important;
+      font-size: 11.5px !important;
+      border-radius: 4px !important;
+      border: 1px solid #cbd5e1 !important;
+      box-shadow: none !important;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .platform-radio-group .el-radio-button__original-radio:checked + .el-radio-button__inner {
+      background-color: #009688 !important;
+      border-color: #009688 !important;
+      color: #ffffff !important;
+    }
+
+    /* 瀑布流双列网格: 360px 下稳定等宽两列 */
+    .wf-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 8px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* 单个表单项纵向堆叠 */
+    .wf-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    /* 跨两列全宽表单项 */
+    .wf-field-full {
+      grid-column: 1 / -1;
+    }
+
+    .param-label {
+      font-size: 11px;
+      color: #475569;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 紧凑复选框双列行 */
+    .wf-check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 4px;
+      border-top: 1px dashed #e0f2f1;
+      flex-wrap: wrap;
+    }
+
+    .wf-check-row .el-checkbox {
+      margin-right: 0 !important;
+      height: 24px;
+    }
+
+    .wf-check-row .el-checkbox__label {
+      font-size: 11.5px !important;
+      padding-left: 5px !important;
+    }
+
+    /* 流光进度条卡片 */
+    .progress-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: #475569;
+      gap: 6px;
+    }
+
+    .progress-msg {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 底部多功能选项卡卡片: 在瀑布流中给予固定舒适高度 */
+    .wf-tabs-card {
+      padding: 0;
+      height: 240px;
+      min-height: 220px;
+      overflow: hidden !important;
+      gap: 0;
+    }
+
+    .wf-tabs-card .el-tabs__header {
+      margin: 0;
+      background: #f8faf9;
+      border-bottom: 1px solid #e0f2f1;
+      padding: 0 8px;
+      flex-shrink: 0;
+    }
+
+    .wf-tabs-card .el-tabs__item {
+      height: 34px;
+      line-height: 34px;
+      padding: 0 10px !important;
+      font-size: 12px;
+    }
+
+    .wf-tabs-card .el-tabs__item.is-active {
+      color: #009688;
+      font-weight: 700;
+    }
+
+    .wf-tabs-card .el-tabs__active-bar {
+      background-color: #009688;
+    }
+
+    .wf-tabs-card .el-tabs__content {
+      flex: 1;
+      padding: 8px;
+      overflow: hidden !important;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .tab-pane-full {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden !important;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* 终端黑色日志框: 窄屏自动换行，绝无横向滚动 */
+    .console-logger {
+      flex: 1;
+      background: #1e292b;
+      color: #80cbc4;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      padding: 8px;
+      border-radius: 4px;
+      overflow-y: auto;
+      overflow-x: hidden !important;
+      white-space: pre-wrap;
+      word-break: break-all;
+      border: 1px solid #2e3d40;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .log-success { color: #81c784; }
+    .log-warn { color: #ffb74d; }
+    .log-error { color: #e57373; }
+
+    /* 窄屏表格复合列次级信息样式 */
+    .tbl-sub-meta {
+      font-size: 10.5px;
+      color: #64748b;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Element Plus 表格彻底消灭水平滚动条 */
+    .el-table {
+      width: 100% !important;
+      max-width: 100% !important;
+      overflow-x: hidden !important;
+      font-size: 11.5px !important;
+    }
+
+    .el-table .el-table__inner-wrapper,
+    .el-table__body-wrapper,
+    .el-table__header-wrapper {
+      overflow-x: hidden !important;
+    }
+
+    .el-table__body {
+      width: 100% !important;
+      table-layout: fixed !important;
+    }
+
+    .el-table .cell {
+      padding: 0 5px !important;
+    }
+
+    /* 单件测试窄屏面板 */
+    .single-test-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden !important;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .single-test-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      flex-shrink: 0;
+    }
+
+    /* 底部固定操作栏 */
+    .bottom-bar {
+      flex-shrink: 0;
+      background: #ffffff;
+      border-top: 1px solid #d5ebe8;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    /* 底部主执行按钮: 全宽绿蓝渐变 */
+    .btn-batch-run {
+      width: 100%;
+      background: linear-gradient(135deg, #009688 0%, #00796b 100%) !important;
+      border-color: #00796b !important;
+      color: #ffffff !important;
+      font-weight: 700 !important;
+      height: 36px !important;
+      padding: 0 12px !important;
+      font-size: 13px !important;
+      box-shadow: 0 2px 6px rgba(0, 150, 136, 0.28) !important;
+      margin-left: 0 !important;
+    }
+
+    .btn-batch-run:hover {
+      opacity: 0.92;
+    }
+
+    /* 运行中控制按钮双列行 (继续 / 中止) */
+    .running-ctrl-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .running-ctrl-row .el-button {
+      flex: 1;
+      margin-left: 0 !important;
+    }
+
+    /* 全局滚动条微调: 彻底消除水平滚动条 --硬编码: 隐藏水平滚动条-- */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 0px !important;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #b2dfdb;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #009688;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部无边框置顶拖拽标题栏 -->
+    <div class="title-bar" @mousedown="onTitleMouseDown">
+      <div class="title-left">
+        <i class="fa-solid fa-bolt-lightning" style="color: #80cbc4;"></i>
+        <span>在线查价与静默回写</span>
+      </div>
+      <div class="title-actions" @mousedown.stop>
+        <button class="win-btn" title="最小化" @click="minimizeWindow">
+          <i class="fa-solid fa-minus"></i>
+        </button>
+        <button class="win-btn btn-close" title="关闭" @click="closeWindow">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- 吸顶选区状态条: 随时掌握当前表与框选数量 -->
+    <div class="selection-strip">
+      <div class="sel-strip-top">
+        <div class="sel-strip-left">
+          <span class="sel-sheet-badge" :title="selection.sheetName || '未检测'">
+            {{ selection.sheetName || '未检测' }}
+          </span>
+          <span class="sel-count-text">
+            待查 <strong style="color: #d32f2f; font-size: 13.5px;">{{ selection.validRowCount || 0 }}</strong> 项
+          </span>
+        </div>
+        <!-- 刷新选区按钮 -->
+        <el-button size="small" @click="refreshSelection" :disabled="isRunning" style="padding: 4px 8px;">
+          <i class="fa-solid fa-arrows-rotate" style="margin-right: 3px;"></i>检测选区
+        </el-button>
+      </div>
+      <div class="sel-strip-sub">
+        <span v-if="selection.hasSelection">
+          第 {{ selection.startRow }}~{{ selection.endRow }} 行
+          <span v-if="selection.previewModels && selection.previewModels.length > 0" style="color: #00796b; margin-left: 6px;">
+            · 首项: {{ selection.previewModels[0] }}
+          </span>
+        </span>
+        <span v-else>请在 Excel 中框选需要查价的元器件行或列</span>
+      </div>
+    </div>
+
+    <!-- 中间瀑布流纵向滚动区 -->
+    <div class="waterfall-body">
+      <!-- 卡片 1: 查价数据源与厂商品牌 -->
+      <div class="wf-card">
+        <div class="wf-card-header">
+          <div class="section-title">
+            <i class="fa-solid fa-sliders"></i>
+            <span>查价数据源与品牌</span>
+          </div>
+          <!-- 流控状态小标签 -->
+          <el-tag v-if="config.platform === 0 || config.platform === 2" type="success" size="small" effect="light">
+            串行节流
+          </el-tag>
+          <el-tag v-else type="info" size="small" effect="light">
+            官方 API
+          </el-tag>
+        </div>
+
+        <!-- 平台三等分单选按钮组 -->
+        <el-radio-group v-model="config.platform" class="platform-radio-group" @change="saveConfig">
+          <el-radio-button :label="0">
+            <i class="fa-solid fa-globe"></i>电气天下
+          </el-radio-button>
+          <el-radio-button :label="1">
+            <i class="fa-solid fa-network-wired"></i>天工矩阵
+          </el-radio-button>
+          <el-radio-button :label="2">
+            <i class="fa-solid fa-bolt"></i>电小二
+          </el-radio-button>
+        </el-radio-group>
+
+        <!-- 指定厂商品牌下拉 -->
+        <div class="wf-field">
+          <span class="param-label">指定厂商品牌</span>
+          <el-select v-model="config.brand" size="small" placeholder="选择或过滤品牌" filterable @change="saveConfig" style="width: 100%;">
+            <el-option label="全部 (不限品牌·自动识别)" value="全部"></el-option>
+            <el-option label="正泰 (CHINT)" value="正泰"></el-option>
+            <el-option label="德力西 (DELIXI)" value="德力西"></el-option>
+            <el-option label="常熟开关 (CAEN)" value="常熟开关"></el-option>
+            <el-option label="施耐德 (Schneider)" value="施耐德"></el-option>
+            <el-option label="良信电器 (Nader)" value="良信"></el-option>
+            <el-option label="ABB" value="ABB"></el-option>
+            <el-option label="西门子 (SIEMENS)" value="西门子"></el-option>
+            <el-option label="天正电气 (TENGEN)" value="天正"></el-option>
+            <el-option label="人民电器 (PEOPLE)" value="人民电器"></el-option>
+          </el-select>
+        </div>
+      </div>
+
+      <!-- 卡片 2: 分批触发与冷却策略 -->
+      <div class="wf-card">
+        <div class="wf-card-header">
+          <div class="section-title">
+            <i class="fa-solid fa-gauge-high"></i>
+            <span>分批与防风控策略</span>
+          </div>
+        </div>
+        <div class="wf-grid-2">
+          <!-- 分批大小 -->
+          <div class="wf-field">
+            <span class="param-label">分批触发大小</span>
+            <el-select v-model="config.batchSize" size="small" @change="saveConfig" style="width: 100%;">
+              <el-option label="5 条/批 (高安全)" :value="5"></el-option>
+              <el-option label="10 条/批 (推荐)" :value="10"></el-option>
+              <el-option label="15 条/批" :value="15"></el-option>
+              <el-option label="20 条/批" :value="20"></el-option>
+              <el-option label="不分批 (全量)" :value="0"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 批间触发方式 -->
+          <div class="wf-field">
+            <span class="param-label">批间触发方式</span>
+            <el-select v-model="config.batchTriggerMode" size="small" :disabled="config.batchSize === 0" @change="saveConfig" style="width: 100%;">
+              <el-option label="自动冷却继续" value="auto"></el-option>
+              <el-option label="暂停手动继续" value="manual"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 批间冷却时间 (全宽行) -->
+          <div class="wf-field wf-field-full" v-if="config.batchSize !== 0 && config.batchTriggerMode !== 'manual'">
+            <span class="param-label">批间冷却时间</span>
+            <el-select v-model="config.batchCooldownSeconds" size="small" @change="saveConfig" style="width: 100%;">
+              <el-option label="5 秒" :value="5"></el-option>
+              <el-option label="8 秒 (推荐)" :value="8"></el-option>
+              <el-option label="12 秒" :value="12"></el-option>
+              <el-option label="15 秒" :value="15"></el-option>
+              <el-option label="20 秒" :value="20"></el-option>
+            </el-select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 卡片 3: 自主选择回填列与写入模式 -->
+      <div class="wf-card">
+        <div class="wf-card-header">
+          <div class="section-title">
+            <i class="fa-solid fa-table-columns"></i>
+            <span>回填列与写入模式</span>
+          </div>
+          <span style="font-size: 10.5px; color: #64748b;">支持手输列字母</span>
+        </div>
+
+        <!-- 2x2 回填列配置网格 -->
+        <div class="wf-grid-2">
+          <!-- 型号回填列 -->
+          <div class="wf-field">
+            <span class="param-label">型号回填列</span>
+            <el-select
+              v-model="config.modelTargetCol"
+              size="small"
+              filterable
+              allow-create
+              default-first-option
+              placeholder="如 C"
+              @change="onColChange('modelTargetCol')"
+              style="width: 100%;"
+            >
+              <el-option label="C 列 (型号)" value="C"></el-option>
+              <el-option label="B 列 (名称)" value="B"></el-option>
+              <el-option label="不回填" value="NONE"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 价格回填列 -->
+          <div class="wf-field">
+            <span class="param-label">价格回填列</span>
+            <el-select
+              v-model="config.priceTargetCol"
+              size="small"
+              filterable
+              allow-create
+              default-first-option
+              placeholder="如 M"
+              @change="onColChange('priceTargetCol')"
+              style="width: 100%;"
+            >
+              <el-option label="M 列 (面价·推荐)" value="M"></el-option>
+              <el-option label="G 列 (单价)" value="G"></el-option>
+              <el-option label="K 列 (成本)" value="K"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 品牌回填列 -->
+          <div class="wf-field">
+            <span class="param-label">品牌回填列</span>
+            <el-select
+              v-model="config.brandTargetCol"
+              size="small"
+              filterable
+              allow-create
+              default-first-option
+              placeholder="如 D"
+              @change="onColChange('brandTargetCol')"
+              style="width: 100%;"
+            >
+              <el-option label="D 列 (品牌·推荐)" value="D"></el-option>
+              <el-option label="E 列 (描述)" value="E"></el-option>
+              <el-option label="不回填" value="NONE"></el-option>
+            </el-select>
+          </div>
+
+          <!-- 订货号回填列 -->
+          <div class="wf-field">
+            <span class="param-label">订货号回填列</span>
+            <el-select
+              v-model="config.orderNoTargetCol"
+              size="small"
+              filterable
+              allow-create
+              default-first-option
+              placeholder="如 K"
+              @change="onColChange('orderNoTargetCol')"
+              style="width: 100%;"
+            >
+              <el-option label="K 列 (订货号)" value="K"></el-option>
+              <el-option label="E 列 (参数)" value="E"></el-option>
+              <el-option label="不回填" value="NONE"></el-option>
+            </el-select>
+          </div>
+        </div>
+
+        <!-- 覆盖与清洗模式复选行 -->
+        <div class="wf-check-row">
+          <el-checkbox v-model="config.onlyUpdatePrice" @change="saveConfig">
+            仅更新价格
+          </el-checkbox>
+          <el-checkbox v-model="config.trimParentheses" @change="saveConfig">
+            剥离括号参数(如100A)
+          </el-checkbox>
+        </div>
+      </div>
+
+      <!-- 流光动态进度条卡片 (运行中或有进度时显示) -->
+      <div v-if="isRunning || progress.total > 0" class="wf-card">
+        <div class="progress-box">
+          <el-progress
+            :percentage="progress.percent"
+            :striped="isRunning"
+            :striped-flow="isRunning"
+            :duration="12"
+            :color="progressColors"
+            :stroke-width="10"
+            style="width: 100%;"
+          ></el-progress>
+          <div class="progress-meta">
+            <span class="progress-msg">{{ progress.logText || '就绪' }}</span>
+            <span style="flex-shrink: 0;"><strong>{{ progress.current }}</strong>/{{ progress.total }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 卡片 4: 实时日志 / 查价明细 / 单件测试 选项卡 -->
+      <div class="wf-card wf-tabs-card">
+        <el-tabs v-model="activeTab" style="height: 100%; display: flex; flex-direction: column;">
+          <!-- 实时日志 Tab -->
+          <el-tab-pane label="执行日志" name="logs" class="tab-pane-full">
+            <div class="console-logger" ref="loggerRef">
+              <div v-for="(line, idx) in logLines" :key="idx" :class="getLogClass(line)">
+                {{ line }}
+              </div>
+              <div v-if="logLines.length === 0" style="color: #647c80;">
+                暂无日志输出，框选元器件后点击底部按钮开始执行...
+              </div>
+            </div>
+          </el-tab-pane>
+
+          <!-- 查价明细表格 Tab (专为 360px 窄屏设计的复合紧凑列) -->
+          <el-tab-pane label="查价明细" name="table" class="tab-pane-full">
+            <el-table :data="resultItems" size="small" border stripe height="100%" style="width: 100%;">
+              <el-table-column prop="row" label="行" width="40" align="center"></el-table-column>
+              <el-table-column label="型号 / 匹配信息" min-width="145" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <div style="font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ row.searchModel }}
+                  </div>
+                  <div class="tbl-sub-meta" v-if="row.matchedModel || row.vendor || row.orderNo">
+                    <span v-if="row.matchedModel" style="color: #00796b;">{{ row.matchedModel }}</span>
+                    <span v-if="row.vendor"> · {{ row.vendor }}</span>
+                    <span v-if="row.orderNo"> · {{ row.orderNo }}</span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column prop="price" label="单价" width="68" align="right">
+                <template #default="{ row }">
+                  <span v-if="row.price > 0" style="color: #d32f2f; font-weight: 700;">
+                    ¥{{ row.price.toFixed(2) }}
+                  </span>
+                  <span v-else style="color: #999999;">-</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="status" label="状态" width="54" align="center">
+                <template #default="{ row }">
+                  <el-tag v-if="row.status === 'Success'" type="success" size="small">成功</el-tag>
+                  <el-tag v-else-if="row.status === 'NotFound'" type="warning" size="small">未查</el-tag>
+                  <el-tag v-else-if="row.status === 'Pending'" type="info" size="small">待查</el-tag>
+                  <el-tag v-else type="danger" size="small">异常</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-tab-pane>
+
+          <!-- 单件精确测试 Tab -->
+          <el-tab-pane label="单件测试" name="single" class="tab-pane-full">
+            <div class="single-test-box">
+              <div class="single-test-bar">
+                <el-input v-model="singleTestModel" size="small" placeholder="输入规格型号，如 NM1-125S/3300" clearable style="flex: 1; min-width: 0;"></el-input>
+                <el-button type="primary" size="small" :loading="isSingleTesting" @click="testSingleSearch" style="background-color: #009688; border-color: #009688; flex-shrink: 0;">
+                  <i class="fa-solid fa-magnifying-glass" style="margin-right: 3px;"></i>试查
+                </el-button>
+              </div>
+              <!-- 单件测试结果单列描述列表，适配 360px 宽度 -->
+              <el-descriptions v-if="singleResult" :column="1" border size="small">
+                <el-descriptions-item label="状态">
+                  <el-tag :type="singleResult.status === 'Success' ? 'success' : 'danger'" size="small">
+                    {{ singleResult.status === 'Success' ? '成功查得' : '未查得' }}
+                  </el-tag>
+                </el-descriptions-item>
+                <el-descriptions-item label="官方型号">{{ singleResult.matchedModel || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="官方单价">
+                  <span style="color: #d32f2f; font-weight: 700;">
+                    {{ singleResult.price > 0 ? `¥ ${singleResult.price.toFixed(2)}` : '-' }}
+                  </span>
+                </el-descriptions-item>
+                <el-descriptions-item label="订货号">
+                  <span style="color: #00796b; font-weight: 600; font-family: Consolas, monospace;">
+                    {{ singleResult.orderNo || '-' }}
+                  </span>
+                </el-descriptions-item>
+                <el-descriptions-item label="厂商品牌">{{ singleResult.vendor || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="说明">{{ singleResult.message || '-' }}</el-descriptions-item>
+              </el-descriptions>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </div>
+
+    <!-- 底部固定操作栏 -->
+    <div class="bottom-bar">
+      <!-- 主操作按钮: 框选一键批量查价并回写 -->
+      <el-button
+        type="primary"
+        class="btn-batch-run"
+        :loading="isRunning"
+        :disabled="!selection.hasSelection || selection.validRowCount === 0"
+        @click="startBatchSearch"
+      >
+        <i class="fa-solid fa-bolt" style="margin-right: 5px;"></i>
+        框选一键批量查价并回写
+      </el-button>
+
+      <!-- 运行中辅助控制行 (继续下一批 / 中止) -->
+      <div v-if="isRunning" class="running-ctrl-row">
+        <el-button v-if="isBatchPaused" type="warning" size="small" @click="resumeNextBatch" style="font-weight: 700;">
+          <i class="fa-solid fa-play" style="margin-right: 4px;"></i>继续下一批 (余 {{ pausedRemaining }})
+        </el-button>
+        <el-button type="danger" size="small" @click="cancelBatchSearch">
+          中止任务
+        </el-button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 从 Vue 全局对象中解构 Composition API 函数 (纯原生标准UMD方式，杜绝ESM加载问题)
+    const { createApp, ref, reactive, nextTick, onMounted } = Vue;
+
+    // 创建 Vue 应用实例
+    const app = createApp({
+      setup() {
+        // 查价与回填配置数据模型 (响应式)
+        const config = reactive({
+          platform: 0,              // 0: 电气天下, 1: 天工矩阵, 2: 电小二
+          brand: '全部',            // 默认厂商
+          modelTargetCol: 'C',     // 型号回填列 (可选可填)
+          priceTargetCol: 'M',     // 价格回填列 (可选可填)
+          brandTargetCol: 'D',     // 品牌回填列 (可选可填)
+          orderNoTargetCol: 'NONE', // 订货号回填列 (可选可填，设为 NONE 不回填)
+          maxConcurrency: 1,       // 默认并发数 (电气天下/电小二强制严格串行=1)
+          batchSize: 10,           // 分批触发每批条数 (0 表示不分批)
+          batchCooldownSeconds: 8, // 批间冷却秒数
+          batchTriggerMode: 'auto', // 批间触发方式: auto 自动冷却, manual 手动继续
+          onlyUpdatePrice: false,  // 仅更新价格
+          trimParentheses: true    // 剥离括号参数
+        });
+
+        // 选区概况数据
+        const selection = reactive({
+          hasSelection: false,
+          sheetName: '',
+          validRowCount: 0,
+          startRow: 0,
+          endRow: 0,
+          previewModels: []
+        });
+
+        // 运行中状态标识
+        const isRunning = ref(false);
+        // 手动分批模式下的批间暂停标识
+        const isBatchPaused = ref(false);
+        // 批间暂停时剩余待查条数
+        const pausedRemaining = ref(0);
+        // 当前激活 Tab
+        const activeTab = ref('logs');
+        // 日志行数组
+        const logLines = ref([]);
+        // 结果明细数据列表
+        const resultItems = ref([]);
+        // 日志容器 DOM
+        const loggerRef = ref(null);
+
+        // 进度数据包
+        const progress = reactive({
+          current: 0,
+          total: 0,
+          percent: 0,
+          logText: ''
+        });
+
+        // 进度条主题渐变色
+        const progressColors = [
+          { color: '#80cbc4', percentage: 20 },
+          { color: '#4db6ac', percentage: 40 },
+          { color: '#26a69a', percentage: 60 },
+          { color: '#009688', percentage: 80 },
+          { color: '#00796b', percentage: 100 },
+        ];
+
+        // 单件测试相关
+        const singleTestModel = ref('NM1-125S/3300');
+        const isSingleTesting = ref(false);
+        const singleResult = ref(null);
+
+        // 向 C# 宿主发送 WebMessage 消息
+        const postToHost = (action, payload = {}) => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({ action, ...payload }));
+          }
+        };
+
+        // 标题栏按下拖拽窗体
+        const onTitleMouseDown = (e) => {
+          if (e.button === 0) {
+            postToHost('dragWindow');
+          }
+        };
+
+        // 最小化窗口
+        const minimizeWindow = () => {
+          postToHost('minimizeWindow');
+        };
+
+        // 关闭窗口
+        const closeWindow = () => {
+          postToHost('closeWindow');
+        };
+
+        // 保存配置至 C# 后台
+        const saveConfig = () => {
+          postToHost('saveConfig', { config: { ...config } });
+        };
+
+        // 对应列选择或手填变化时规范化大写并持久化
+        const onColChange = (key) => {
+          if (config[key]) {
+            const rawVal = String(config[key]).trim().toUpperCase();
+            if (rawVal === 'NONE' || rawVal.includes('不回填')) {
+              config[key] = 'NONE';
+            } else {
+              // 自动提取英文字母串（如输入 "d" 或 "d列" 自动转为 "D"）
+              const matched = rawVal.match(/[A-Z]+/);
+              if (matched) {
+                config[key] = matched[0];
+              }
+            }
+          }
+          saveConfig();
+        };
+
+        // 重新检测当前 Excel 选区
+        const refreshSelection = () => {
+          postToHost('refreshSelection');
+        };
+
+        // 追加日志并自动滚屏
+        const appendLog = (text) => {
+          const time = new Date().toLocaleTimeString();
+          logLines.value.push(`[${time}] ${text}`);
+          nextTick(() => {
+            if (loggerRef.value) {
+              loggerRef.value.scrollTop = loggerRef.value.scrollHeight;
+            }
+          });
+        };
+
+        // 日志分色
+        const getLogClass = (line) => {
+          if (line.includes('成功') || line.includes('¥') || line.includes('元')) return 'log-success';
+          if (line.includes('未查得') || line.includes('警告')) return 'log-warn';
+          if (line.includes('异常') || line.includes('失败') || line.includes('错误')) return 'log-error';
+          return '';
+        };
+
+        // 触发框选一键批量查价回写
+        const startBatchSearch = () => {
+          if (!selection.hasSelection || selection.validRowCount === 0) {
+            ElementPlus.ElMessage.warning('当前选区内未识别到有效元器件，请在 Excel 中框选数据');
+            return;
+          }
+
+          isRunning.value = true;
+          isBatchPaused.value = false;
+          pausedRemaining.value = 0;
+          activeTab.value = 'logs';
+          logLines.value = [];
+          resultItems.value = [];
+          progress.current = 0;
+          progress.total = selection.validRowCount;
+          progress.percent = 0;
+          progress.logText = '任务启动中...';
+
+          // 格式化当前选中的查询平台名称
+          const platformName = config.platform === 2 ? '电小二' : (config.platform === 1 ? '天工矩阵' : '电气天下');
+          // 格式化分批策略提示文本
+          const batchDesc = config.batchSize > 0
+            ? `每批 ${config.batchSize} 条（${config.batchTriggerMode === 'manual' ? '批间手动确认继续' : `批间自动冷却 ${config.batchCooldownSeconds} 秒`}）`
+            : '单批全量连续';
+          // 打印启动日志
+          appendLog(`开始执行批量查价，数据源: ${platformName}，指定品牌: ${config.brand}，分批策略: ${batchDesc}`);
+          const brandColDesc = (!config.brandTargetCol || config.brandTargetCol === 'NONE') ? '不回填' : `${config.brandTargetCol} 列`;
+          const modelColDesc = (!config.modelTargetCol || config.modelTargetCol === 'NONE') ? '不回填' : `${config.modelTargetCol} 列`;
+          const orderNoColDesc = (!config.orderNoTargetCol || config.orderNoTargetCol === 'NONE') ? '不回填' : `${config.orderNoTargetCol} 列`;
+          appendLog(`回填列设置: 型号 -> ${modelColDesc}，价格 -> ${config.priceTargetCol} 列，品牌 -> ${brandColDesc}，订货号 -> ${orderNoColDesc}`);
+
+          // 发送指令给 C# 后台
+          postToHost('startBatchSearch', { config: { ...config } });
+        };
+
+        // 手动分批模式下继续触发下一批
+        const resumeNextBatch = () => {
+          isBatchPaused.value = false;
+          pausedRemaining.value = 0;
+          appendLog('▶ 已触发继续执行下一批...');
+          postToHost('resumeNextBatch');
+        };
+
+        // 中止批量查价
+        const cancelBatchSearch = () => {
+          postToHost('cancelBatchSearch');
+          appendLog('已发送中止请求...');
+        };
+
+        // 单件精确测试
+        const testSingleSearch = () => {
+          if (!singleTestModel.value) {
+            ElementPlus.ElMessage.warning('请输入要测试的型号');
+            return;
+          }
+          isSingleTesting.value = true;
+          singleResult.value = null;
+          postToHost('searchSingle', {
+            model: singleTestModel.value.trim(),
+            platform: config.platform,
+            brand: config.brand
+          });
+        };
+
+        // 监听 C# 宿主消息推送
+        const initHostListener = () => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.addEventListener('message', (event) => {
+              try {
+                const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                const action = data.action;
+
+                switch (action) {
+                  // 1. 初始化配置与选区回显
+                  case 'renderInitData':
+                    if (data.config) Object.assign(config, data.config);
+                    if (data.selection) Object.assign(selection, data.selection);
+                    appendLog(`已载入配置，当前活动工作表: ${selection.sheetName || '无'} (检测到 ${selection.validRowCount} 项)`);
+                    break;
+
+                  // 2. 选区刷新回显
+                  case 'renderSelection':
+                    if (data.selection) {
+                      Object.assign(selection, data.selection);
+                      ElementPlus.ElMessage.success(`已刷新选区: 检测到 ${selection.validRowCount} 个有效元器件`);
+                      appendLog(`选区已刷新: ${selection.sheetName} 第 ${selection.startRow} ~ ${selection.endRow} 行 (${selection.validRowCount} 项)`);
+                    }
+                    break;
+
+                  // 3. 查价进度更新推送
+                  case 'progressUpdate':
+                    if (data.progress) {
+                      const p = data.progress;
+                      progress.current = p.current;
+                      progress.total = p.total;
+                      progress.percent = p.percent;
+                      progress.logText = p.logText;
+                      if (p.logText) appendLog(p.logText);
+                      if (p.item) resultItems.value.push(p.item);
+                    }
+                    break;
+
+                  // 4. 批量查价回写完成
+                  case 'batchComplete':
+                    isRunning.value = false;
+                    isBatchPaused.value = false;
+                    pausedRemaining.value = 0;
+                    progress.percent = 100;
+                    if (data.items) resultItems.value = data.items;
+                    if (data.success) {
+                      ElementPlus.ElNotification({
+                        title: '批量查价回写成功',
+                        message: data.message,
+                        type: 'success',
+                        duration: 4000
+                      });
+                      appendLog(`🎉 ${data.message}`);
+                    } else {
+                      ElementPlus.ElNotification({
+                        title: '查价提示',
+                        message: data.message,
+                        type: 'warning',
+                        duration: 5000
+                      });
+                      appendLog(`⚠️ ${data.message}`);
+                    }
+                    break;
+
+                  // 4.1 手动分批模式批间暂停
+                  case 'batchPaused':
+                    isBatchPaused.value = true;
+                    pausedRemaining.value = data.remainingCount || 0;
+                    ElementPlus.ElMessage.info(`第 ${data.currentBatch}/${data.totalBatches} 批已完成并回写，请点击“继续下一批”`);
+                    break;
+
+                  // 5. 任务中止
+                  case 'batchCancelled':
+                    isRunning.value = false;
+                    isBatchPaused.value = false;
+                    pausedRemaining.value = 0;
+                    appendLog('🚫 用户已手动中止操作');
+                    ElementPlus.ElMessage.info('查价任务已中止');
+                    break;
+
+                  // 6. 单件测试结果
+                  case 'singleSearchResult':
+                    isSingleTesting.value = false;
+                    singleResult.value = data.result;
+                    if (data.result && data.result.status === 'Success') {
+                      ElementPlus.ElMessage.success(`查得单价: ¥ ${data.result.price.toFixed(2)}`);
+                    } else {
+                      ElementPlus.ElMessage.warning(data.result?.message || '未查得价格');
+                    }
+                    break;
+                }
+              } catch (e) {
+                console.error('解析宿主消息失败', e);
+              }
+            });
+          }
+        };
+
+        // 挂载生命周期
+        onMounted(() => {
+          initHostListener();
+          // 请求 C# 初始化数据
+          postToHost('initData');
+        });
+
+        return {
+          config,
+          selection,
+          isRunning,
+          isBatchPaused,
+          pausedRemaining,
+          activeTab,
+          logLines,
+          resultItems,
+          loggerRef,
+          progress,
+          progressColors,
+          singleTestModel,
+          isSingleTesting,
+          singleResult,
+          onTitleMouseDown,
+          minimizeWindow,
+          closeWindow,
+          saveConfig,
+          onColChange,
+          refreshSelection,
+          startBatchSearch,
+          resumeNextBatch,
+          cancelBatchSearch,
+          testSingleSearch,
+          getLogClass
+        };
+      }
+    });
+
+    // 挂载 Element Plus 与 Vue
+    app.use(ElementPlus);
+    app.mount('#app');
+  </script>
+</body>
+</html>

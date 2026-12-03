@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>元器件物料匹配与品牌规则设置</title>
+
+  <!-- 引入 Element-Plus 现代样式表 -->
+  <link rel="stylesheet" href="./lib/index.css" />
+  <!-- 引入 FontAwesome 6 矢量图标库 -->
+  <link rel="stylesheet" href="./lib/fontawesome/css/all.min.css" />
+
+  <style>
+    /* ==========================================================================
+       绿蓝相间现代工程风格设计规范 (主色调: #009688)
+       ========================================================================== */
+    :root {
+      --primary-color: #009688;
+      --primary-hover: #00796b;
+      --primary-light: #e0f2f1;
+      --primary-gradient: linear-gradient(135deg, #009688 0%, #00b4d8 100%);
+      --bg-color: #f8fafc;
+      --card-bg: #ffffff;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --border-color: #e2e8f0;
+      --accent-blue: #0284c7;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+    }
+
+    body {
+      /* 统一纯白画布背景，取消分块灰底反差 */
+      background-color: #ffffff;
+      color: var(--text-main);
+      overflow: hidden;
+      font-size: 13px;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* 顶部标题栏 (适配 280px 窄屏与平滑拖拽) */
+    .title-bar {
+      height: 38px;
+      background: var(--primary-gradient);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      cursor: move;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0, 150, 136, 0.25);
+      touch-action: none; /* 禁用系统手势干扰，保障平滑拖拽 */
+      gap: 6px;
+    }
+
+    .title-bar .title-text {
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .title-bar .ctrl-btn {
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .title-bar .ctrl-btn:hover {
+      background-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .title-bar .ctrl-btn.close-btn:hover {
+      background-color: #ef4444;
+    }
+
+    /* 主内容单页纵向瀑布流容器 (无分块、自然撑开、禁止水平滚动条) */
+    .content-container {
+      flex: 1;
+      min-height: 0;
+      display: block;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 10px 12px 14px;
+      background: #ffffff;
+    }
+
+    /* 流式条目自然间距 (无边框分块、严禁截断内部下拉框与按钮) */
+    .flow-item {
+      margin-bottom: 12px;
+      min-width: 0;
+    }
+
+    /* 末尾流式条目消除多余底部留白 */
+    .flow-item:last-child {
+      margin-bottom: 0;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .section-title i {
+      color: var(--primary-color);
+    }
+
+    /* 数据源切换组：等宽占满整行 */
+    .datasource-group {
+      display: flex;
+      width: 100%;
+    }
+
+    .datasource-group .el-radio-button {
+      flex: 1;
+    }
+
+    .datasource-group .el-radio-button__inner {
+      width: 100%;
+      padding: 6px 4px;
+      font-size: 12px;
+    }
+
+    /* 自动保存轻量状态微标 */
+    .autosave-badge {
+      font-size: 11px;
+      color: #009688;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+
+    /* 品牌下拉选项双栏弹性排版 */
+    .brand-option-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    /* 名称多选标签网格 (双列均分、随瀑布流自然展开，无嵌套滚动条) */
+    .name-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    /* 单个名称选项卡片 */
+    .name-pill {
+      position: relative;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 5px 6px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: #ffffff;
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .name-pill:hover {
+      border-color: var(--primary-color);
+      background-color: var(--primary-light);
+    }
+
+    /* 名称选中激活态 */
+    .name-pill.active {
+      border-color: var(--primary-color);
+      background-color: #009688;
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 150, 136, 0.3);
+    }
+
+    /* 多选名称右上角白色对勾 */
+    .name-pill.active::after {
+      content: "✓";
+      position: absolute;
+      top: 1px;
+      right: 4px;
+      font-size: 9px;
+      line-height: 1;
+      color: rgba(255, 255, 255, 0.95);
+      font-weight: bold;
+    }
+
+    /* 动态必含约束规则行 (去框化紧凑流式行排布) */
+    .rule-item-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      min-width: 0;
+      transition: opacity 0.2s;
+    }
+
+    .rule-item-row.disabled {
+      opacity: 0.6;
+    }
+
+    .rule-tag-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--primary-color);
+      background: var(--primary-light);
+      padding: 2px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    /* 实时测试面板 (2x2 参数网格适配 280px 宽度) */
+    .test-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .test-result-box {
+      background: #f1f5f9;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 11px;
+      border-left: 3px solid var(--primary-color);
+      word-break: break-all;
+    }
+
+    /* 底部操作栏 (适配 280x52 折叠条与展开栏) */
+    .footer-bar {
+      height: 48px;
+      background: #ffffff;
+      border-top: 1px solid var(--border-color);
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      transition: all 0.2s ease;
+      gap: 4px;
+      overflow: hidden;
+    }
+
+    .footer-bar.collapsed {
+      height: 52px;
+      border: 1px solid var(--primary-color);
+      box-shadow: 0 4px 16px rgba(0, 150, 136, 0.2);
+      cursor: move;
+    }
+
+    /* 自定义覆盖 Element-Plus 样式以匹配 #009688 主题 */
+    .el-button--primary {
+      --el-button-bg-color: #009688;
+      --el-button-border-color: #009688;
+      --el-button-hover-bg-color: #00796b;
+      --el-button-hover-border-color: #00796b;
+      --el-button-active-bg-color: #004d40;
+      --el-button-active-border-color: #004d40;
+    }
+
+    .el-radio-button__original-radio:checked + .el-radio-button__inner {
+      background-color: #009688 !important;
+      border-color: #009688 !important;
+      box-shadow: -1px 0 0 0 #009688 !important;
+    }
+
+    .el-switch.is-checked .el-switch__core {
+      border-color: #009688 !important;
+      background-color: #009688 !important;
+    }
+
+    .el-input:focus-within,
+    .el-select .el-input.is-focus .el-input__wrapper,
+    .el-select__wrapper.is-focused {
+      --el-input-focus-border-color: #009688;
+      --el-border-color-hover: #009688;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <!-- 顶部标题栏 (采用 PointerEvents 平滑位移，绝无模态死锁) -->
+    <div v-show="!isCollapsed" class="title-bar" @pointerdown="onTitleBarPointerDown">
+      <div class="title-text">
+        <i class="fa-solid fa-sliders"></i>
+        <span style="overflow: hidden; text-overflow: ellipsis;">物料匹配与品牌规则设置</span>
+      </div>
+      <div class="ctrl-btn close-btn" title="关闭窗口" @click="onClose">
+        <i class="fa-solid fa-xmark"></i>
+      </div>
+    </div>
+
+    <!-- 主滚动容器 (单页纵向瀑布流直排) -->
+    <div v-show="!isCollapsed" class="content-container">
+      <!-- 0. 物料数据源设置 (流式条目 + 管理物料入口 + 自动保存微提示) -->
+      <div class="flow-item">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 4px;">
+          <div style="font-size: 12px; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 5px; min-width: 0;">
+            <i class="fa-solid fa-database" style="color: #009688;"></i>
+            <span>物料数据源</span>
+            <!-- 自动保存微状态提示 -->
+            <span v-if="autoSaveHint" class="autosave-badge">
+              <i class="fa-solid fa-circle-check"></i>{{ autoSaveHint }}
+            </span>
+          </div>
+          <!-- 管理物料快捷链接 -->
+          <el-button link size="small" @click="openComponentManage" title="打开元器件数据管理窗口" style="color: #00796b; padding: 0 2px; font-size: 12px;">
+            <i class="fa-solid fa-boxes-stacked" style="margin-right: 3px;"></i>管理物料
+          </el-button>
+        </div>
+        <el-radio-group v-model="filterConfig.dataSource" size="small" @change="onDataSourceChange" class="datasource-group">
+          <el-radio-button label="cloud">
+            <i class="fa-solid fa-cloud" style="margin-right: 3px;"></i>云端公共库
+          </el-radio-button>
+          <el-radio-button label="personal">
+            <i class="fa-solid fa-laptop-file" style="margin-right: 3px;"></i>本地个人库
+          </el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <!-- 1. 目标品牌选择下拉框模块 (支持多选、关键字过滤及重选自动保存) -->
+      <div class="flow-item">
+        <div class="section-header">
+          <div class="section-title">
+            <i class="fa-solid fa-tags"></i>
+            <span>1. 目标品牌 ({{ filterConfig.dataSource === 'personal' ? '个人库' : '云端库' }})</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <el-tag size="small" type="info" effect="plain">{{ brands.length }} 品牌</el-tag>
+            <!-- 一键清空已选品牌按钮 -->
+            <el-button v-if="filterConfig.selectedBrands.length > 0" type="primary" link size="small" @click="clearSelectedBrands" style="font-size: 11px; padding: 0 2px; color: #009688;">
+              清空
+            </el-button>
+          </div>
+        </div>
+        <!-- 多选品牌下拉选择框 (禁止自闭合标签，保证原生 DOM 解析安全) -->
+        <el-select v-model="filterConfig.selectedBrands" multiple filterable clearable collapse-tags collapse-tags-tooltip :fit-input-width="true" size="small" placeholder="全部品牌 (不限)" style="width: 100%;" @change="onBrandsChange">
+          <el-option v-for="b in brands" :key="b.brand" :label="b.brand" :value="b.brand">
+            <div class="brand-option-row">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ b.brand }}</span>
+              <span style="font-size: 11px; color: #94a3b8; flex-shrink: 0;">({{ b.count }})</span>
+            </div>
+          </el-option>
+        </el-select>
+      </div>
+
+      <!-- 2. 物料名称约束设置模块 (随品牌联动刷新，支持双列多选并自动保存) -->
+      <div class="flow-item">
+        <div class="section-header">
+          <div class="section-title">
+            <i class="fa-solid fa-list-check"></i>
+            <span>2. 物料名称约束</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <!-- 已选名称计数标签 -->
+            <el-tag v-if="filterConfig.selectedNames.length > 0" size="small" type="success" effect="plain" style="font-weight: 500;">
+              已选 {{ filterConfig.selectedNames.length }}
+            </el-tag>
+            <el-tag size="small" type="info" effect="plain">{{ namesList.length }} 项</el-tag>
+            <!-- 一键清空已选名称按钮 -->
+            <el-button v-if="filterConfig.selectedNames.length > 0" type="primary" link size="small" @click="clearSelectedNames" style="font-size: 11px; padding: 0 2px; color: #009688;">
+              清空
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 名称关键字快速筛选框 -->
+        <div style="margin-bottom: 6px;">
+          <el-input v-model="nameSearchKeyword" size="small" placeholder="筛选名称(如: 断路器、接触器)" clearable>
+            <template #prefix>
+              <i class="fa-solid fa-magnifying-glass" style="color: #94a3b8;"></i>
+            </template>
+          </el-input>
+        </div>
+
+        <!-- 名称多选网格 (直接按瀑布流向下排布，无内部局部滚动条) -->
+        <div v-if="isLoadingNames" style="text-align: center; color: #94a3b8; padding: 10px 0; font-size: 12px;">
+          <i class="fa-solid fa-spinner fa-spin" style="margin-right: 4px; color: #009688;"></i>正在加载名称列表...
+        </div>
+        <div v-else class="name-grid">
+          <!-- 全部名称选项 (未选中任何具体名称时激活) -->
+          <div class="name-pill" :class="{ active: filterConfig.selectedNames.length === 0 }"
+            @click="selectAllNames" title="全部名称 (不限)">
+            全部名称 (不限)
+          </div>
+          <!-- 过滤后的名称多选按钮 -->
+          <div v-for="n in filteredNamesList" :key="n" class="name-pill"
+            :class="{ active: isNameSelected(n) }" @click="toggleName(n)" :title="n">
+            {{ n }}
+          </div>
+        </div>
+
+        <!-- 名称约束规则说明 (方式 C + OR 关系) -->
+        <div style="font-size: 11px; color: #64748b; margin-top: 6px; line-height: 1.4;">
+          💡 多选为 <strong>OR</strong> 关系；B 列有值按该名称过滤，空时按所选逐一匹配。
+        </div>
+      </div>
+
+      <!-- 3. 动态必含字段约束模块 (增删改及启停自动保存) -->
+      <div class="flow-item">
+        <div class="section-header">
+          <div class="section-title">
+            <i class="fa-solid fa-filter-circle-dollar"></i>
+            <span>3. 型号必含约束</span>
+          </div>
+          <el-button type="primary" size="small" plain @click="addRule" style="padding: 4px 8px;">
+            <i class="fa-solid fa-plus" style="margin-right: 3px;"></i>添加
+          </el-button>
+        </div>
+
+        <div v-if="filterConfig.mustContainRules.length === 0"
+          style="text-align: center; color: #94a3b8; padding: 8px 0; font-size: 11px;">
+          <i class="fa-solid fa-inbox" style="font-size: 16px; margin-bottom: 4px; display: block;"></i>
+          <span>暂无必含约束，点击右上角“添加”自定义</span>
+        </div>
+
+        <!-- 动态多行必含字段列表 -->
+        <div v-else>
+          <div v-for="(rule, index) in filterConfig.mustContainRules" :key="rule.id" class="rule-item-row"
+            :class="{ disabled: !rule.enabled }">
+            <!-- 开关切换即时触发自动保存 -->
+            <el-switch v-model="rule.enabled" size="small" title="启用/停用此约束" @change="onRuleChange"></el-switch>
+            <span class="rule-tag-label">#{{ index + 1 }}</span>
+            <!-- 输入关键字防抖自动保存 -->
+            <el-input v-model="rule.keyword" size="small" placeholder="必含字符(如CVS)" clearable
+              style="flex: 1; min-width: 0;" @input="onRuleKeywordInput" @change="onRuleChange"></el-input>
+            <el-button type="danger" size="small" circle text title="删除此行约束" @click="removeRule(index)" style="padding: 4px;">
+              <i class="fa-solid fa-trash-can"></i>
+            </el-button>
+          </div>
+          <div style="font-size: 11px; color: #64748b; margin-top: 4px; line-height: 1.4;">
+            💡 多行约束为 <strong>OR</strong> 关系，型号包含任一启用关键字即可。
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 实时匹配预览与单条测试模块 -->
+      <div class="flow-item">
+        <div class="section-header">
+          <div class="section-title">
+            <i class="fa-solid fa-flask"></i>
+            <span>4. 实时匹配测试</span>
+          </div>
+          <span style="font-size: 11px; color: #64748b;">即时验证规则</span>
+        </div>
+
+        <div class="test-grid">
+          <el-input v-model="testForm.name" size="small" placeholder="名称(微型断路器)"></el-input>
+          <el-input v-model="testForm.current" size="small" placeholder="电流(如16)"></el-input>
+          <el-input v-model="testForm.pole" size="small" placeholder="极数(如3P)"></el-input>
+          <el-input v-model="testForm.trip" size="small" placeholder="脱扣(如D)"></el-input>
+        </div>
+        <el-button type="primary" size="small" :loading="isTesting" @click="runTest" style="width: 100%; margin-bottom: 8px;">
+          <i class="fa-solid fa-magnifying-glass" style="margin-right: 4px;"></i>测试匹配效果
+        </el-button>
+
+        <!-- 测试反馈结果 (自然展开，无嵌套滚动条) -->
+        <div v-if="testResult" class="test-result-box">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 4px; gap: 4px;">
+            <strong>
+              <span v-if="testResult.length === 1" style="color: #16a34a;">🟢 精准命中 1 条</span>
+              <span v-else-if="testResult.length > 1" style="color: #ea580c;">🟡 命中 {{ testResult.length }} 条</span>
+              <span v-else style="color: #dc2626;">🔴 未找到匹配</span>
+            </strong>
+            <span style="color: #64748b; flex-shrink: 0;">{{ testDuration }}ms</span>
+          </div>
+          <div v-if="testResult.length > 0"
+            style="font-size: 11px; color: #334155;">
+            <div v-for="(it, idx) in testResult.slice(0, 5)" :key="it.id"
+              style="padding: 2px 0; border-bottom: 1px dashed #e2e8f0;">
+              [{{ it.brand }}] <strong>{{ it.model }}</strong> | ¥{{ it.price }}
+            </div>
+            <div v-if="testResult.length > 5" style="color: #64748b; text-align: center; margin-top: 2px;">
+              ... 其余 {{ testResult.length - 5 }} 条省略
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部操作栏 (折叠后作为 280x52 轻量悬浮条，支持平滑拖拽) -->
+    <div class="footer-bar" :class="{ collapsed: isCollapsed }" @pointerdown="onFooterPointerDown">
+      <!-- 左侧：折叠/展开按钮 + 搜索弹起开关 -->
+      <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+        <!-- 折叠/展开切换按钮 -->
+        <el-tooltip :content="isCollapsed ? '展开完整设置面板' : '折叠为极简悬浮条'" placement="top" effect="dark">
+          <el-button size="small" circle text @click.stop="toggleCollapse" style="padding: 4px;">
+            <i :class="isCollapsed ? 'fa-solid fa-angles-up' : 'fa-solid fa-angles-down'"
+              style="color: #009688; font-size: 13px;"></i>
+          </el-button>
+        </el-tooltip>
+
+        <!-- 搜索弹起开关 (变更同步自动保存) -->
+        <el-tooltip :disabled="isCollapsed" content="勾选开启：点击或双击 Excel D 列单元格将弹起物料搜索下拉框" placement="top" effect="dark">
+          <div style="display: flex; align-items: center; cursor: pointer;">
+            <el-checkbox v-model="filterConfig.enableSearchOverlay" size="small" style="margin-right: 0;" @change="onSearchOverlayChange">
+              <strong style="color: #0f172a; font-size: 12px;">搜索</strong>
+            </el-checkbox>
+          </div>
+        </el-tooltip>
+      </div>
+
+      <!-- 右侧：保存并关闭、折叠态关闭按钮 -->
+      <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
+        <el-button type="primary" size="small" plain @click="saveConfig" title="保存并关闭设置窗口" style="padding: 5px 8px;">
+          <i class="fa-solid fa-floppy-disk" style="margin-right: 3px;"></i>保存
+        </el-button>
+        <!-- 折叠状态下的快速关闭按钮 -->
+        <el-button v-if="isCollapsed" size="small" circle text title="关闭" @click.stop="onClose"
+          style="color: #94a3b8; padding: 4px;">
+          <i class="fa-solid fa-xmark"></i>
+        </el-button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 引入 Vue 3 与 Element-Plus 脚本 -->
+  <script src="./lib/vue.global.prod.js"></script>
+  <script src="./lib/index.full.min.js"></script>
+
+  <script>
+    const { createApp, ref, reactive, computed, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        // 品牌列表
+        const brands = ref([]);
+        // 名称约束可选列表 (随数据源和选中品牌自动联动刷新)
+        const namesList = ref([]);
+        // 名称关键字搜索过滤文本
+        const nameSearchKeyword = ref('');
+        // 名称列表加载状态
+        const isLoadingNames = ref(false);
+        // 首次初始化加载标志，屏蔽回填配置期间的无效自动保存
+        const isInitializing = ref(true);
+        // 顶部自动保存轻量状态提示文案
+        const autoSaveHint = ref('');
+        // 输入框防抖与提示消失定时器句柄
+        let autoSaveTimer = null;
+        let hintTimer = null;
+        // 过滤配置对象 (包含数据源、多选品牌、多选名称、必含规则及搜索弹起开关)
+        const filterConfig = reactive({
+          dataSource: 'cloud',
+          selectedBrands: [], // 多选品牌列表
+          selectedNames: [], // 多选名称约束列表
+          mustContainRules: [],
+          enableSearchOverlay: false
+        });
+
+        // 立即执行静默自动保存 (向宿主发送 autoSaveConfig，持久化并热刷新浮窗但不关闭窗口)
+        const triggerAutoSave = () => {
+          if (isInitializing.value) return;
+          // 清理尚未执行的防抖定时器，避免重复落盘
+          if (autoSaveTimer) {
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = null;
+          }
+          postToHost('autoSaveConfig', {
+            config: JSON.parse(JSON.stringify(filterConfig))
+          });
+        };
+
+        // 防抖自动保存 (用于必含约束关键字连续输入场景)
+        const debouncedAutoSave = () => {
+          if (isInitializing.value) return;
+          if (autoSaveTimer) clearTimeout(autoSaveTimer);
+          // 300ms 停止输入后自动落盘保存
+          autoSaveTimer = setTimeout(() => {
+            autoSaveTimer = null;
+            triggerAutoSave();
+          }, 300);
+        };
+
+        // 根据关键字过滤后的名称列表
+        const filteredNamesList = computed(() => {
+          const kw = (nameSearchKeyword.value || '').trim().toLowerCase();
+          if (!kw) return namesList.value;
+          // 不区分大小写包含匹配
+          return namesList.value.filter(n => n.toLowerCase().includes(kw));
+        });
+
+        // 请求后端根据当前选中品牌刷新名称列表
+        const refreshNamesBySelectedBrands = () => {
+          isLoadingNames.value = true;
+          postToHost('getNamesByBrands', {
+            brands: [...filterConfig.selectedBrands],
+            dataSource: filterConfig.dataSource
+          });
+        };
+
+        // 判断指定名称是否已被多选
+        const isNameSelected = (nameVal) => {
+          return filterConfig.selectedNames.includes(nameVal);
+        };
+
+        // 切换名称的多选状态并立即自动保存
+        const toggleName = (nameVal) => {
+          const idx = filterConfig.selectedNames.indexOf(nameVal);
+          if (idx >= 0) {
+            // 已选中则取消
+            filterConfig.selectedNames.splice(idx, 1);
+          } else {
+            // 未选中则追加
+            filterConfig.selectedNames.push(nameVal);
+          }
+          // 物料名称更换后立即自动保存
+          triggerAutoSave();
+        };
+
+        // 选择全部名称 (清空具体名称约束并自动保存)
+        const selectAllNames = () => {
+          filterConfig.selectedNames = [];
+          triggerAutoSave();
+        };
+
+        // 清空多选名称约束并自动保存
+        const clearSelectedNames = () => {
+          filterConfig.selectedNames = [];
+          triggerAutoSave();
+        };
+
+        // 品牌下拉框变更回调 (刷新名称列表并立即自动保存)
+        const onBrandsChange = () => {
+          // 品牌变更后联动拉取对应品牌下的物料名称列表
+          refreshNamesBySelectedBrands();
+          // 重选品牌后立即静默保存配置
+          triggerAutoSave();
+        };
+
+        // 清空多选品牌 (刷新名称列表并立即自动保存)
+        const clearSelectedBrands = () => {
+          filterConfig.selectedBrands = [];
+          refreshNamesBySelectedBrands();
+          // 清空品牌后同步自动保存
+          triggerAutoSave();
+        };
+
+        // 单条测试表单
+        const testForm = reactive({
+          name: '微型断路器',
+          current: '16',
+          pole: '3P',
+          trip: 'D'
+        });
+
+        const isTesting = ref(false);
+        const testResult = ref(null);
+        const testDuration = ref(0);
+
+        // 与 C# WinForms 宿主通信的安全辅助函数
+        const postToHost = (action, payload = {}) => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({ action, ...payload }));
+          }
+        };
+
+        // 接收 C# 宿主发来的消息监听
+        if (window.chrome && window.chrome.webview) {
+          window.chrome.webview.addEventListener('message', (event) => {
+            try {
+              const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+              handleHostMessage(msg);
+            } catch (e) { }
+          });
+        }
+
+        // 集中处理 C# 消息
+        const handleHostMessage = (msg) => {
+          if (!msg || !msg.action) return;
+
+          switch (msg.action) {
+            case 'initData':
+              if (msg.brands) brands.value = msg.brands;
+              if (Array.isArray(msg.names)) namesList.value = msg.names;
+              if (msg.config) {
+                filterConfig.dataSource = msg.config.dataSource || 'cloud';
+                // 绑定多选品牌列表与多选名称约束列表
+                filterConfig.selectedBrands = Array.isArray(msg.config.selectedBrands) ? [...msg.config.selectedBrands] : [];
+                filterConfig.selectedNames = Array.isArray(msg.config.selectedNames) ? [...msg.config.selectedNames] : [];
+                filterConfig.mustContainRules = msg.config.mustContainRules || [];
+                filterConfig.enableSearchOverlay = !!msg.config.enableSearchOverlay;
+              }
+              // 初始数据回填完毕后开启自动保存监听
+              isInitializing.value = false;
+              break;
+
+            case 'brandsLoaded':
+              if (msg.brands) brands.value = msg.brands;
+              if (Array.isArray(msg.names)) namesList.value = msg.names;
+              // 切换数据源时清空已选品牌与已选名称并自动保存
+              filterConfig.selectedBrands = [];
+              filterConfig.selectedNames = [];
+              triggerAutoSave();
+              break;
+
+            case 'namesLoaded':
+              isLoadingNames.value = false;
+              if (Array.isArray(msg.names)) {
+                namesList.value = msg.names;
+                // 自动剔除新品牌列表下已不存在的失效名称选项
+                const validSet = new Set(msg.names);
+                const prevLen = filterConfig.selectedNames.length;
+                filterConfig.selectedNames = filterConfig.selectedNames.filter(n => validSet.has(n));
+                // 若自动剔除了失效名称，同步更新本地持久化配置
+                if (filterConfig.selectedNames.length !== prevLen) {
+                  triggerAutoSave();
+                }
+              }
+              break;
+
+            case 'autoSaveSuccess':
+              // 顶部展示轻量自动保存状态提示并于 1.8 秒后淡出
+              autoSaveHint.value = '已保存';
+              if (hintTimer) clearTimeout(hintTimer);
+              hintTimer = setTimeout(() => {
+                autoSaveHint.value = '';
+              }, 1800);
+              break;
+
+            case 'testResult':
+              isTesting.value = false;
+              testResult.value = msg.items || [];
+              testDuration.value = msg.duration || 0;
+              break;
+
+            case 'saveSuccess':
+              ElementPlus.ElMessage.success('匹配规则配置已成功保存！');
+              break;
+          }
+        };
+
+        // 切换物料数据源 (云端公共库 vs 本地个人物料库)
+        const onDataSourceChange = (val) => {
+          filterConfig.selectedBrands = [];
+          filterConfig.selectedNames = [];
+          postToHost('changeDataSource', { dataSource: val });
+        };
+
+        // 打开元器件数据管理窗口
+        const openComponentManage = () => {
+          postToHost('openComponentManage');
+        };
+
+        // 添加必含约束行并触发自动保存
+        const addRule = () => {
+          filterConfig.mustContainRules.push({
+            id: Date.now().toString(36) + Math.random().toString(36).substring(2),
+            enabled: true,
+            keyword: ''
+          });
+          // 新增约束行后立即自动保存
+          triggerAutoSave();
+        };
+
+        // 删除指定约束行并触发自动保存
+        const removeRule = (index) => {
+          filterConfig.mustContainRules.splice(index, 1);
+          triggerAutoSave();
+        };
+
+        // 约束启用开关或失焦变更后立即自动保存
+        const onRuleChange = () => {
+          triggerAutoSave();
+        };
+
+        // 约束关键字输入防抖自动保存
+        const onRuleKeywordInput = () => {
+          debouncedAutoSave();
+        };
+
+        // 搜索浮窗开关变更后立即自动保存
+        const onSearchOverlayChange = () => {
+          triggerAutoSave();
+        };
+
+        // 保存配置
+        const saveConfig = () => {
+          postToHost('saveConfig', {
+            config: JSON.parse(JSON.stringify(filterConfig))
+          });
+        };
+
+        // 运行单条模拟测试 (支持多选品牌与名称约束)
+        const runTest = () => {
+          isTesting.value = true;
+          postToHost('testMatch', {
+            name: testForm.name,
+            current: testForm.current,
+            pole: testForm.pole,
+            tripMode: testForm.trip,
+            brands: [...filterConfig.selectedBrands],
+            selectedNames: [...filterConfig.selectedNames],
+            rules: JSON.parse(JSON.stringify(filterConfig.mustContainRules)),
+            dataSource: filterConfig.dataSource
+          });
+        };
+
+        // 折叠状态控制 (折叠后只保留底部操作栏作为悬浮小工具条)
+        const isCollapsed = ref(false);
+
+        // 切换折叠/展开状态并通知 C# 宿主调整窗口尺寸
+        const toggleCollapse = () => {
+          isCollapsed.value = !isCollapsed.value;
+          postToHost('setCollapseState', { collapsed: isCollapsed.value });
+        };
+
+        // 窗口无模态平滑拖拽处理 (基于 PointerEvents + rAF 节流，彻底杜绝 Win32 模态循环死锁与 Excel 崩溃)
+        const onTitleBarPointerDown = (e) => {
+          // 仅响应鼠标主键 (button === 0)
+          if (e.button !== 0) return;
+          // 排除点击控制按钮区域
+          if (e.target.closest('.ctrl-btn') || e.target.closest('.close-btn')) return;
+
+          // 获取物理像素与 CSS 像素缩放比率 (保障高分屏精准 1:1 跟随)
+          const dpi = window.devicePixelRatio || 1;
+          let lastScreenX = e.screenX;
+          let lastScreenY = e.screenY;
+          let pendingDeltaX = 0;
+          let pendingDeltaY = 0;
+          let rafId = null;
+
+          try {
+            e.target.setPointerCapture(e.pointerId);
+          } catch (_) {}
+
+          const onPointerMove = (moveEvt) => {
+            pendingDeltaX += (moveEvt.screenX - lastScreenX) * dpi;
+            pendingDeltaY += (moveEvt.screenY - lastScreenY) * dpi;
+            lastScreenX = moveEvt.screenX;
+            lastScreenY = moveEvt.screenY;
+
+            if (!rafId) {
+              rafId = requestAnimationFrame(() => {
+                const dx = Math.round(pendingDeltaX);
+                const dy = Math.round(pendingDeltaY);
+                if (dx !== 0 || dy !== 0) {
+                  postToHost('moveWindow', { deltaX: dx, deltaY: dy });
+                  pendingDeltaX = 0;
+                  pendingDeltaY = 0;
+                }
+                rafId = null;
+              });
+            }
+          };
+
+          const onPointerUp = () => {
+            try {
+              e.target.releasePointerCapture(e.pointerId);
+            } catch (_) {}
+            if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            const dx = Math.round(pendingDeltaX);
+            const dy = Math.round(pendingDeltaY);
+            if (dx !== 0 || dy !== 0) {
+              postToHost('moveWindow', { deltaX: dx, deltaY: dy });
+              pendingDeltaX = 0;
+              pendingDeltaY = 0;
+            }
+            window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('pointercancel', onPointerUp);
+          };
+
+          window.addEventListener('pointermove', onPointerMove);
+          window.addEventListener('pointerup', onPointerUp);
+          window.addEventListener('pointercancel', onPointerUp);
+        };
+
+        // 底部栏鼠标按下处理 (折叠状态下支持按住空白处平滑拖拽移动窗口)
+        const onFooterPointerDown = (e) => {
+          if (isCollapsed.value && !e.target.closest('button') && !e.target.closest('.el-checkbox') && !e.target.closest('.el-switch')) {
+            onTitleBarPointerDown(e);
+          }
+        };
+
+        // 兼容旧版别名
+        const onTitleBarMouseDown = onTitleBarPointerDown;
+        const onFooterMouseDown = onFooterPointerDown;
+
+        // 关闭窗口
+        const onClose = () => {
+          postToHost('closeWindow');
+        };
+
+        // 页面初始化完成向 C# 宿主索取初始数据
+        onMounted(() => {
+          postToHost('ready');
+        });
+
+        return {
+          brands,
+          namesList,
+          nameSearchKeyword,
+          isLoadingNames,
+          autoSaveHint,
+          filteredNamesList,
+          filterConfig,
+          isNameSelected,
+          toggleName,
+          selectAllNames,
+          clearSelectedNames,
+          onBrandsChange,
+          clearSelectedBrands,
+          testForm,
+          isTesting,
+          testResult,
+          testDuration,
+          isCollapsed,
+          onDataSourceChange,
+          openComponentManage,
+          toggleCollapse,
+          onFooterMouseDown,
+          addRule,
+          removeRule,
+          onRuleChange,
+          onRuleKeywordInput,
+          onSearchOverlayChange,
+          saveConfig,
+          runTest,
+          onTitleBarPointerDown,
+          onFooterPointerDown,
+          onTitleBarMouseDown,
+          onClose
+        };
+      }
+    }).use(ElementPlus).mount('#app');
+  </script>
+</body>
+
+</html>
