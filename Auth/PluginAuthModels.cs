@@ -44,9 +44,17 @@ namespace ExcelAddInDemo.Auth
         [JsonPropertyName("pluginCode")]
         public string PluginCode { get; set; } = string.Empty;
 
-        // 心跳检测周期（分钟）
+        // 心跳检测周期（分钟，默认 3 分钟配合 5 分钟在线判定窗口）
         [JsonPropertyName("heartbeatIntervalMinutes")]
-        public int HeartbeatIntervalMinutes { get; set; } = 10;
+        public int HeartbeatIntervalMinutes { get; set; } = 3;
+
+        // 正常退出主动下线接口路径
+        [JsonPropertyName("logoutPath")]
+        public string LogoutPath { get; set; } = "/api/api/PluginAuth/Logout";
+
+        // 客户端本地功能频率与崩溃异常批量上报接口路径
+        [JsonPropertyName("telemetryBatchPath")]
+        public string TelemetryBatchPath { get; set; } = "/api/api/PluginMonitor/TelemetryBatch";
 
         // 服务端下发的 ECDSA P-256 公钥 PEM
         [JsonPropertyName("signingPublicKeyPem")]

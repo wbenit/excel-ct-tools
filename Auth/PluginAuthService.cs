@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -134,7 +135,8 @@ namespace ExcelAddInDemo.Auth
                         _lastErrorMessage = "已通过本地安全租约验证";
                     }
                     StartHeartbeatTimer(cfg.HeartbeatIntervalMinutes);
-                    // 通知订阅方会话已恢复
+                    // 初始化轻量埋点器并通知订阅方会话已恢复
+                    PluginTelemetryClient.Instance.Initialize();
                     NotifyAuthSessionChanged();
                     // 后台静默校验是否被管理员冻结或异地顶号
                     _ = Task.Run(() => HeartbeatOnceAsync());
@@ -147,12 +149,19 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
-        /// Ribbon 功能守卫：未授权时自动弹出登录窗口并阻断当前操作
+        /// Ribbon 功能守卫：未授权时自动弹出登录窗口并阻断当前操作；通过时自动记录调用方功能频次
         /// </summary>
-        public bool EnsureAuthorized()
+        public bool EnsureAuthorized([CallerMemberName] string featureName = "")
         {
-            // 已授权直接放行
-            if (IsAuthorized) return true;
+            // 已授权直接放行并记录本次 Ribbon 功能频次（基于 CallerMemberName 无侵入零改按钮）
+            if (IsAuthorized)
+            {
+                if (!string.IsNullOrWhiteSpace(featureName))
+                {
+                    PluginTelemetryClient.Instance.TrackFeature(featureName);
+                }
+                return true;
+            }
 
             // 未授权时弹窗引导用户登录激活（同时弹出提示框告知具体拦截原因）
             try
@@ -398,14 +407,15 @@ namespace ExcelAddInDemo.Auth
                     publicKeyPem = UnwrapJsonStringIfNeeded(pubRaw);
                 }
 
-                // 2. 调用 VerifyLogin 绑定本机设备并签发离线租约
+                // 2. 调用 VerifyLogin 绑定本机设备并签发离线租约（同步上报宿主 Excel 版本）
                 string verifyUrl = $"{cfg.MallBaseUrl.TrimEnd('/')}{cfg.VerifyLoginPath}";
                 var verifyBody = new
                 {
                     pluginCode = cfg.PluginCode,
                     deviceHwid = hwid,
                     deviceName = deviceName,
-                    clientVersion = clientVer
+                    clientVersion = clientVer,
+                    hostVersion = PluginTelemetryClient.ResolveHostVersion()
                 };
                 var verifyResp = await PostJsonWithJwtAsync<PluginAuthVerifyResponse>(verifyUrl, jwtToken, verifyBody);
                 if (verifyResp == null || !verifyResp.Authorized)
@@ -449,7 +459,8 @@ namespace ExcelAddInDemo.Auth
                     _lastErrorMessage = "登录并授权成功";
                 }
                 StartHeartbeatTimer(cfg.HeartbeatIntervalMinutes);
-                // 通知订阅方会话已更新
+                // 初始化轻量埋点器并通知订阅方会话已更新
+                PluginTelemetryClient.Instance.Initialize();
                 NotifyAuthSessionChanged();
                 return (true, "授权校验通过");
             }
@@ -477,7 +488,9 @@ namespace ExcelAddInDemo.Auth
             {
                 pluginCode = cfg.PluginCode,
                 deviceHwid = snapshot.DeviceHwid,
-                sessionId = snapshot.SessionId
+                sessionId = snapshot.SessionId,
+                clientVersion = typeof(PluginAuthService).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+                hostVersion = PluginTelemetryClient.ResolveHostVersion()
             };
 
             try
@@ -565,24 +578,65 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
-        /// 退出登录并清理本地加密租约
+        /// 退出登录：通知服务端下线并清理本地加密租约
         /// </summary>
         public void Logout()
         {
+            // 先尽力通知服务端退出，再清除本地会话
+            NotifyServerLogoutBestEffort(syncWaitMs: 0);
             RevokeLocalSession("已退出登录，请重新登录激活");
         }
 
         /// <summary>
-        /// 释放后台心跳定时器
+        /// 释放后台心跳定时器并在 Excel 卸载时刷出剩余埋点与通知服务端秒级下线
         /// </summary>
         public void Dispose()
         {
             try
             {
+                // 1. 最多等待 1.5 秒刷出未提交的功能频次与崩溃事件
+                PluginTelemetryClient.Instance.FlushOnShutdown();
+                // 2. 释放心跳定时器并通知服务端主动下线
                 _heartbeatTimer?.Dispose();
                 _heartbeatTimer = null;
+                NotifyServerLogoutBestEffort(syncWaitMs: 1500);
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 尽力通知服务端当前设备主动下线（绝不抛异常阻塞 Excel 退出）
+        /// </summary>
+        private void NotifyServerLogoutBestEffort(int syncWaitMs)
+        {
+            LocalAuthSessionCache? snapshot;
+            lock (_lockObj) { snapshot = _currentSession; }
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.JwtToken)) return;
+
+            var task = Task.Run(async () =>
+            {
+                try
+                {
+                    var cfg = LoadAuthConfig();
+                    string logoutPath = string.IsNullOrWhiteSpace(cfg.LogoutPath) ? "/api/api/PluginAuth/Logout" : cfg.LogoutPath;
+                    string url = $"{cfg.MallBaseUrl.TrimEnd('/')}{logoutPath}";
+                    var body = new
+                    {
+                        pluginCode = cfg.PluginCode,
+                        deviceHwid = snapshot.DeviceHwid,
+                        sessionId = snapshot.SessionId,
+                        clientVersion = typeof(PluginAuthService).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+                        hostVersion = PluginTelemetryClient.ResolveHostVersion()
+                    };
+                    await PostJsonWithJwtAsync<object>(url, snapshot.JwtToken, body).ConfigureAwait(false);
+                }
+                catch { }
+            });
+
+            if (syncWaitMs > 0)
+            {
+                try { task.Wait(syncWaitMs); } catch { }
+            }
         }
 
         /// <summary>

@@ -3911,3 +3911,22 @@
      - 重构 `GetCategorySheetsForDistribution()` 直接复用 `GetCategorySheetsWithCabinetCount()` 并映射返回 `List<DistributionCategoryDto>`，彻底消除重复扫描逻辑；
      - 在 `GetCategorySheetsWithCabinetCount()` 中引入 `hasValidCabinetRow` 标记并修正 `F` 列数量明确填 `0` 或负数时按 `0` 计，避免误按默认值 `1` 统计或被兜底逻辑覆盖。
   3. **编译验证**：执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" -c Release --no-restore` 构建成功。
+
+- **【全局收敛重构】全项目分类明细展示统一收敛至汇总公共方法并彻底屏蔽 `_CabinetTemplate_` (`Tool.cs`, `ExcelServices.SummaryAdjustPrice.cs`, `ExcelServices.TenderReport.cs`, `ExcelServices.TotalPriceAdjust.cs`, `ExcelServices.MaterialStat.cs`, `ExcelServices.CabinetDimensions.cs`, `ExcelServices.FinishedHandover.cs`, `ExcelServices.LaborList.cs`, `ExcelServices.DoorLabels.cs`, `ExcelServices.SecondaryComponents.cs`, `ExcelServices.BusbarBatchPrice.cs`, `ExcelServices.CabinetBatchPrice.cs`, `ExcelServices.QuoteAnalysisEngine.cs`, `ExcelServices.CabinetModelPipeline.cs`, `ExcelServices.SecondaryCircuit.cs`, `ExcelServices.CloudProject.cs`, `ExcelServices.Category.cs`, `Forms/CustomContextMenuForm.cs`)**：
+  1. **问题成因**：
+     - `ExcelServices.Cabinet.EnsureHiddenCabinetTemplateSheet()` 会在首次新建箱柜或分类时，从外部 `CabinetTemplate.xlsx` 拷贝一张标准模板工作表常驻于当前工作簿并命名为 `_CabinetTemplate_`（设置为极深隐藏 `xlSheetVeryHidden = 2`），以实现 0ms 纯内表克隆；
+     - 但常规样式投标报表（`GetTenderReportInitialData`）及其他十余处展示/读取分类列表的入口各自遍历 `activeWb.Worksheets` 并维护残缺的硬编码排除黑名单，未排除 `_CabinetTemplate_` 与极深隐藏工作表，导致模板工作表泄漏至前端分类列表。
+  2. **收敛改造**：
+     - 加固 `Tool.IsReservedOrReportSheet`（补充 `"选择表"`、`"云端箱柜属性"`）与 `ExcelServices.GetCategorySheetsWithCabinetCount()`（增加 `xlSheetVeryHidden == 2` 极深隐藏表拦截）；
+     - 将常规投标报表、总价一键调整、采购/材料统计、尺寸安装方式、成品交接单、人工清单、门板标签、二次元器件汇总、母排批量调价、箱体批量调价、报价分析引擎、箱柜型号解析管线、二次图绑定、云端项目同步、分类管理（新建建议/删除/合并）及右键复制箱柜子菜单全部统一改为调用 `ExcelServices.GetCategorySheetsWithCabinetCount()`。
+  3. **编译验证**：执行 `dotnet build e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:DebugType=none` 构建成功，**0 个错误**。
+
+
+---
+
+## 接入 3 插件统一后台监控（3 分钟心跳、退出下线、异步批量功能埋点与崩溃上报）(2026-12-03)
+
+- [PluginAuthModels.cs](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthModels.cs) & [auth_config.json](file:///e:/Ace/excel-ct-tools/Resources/config/auth_config.json)：默认心跳间隔调整为 `3` 分钟，新增 `logoutPath` 与 `telemetryBatchPath` 配置项。
+- [PluginTelemetryClient.cs](file:///e:/Ace/excel-ct-tools/Auth/PluginTelemetryClient.cs)：新增轻量异步批量埋点与崩溃上报客户端（自动读取 Excel COM 宿主版本号）。
+- [PluginAuthService.cs](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthService.cs)：`EnsureAuthorized` 引入 `[CallerMemberName]` 自动捕获 Ribbon 功能调用频次；`VerifyLogin`/`Heartbeat` 补全版本信息；`Logout`/`Dispose`（由 `AddInMain.AutoClose` 触发）刷出埋点并通知服务端下线。
+- **验证状态**：隔离编译 `ExcelAddInDemo.csproj` 通过（0 错误）。
