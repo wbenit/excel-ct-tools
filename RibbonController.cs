@@ -363,8 +363,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnSpotlightAction(IRibbonControl control, bool isPressed)
         {
-            // 统一授权守卫校验
-            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
+            // 统一授权守卫校验并记录中文功能名
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized("btnToggleSpotlight", "聚光灯")) { InvalidateRibbon(); return; }
             // 同步切换聚光灯状态
             if (isPressed)
             {
@@ -393,8 +393,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnLocalProjectToggleAction(IRibbonControl control, bool isPressed)
         {
-            // 统一授权守卫校验
-            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
+            // 统一授权守卫校验并记录中文功能名
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized("tglLocalProject", "本机项目")) { InvalidateRibbon(); return; }
             // 弹出基于 WebView2 + Vue 3 的“本地文件管理控制台”窗口
             ExcelServices.ShowLocalProjectDialog();
             // 点击后即时刷新 Ribbon 控件按压状态重绘
@@ -415,8 +415,8 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnCadSyncAction(IRibbonControl control, bool isPressed)
         {
-            // 统一授权守卫校验
-            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) { InvalidateRibbon(); return; }
+            // 统一授权守卫校验并记录中文功能名
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized("btnToggleCadSync", "联动CAD")) { InvalidateRibbon(); return; }
             // 将用户最新切换的状态同步至 CadSyncClient
             Services.CadSyncClient.SyncToCadEnabled = isPressed;
         }
@@ -526,11 +526,9 @@ namespace ExcelAddInDemo
         /// </summary>
         public void OnMenuAction(IRibbonControl control)
         {
-            // 统一授权守卫校验：未授权时弹出登录激活弹窗并阻断功能执行
-            if (!Auth.PluginAuthService.Instance.EnsureAuthorized()) return;
-
-            // 读取触发响应的控件唯一标识 ID
+            // 读取触发响应的控件唯一标识 ID，按具体按钮记录中文名称（避免全部归为 OnMenuAction）
             string controlId = control.Id;
+            if (!Auth.PluginAuthService.Instance.EnsureAuthorized(controlId, ResolveMenuLabel(controlId))) return;
 
             // 响应“新建箱柜”按钮指令
             if (controlId == "btnNewCabinet")
@@ -1110,6 +1108,103 @@ namespace ExcelAddInDemo
         {
             // 仅当存在撤销或重做历史时允许点击清空
             return ExcelServices.CanUndo || ExcelServices.CanRedo;
+        }
+
+        /// <summary>
+        /// 将 Ribbon 控件 ID 解析为中文功能展示名称，供后台监控统计使用
+        /// </summary>
+        private static string ResolveMenuLabel(string controlId)
+        {
+            // 按按钮 ID 映射对应的中文标签，未命中时回退原 ID（服务端仍会二次兜底翻译）
+            return controlId switch
+            {
+                "btnEnterprise" => "企业设置",
+                "btnProfile" => "我的资料",
+                "btnBindCloudProject" => "绑定云端项目",
+                "btnSyncCabinetsToCloud" or "btnSyncCabinetsToCloudMenu" => "推送到云端箱柜",
+                "btnOpenWorkbookDir" => "打开文件目录",
+                "btnSaveAndCopyWorkbook" => "保存并复制文件",
+                "btnNewProject" => "新建项目",
+                "btnCategorySub" => "分类",
+                "btnNewCategory" => "新建分类",
+                "btnEditCategory" => "编辑分类",
+                "btnCopyCategory" => "复制分类",
+                "btnInsertCopiedCategory" => "插入复制的分类",
+                "btnMergeCategory" => "合并分类",
+                "btnDeleteCategory" => "删除分类",
+                "btnDeleteZeroQuantityCabinets" => "删除无数量的箱柜",
+                "btnNewCabinet" => "新建箱柜",
+                "btnNewCabinetNoDetail" => "新建无明细箱柜",
+                "btnBatchNewCabinet" => "批建箱柜",
+                "btnEditCabinet" => "编辑箱柜信息",
+                "btnCutCabinet" => "剪切箱柜",
+                "btnCopyCabinet" => "复制箱柜",
+                "btnInsertCopiedCabinet" => "插入复制的箱柜",
+                "btnDeleteCabinet" => "删除箱柜",
+                "btnReorderCabinet" => "箱柜调序",
+                "btnImportCabinetBOM" => "导入箱柜BOM",
+                "btnSmartImportCabinetBOM" => "智能导入箱柜BOM",
+                "btnCloudSolution" => "云方案",
+                "btnCloudMaterialMain" => "云物料",
+                "btnCloudMatchSetting" => "物料匹配与品牌规则",
+                "btnCloudOnlinePriceSearch" or "btnOnlinePriceSearch" => "在线查价",
+                "btnCloudComponentManage" => "元器件数据管理",
+                "btnCloudComponentAttachment" => "选配配套附件",
+                "btnSummaryAdjustPrice" => "汇总调价",
+                "btnDistributedAdjustPrice" => "分布调价",
+                "btnOneKeyAdjustTotalBatch" or "btnOneKeyAdjustTotal" => "总价一键调整",
+                "btnAutoMatchPrice" => "一键匹配价格",
+                "btnEstimateBusbarUsage" => "母排用量一键预估",
+                "btnEstimateCabinetSizeSub" => "箱体尺寸一键预估",
+                "btnBusbarBatchPrice" => "母排一键改价",
+                "btnCabinetBatchPrice" => "箱体一键改价",
+                "btnMultiPlanQuoteSub" => "多方案报价",
+                "btnQuotationCheckSub" or "btnQuotationCheck" or "btnQuotationCheckTools" => "报价智能核验",
+                "btnModelParamParser" => "识别极数电流",
+                "btnModelParamParserSettings" => "极数电流识别设置",
+                "btnComponentGroupRule" => "生成二次元件",
+                "btnSecondaryDwgBinding" => "绑定二次图纸",
+                "btnComponentGroupCurrentCabinet" => "仅生成当前箱柜二次",
+                "btnComponentGroupAllCategories" => "生成全部项目分类二次",
+                "btnComponentGroupSetting" => "二次生成设置",
+                "btnCabinetAuxCalc" => "辅材壳体填写",
+                "btnCabinetAuxCurrentCabinet" => "当前箱柜辅材填写",
+                "btnCabinetAuxUpdateCurrent" => "更新当前分类辅材",
+                "btnCabinetAuxUpdateAll" => "更新所有分类辅材",
+                "btnCabinetAuxSettings" => "辅材壳体设置",
+                "btnFormulaAdjustFee" => "公式法调费",
+                "btnCoefficientAdjustFee" => "系数法调费",
+                "btnSmartMaterial" => "智能算料",
+                "btnFormulaToValue" => "费用公式转值",
+                "btnAdvancedAdjustTotal" => "总价高级调整",
+                "btnFeeSettingSub" => "费用设定",
+                "btnUndoAction" => "撤销操作",
+                "btnRedoAction" => "重做操作",
+                "btnClearUndoHistory" => "清空撤销历史",
+                "btnQuoteAnalysis" => "报价分析大屏",
+                "btnReportRegular" => "常规样式报表",
+                "btnReportCustomUser" => "用户定制报表",
+                "btnMaterialStatSub" => "材料统计",
+                "btnPickListSub" => "领料清单",
+                "btnLaborListSub" => "人工清单",
+                "btnFinishedHandoverSub" => "成品交接单",
+                "btnDimensionsInstallModeSub" => "尺寸安装方式",
+                "btnDoorLabelsSub" => "门板标签",
+                "btnSecondaryComponentsSub" => "二次元器件汇总",
+                "btnSpotlightSettings" => "聚光灯设置",
+                "btnSpotlightModeCross" => "聚光灯十字高亮",
+                "btnSpotlightModeRow" => "聚光灯高亮当前行",
+                "btnSpotlightModeCol" => "聚光灯高亮当前列",
+                "btnRepairCurrentCategory" or "btnRepairCurrentCategorySub" or "btnRepairCurrentInTools" => "修复当前分类表",
+                "btnRepairAllCategories" or "btnRepairAllInTools" => "修复全部分类表",
+                "btnToggleCadTaskPane" => "CAD分屏",
+                "btnCopperBusbarCalc" => "母排铜排计算",
+                "btnSmartInput" => "智能输入",
+                "btnCabinetModelPipeline" => "三箱型号添写",
+                "btnComponentParamMatch" => "图纸参数匹配",
+                "btnSettings" => "插件设置",
+                _ => controlId
+            };
         }
 
         #endregion

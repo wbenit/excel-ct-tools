@@ -149,16 +149,16 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
-        /// Ribbon 功能守卫：未授权时自动弹出登录窗口并阻断当前操作；通过时自动记录调用方功能频次
+        /// Ribbon 功能守卫：未授权时自动弹出登录窗口并阻断当前操作；通过时自动记录调用方功能频次与中文名
         /// </summary>
-        public bool EnsureAuthorized([CallerMemberName] string featureName = "")
+        public bool EnsureAuthorized([CallerMemberName] string featureName = "", string? displayName = null)
         {
-            // 已授权直接放行并记录本次 Ribbon 功能频次（基于 CallerMemberName 无侵入零改按钮）
+            // 已授权直接放行并记录本次 Ribbon 功能频次（优先使用中文展示名）
             if (IsAuthorized)
             {
                 if (!string.IsNullOrWhiteSpace(featureName))
                 {
-                    PluginTelemetryClient.Instance.TrackFeature(featureName);
+                    PluginTelemetryClient.Instance.TrackFeature(featureName, displayName ?? featureName);
                 }
                 return true;
             }
