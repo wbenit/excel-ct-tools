@@ -819,6 +819,16 @@ namespace ExcelAddInDemo
             // 加载或兜底规则
             if (rules == null) rules = LoadQuotationRules();
 
+            // 重置各元器件行导线价格，避免复用扫描对象时残留历史数值
+            if (scanData.Components != null)
+            {
+                // PZ30 模数箱不单独计线，全部清零以便写入时同步清空 T 列
+                foreach (var comp in scanData.Components)
+                {
+                    comp.RowWireCost = 0.0;
+                }
+            }
+
             // 提取通用加点与税率综合系数
             double xishu = rules.General.ElementMarkupRatio;
             // 综合税费乘数
@@ -928,6 +938,16 @@ namespace ExcelAddInDemo
             if (scanData == null) return new CabinetCalcResult();
             // 确保加载有效规则
             if (rules == null) rules = LoadQuotationRules();
+
+            // 重置各元器件行导线价格，避免复用扫描对象时残留历史数值
+            if (scanData.Components != null)
+            {
+                // 遍历元器件行清零导线费用字段
+                foreach (var comp in scanData.Components)
+                {
+                    comp.RowWireCost = 0.0;
+                }
+            }
 
             // 优先检查是否为 PZ30 纯数字箱体型号 (如 15, 20)
             // 若开启了 PZ30 优先，则不在此处提前返回，后移至提取 CAD 真实图纸尺寸后重新测算模数并靠拢
@@ -1748,6 +1768,17 @@ namespace ExcelAddInDemo
                 if (transformerSets > 0) verticalLength += wireLenCfg.NormalTransformerExtraHeight;
             }
 
+            // 提取柜高比例参数 (落地柜与配电箱柜高折算系数)
+            double cabHeightFactor = wireLenCfg.CabinetHeightFactor > 0 ? wireLenCfg.CabinetHeightFactor : 0.4;
+            // 配电箱柜高比例系数
+            double boxHeightFactor = wireLenCfg.BoxHeightFactor > 0 ? wireLenCfg.BoxHeightFactor : 0.3;
+            // 配电箱导线裕量放大系数
+            double boxMargin = wireLenCfg.BoxLengthMargin > 0 ? wireLenCfg.BoxLengthMargin : 1.05;
+            // 预计算单根一次导线推导长度 (米)，确保总量汇总与逐行 T 列分摊口径严格一致
+            double singlePrimaryWireMeters = shellHeight >= wireLenCfg.CabinetMinHeight
+                ? (shellWidth * wireLenCfg.CabinetWidthFactor + shellHeight * cabHeightFactor + verticalLength) * wireLenCfg.CabinetLengthMargin / 1000.0
+                : (shellWidth * wireLenCfg.BoxWidthFactor + shellHeight * boxHeightFactor + verticalLength) * boxMargin / 1000.0;
+
             // 遍历各电流回路计算一次配线用量
             foreach (var kvp in currentWireMap)
             {
@@ -1763,24 +1794,8 @@ namespace ExcelAddInDemo
                     double pricePerMeter = specItem.PricePerMeter;
                     double crossSection = specItem.CrossSection;
 
-                    // 提取柜高比例参数 (落地柜与配电箱柜高折算系数)
-                    double cabHeightFactor = wireLenCfg.CabinetHeightFactor > 0 ? wireLenCfg.CabinetHeightFactor : 0.4;
-                    // 配电箱柜高比例系数
-                    double boxHeightFactor = wireLenCfg.BoxHeightFactor > 0 ? wireLenCfg.BoxHeightFactor : 0.3;
-
-                    // 根据箱体尺寸与高度推导单回路导线长度 (综合柜宽与柜高双维空间走线)
-                    double wireLenMeters;
-                    if (shellHeight >= wireLenCfg.CabinetMinHeight)
-                    {
-                        // 落地柜导线长度公式: 线头数 * (柜宽系数 * 柜宽 + 柜高系数 * 柜高 + 垂直预留) * 裕量放大系数 / 1000
-                        wireLenMeters = wireCount * (shellWidth * wireLenCfg.CabinetWidthFactor + shellHeight * cabHeightFactor + verticalLength) * wireLenCfg.CabinetLengthMargin / 1000.0;
-                    }
-                    else
-                    {
-                        // 配电箱导线长度公式: 线头数 * (箱宽系数 * 柜宽 + 箱高系数 * 柜高 + 垂直预留) * 配电箱裕量放大系数 / 1000
-                        double boxMargin = wireLenCfg.BoxLengthMargin > 0 ? wireLenCfg.BoxLengthMargin : 1.05;
-                        wireLenMeters = wireCount * (shellWidth * wireLenCfg.BoxWidthFactor + shellHeight * boxHeightFactor + verticalLength) * boxMargin / 1000.0;
-                    }
+                    // 根据线头数与单根折算长度计算一次导线消耗米数
+                    double wireLenMeters = wireCount * singlePrimaryWireMeters;
 
                     // 累加该规格导线的消耗米数
                     if (primaryWireMap.ContainsKey(specName))
@@ -1797,6 +1812,27 @@ namespace ExcelAddInDemo
                             PricePerMeter = pricePerMeter,
                             SubtotalCost = 0
                         };
+                    }
+                }
+            }
+
+            // 按出线元器件行逐行计算一次导线价格（用于写入元器件区 T 列）
+            for (int i = 1; i < scanData.Components.Count; i++)
+            {
+                var comp = scanData.Components[i];
+                // 校验该元件是否属于一次导线计算集合且需要走线（未走分支铜排）
+                bool inPrimarySet = IsComponentInPrimaryCalcSet(comp, rules.General?.PrimaryCalcComponents);
+                if (inPrimarySet && comp.Current > 0 && !comp.IsFireTransformer && !comp.IsCurrentTransformer &&
+                    (!hasHorizontalBus || comp.Current < rules.CopperRules.BranchMinCurrent))
+                {
+                    // 按所在行极数 × 数量统计线头数
+                    int rowWireCount = comp.PoleCount * comp.Quantity;
+                    if (rowWireCount > 0)
+                    {
+                        // 依据该行额定电流匹配线规单价并累加该行合计导线费用
+                        double rowWireMeters = rowWireCount * singlePrimaryWireMeters;
+                        var rowSpecItem = FindPrimaryWireSpec(comp.Current, rules.AuxRules.PrimaryWireSpecTable);
+                        comp.RowWireCost += rowWireMeters * rowSpecItem.PricePerMeter;
                     }
                 }
             }
@@ -1830,6 +1866,8 @@ namespace ExcelAddInDemo
                         int qty = Math.Max(1, comp.Quantity);
                         // 计算短跳线总长度 (米) = 数量 × 极数 × (固定毫米数 / 1000)
                         double fixedWireMeters = qty * poleCount * (hitRule.FixedLengthMm / 1000.0);
+                        // 同步累加至该元器件行的合计导线费用（用于 T 列回写）
+                        comp.RowWireCost += fixedWireMeters * specItem.PricePerMeter;
 
                         // 累加到对应线径规格的一次导线用量明细中
                         if (primaryWireMap.ContainsKey(specItem.Spec))
@@ -1967,16 +2005,21 @@ namespace ExcelAddInDemo
                 // 若命中二次方案，计算该方案对应的二次配线与人工费
                 if (matchedScheme != null)
                 {
+                    // 元件行 F 列套数（人工费仍按 F 列数量乘算）
                     int qty = Math.Max(1, comp.Quantity);
+                    // 二次导线有效套数：若方案勾选“只调一次”则强制按 1 计，不乘 F 列数量
+                    int wireQty = matchedScheme.OnlyOnce ? 1 : qty;
 
                     // 单套回路二次导线推导长度 (米) = 方案跨门根数 × 单根米数
                     double singleCircuitWireLen = Math.Round(matchedScheme.CrossDoorCount * secSingleWireLen, 1);
-                    // 该回路二次导线累计推导总长度 (米) = 单套米数 × 套数
-                    double totalCircuitWireLen = Math.Round(singleCircuitWireLen * qty, 1);
+                    // 该回路二次导线累计推导总长度 (米) = 单套米数 × 导线有效套数
+                    double totalCircuitWireLen = Math.Round(singleCircuitWireLen * wireQty, 1);
 
                     // 计算方案级二次跨门线辅材费 (元) = 累计总米数 × 线单价
                     double circuitWireCost = Math.Round(totalCircuitWireLen * secWirePrice, 1);
                     auxiliaryCost += circuitWireCost;
+                    // 同步累加至该二次元件组行的合计导线费用（用于 T 列回写）
+                    comp.RowWireCost += circuitWireCost;
 
                     // 计算方案级二次装配与接线人工工费 (元) = 单套工价 × 套数
                     double circuitLaborCost = Math.Round(matchedScheme.LaborCost * qty, 1);
@@ -1993,7 +2036,9 @@ namespace ExcelAddInDemo
                         TotalWireLength = totalCircuitWireLen,
                         WireCost = circuitWireCost,
                         UnitLaborCost = matchedScheme.LaborCost,
-                        LaborCost = circuitLaborCost
+                        LaborCost = circuitLaborCost,
+                        // 传递“只调一次”标记供前端展示与跨门根数汇总口径统一
+                        OnlyOnce = matchedScheme.OnlyOnce
                     });
 
                     // 记录二次元件组 Excel 回填参数 (仅对通过 AF 列第 32 列绑定了图号的行执行精准回写)
@@ -2019,6 +2064,16 @@ namespace ExcelAddInDemo
                     {
                         unboundGroupWarnings.Add(codeDesc);
                     }
+                }
+            }
+
+            // 统一将各元器件行累计导线费用四舍五入保留 2 位小数
+            foreach (var comp in scanData.Components)
+            {
+                // 仅对存在导线费用的行执行保留 2 位小数处理
+                if (comp.RowWireCost > 0)
+                {
+                    comp.RowWireCost = Math.Round(comp.RowWireCost, 2);
                 }
             }
 
@@ -2084,8 +2139,8 @@ namespace ExcelAddInDemo
             string shellLaborFormula = $"=ROUND({shellWidth}*{shellHeight}*{shellLaborRate:F2}/10000,1)";
             double shellLaborCost = Math.Round((shellWidth * shellHeight * shellLaborRate) / 10000.0, 1);
 
-            // 汇总二次导线全局统计指标
-            double totalCrossDoor = secondarySchemeDetails.Sum(s => s.CrossDoorCount * s.Quantity);
+            // 汇总二次导线全局统计指标（“只调一次”方案跨门总根数同步按 1 计）
+            double totalCrossDoor = secondarySchemeDetails.Sum(s => s.CrossDoorCount * (s.OnlyOnce ? 1 : s.Quantity));
             double totalSecWireLength = Math.Round(secondarySchemeDetails.Sum(s => s.TotalWireLength), 1);
 
             // 组合推导说明描述
@@ -2324,7 +2379,12 @@ namespace ExcelAddInDemo
                 string shellMatchName = rules.ShellRules.ShellMatchName?.Trim() ?? "箱体";
                 if (string.IsNullOrWhiteSpace(shellMatchName)) shellMatchName = "箱体";
                 string auxMatchName = rules.AuxRules.AuxMatchName?.Trim() ?? "辅材";
+                // 若辅材匹配名称为空则兜底默认名称 --硬编码--
+                if (string.IsNullOrWhiteSpace(auxMatchName)) auxMatchName = "辅材";
                 string laborMatchName = rules.LaborRules.LaborMatchName?.Trim() ?? "人工费";
+                // 提取是否开启「导线直接到辅材」与「铜排合并」全局开关
+                bool wireDirectToAux = rules.General?.WireDirectToAux ?? false;
+                bool mergeCopperBusbar = rules.General?.MergeCopperBusbar ?? false;
 
                 // ---------------------------------------------------------
                 // 1. 优先扫描并回写计费区域 (涵盖壳体、辅材、人工匹配)
@@ -2369,11 +2429,15 @@ namespace ExcelAddInDemo
                                 result.ShellTargetLocation = $"计费区域第 {currentPhysRow} 行 (B列: {bName})";
                             }
 
-                            // 1.2 辅材匹配: 仅在计费区保留固定基础补贴费用，严格匹配用户配置的辅材名称
+                            // 1.2 辅材匹配: 勾选「导线直接到辅材」时写全量辅材(含一次/二次导线)，否则仅写固定基础补贴
                             if (!matchedAuxInFeeArea && string.Equals(bName, auxMatchName, StringComparison.OrdinalIgnoreCase))
                             {
-                                // 判定是否存在固定基础补贴费用 (基础定额 + 小箱零地排补贴 + 高柜补贴)
-                                if (result.FixedAuxiliaryCost > 0)
+                                // 根据「导线直接到辅材」开关决定计费区写入全量辅材还是仅固定补贴
+                                double targetAuxCost = wireDirectToAux ? result.AuxiliaryCost : result.FixedAuxiliaryCost;
+                                string targetAuxFormula = wireDirectToAux ? result.AuxiliaryFormula : result.FixedAuxiliaryFormula;
+
+                                // 判定目标辅材费用是否大于 0
+                                if (targetAuxCost > 0)
                                 {
                                     // E 列 (第 5 列): 计量单位若为空默认补台 --硬编码: 默认计量单位--
                                     if (feeMatrix[r, 5] == null || string.IsNullOrWhiteSpace(feeMatrix[r, 5].ToString()))
@@ -2382,10 +2446,10 @@ namespace ExcelAddInDemo
                                     }
                                     // F 列 (第 6 列): 数量补 1 --硬编码: 默认数量--
                                     feeMatrix[r, 6] = 1;
-                                    // M 列 (第 13 列): 填入固定基础补贴保留公式或数值
-                                    feeMatrix[r, 13] = !string.IsNullOrWhiteSpace(result.FixedAuxiliaryFormula)
-                                        ? (object)result.FixedAuxiliaryFormula
-                                        : result.FixedAuxiliaryCost;
+                                    // M 列 (第 13 列): 填入全量辅材公式或固定补贴公式
+                                    feeMatrix[r, 13] = !string.IsNullOrWhiteSpace(targetAuxFormula)
+                                        ? (object)targetAuxFormula
+                                        : targetAuxCost;
                                     // L 列 (第 12 列): 系数若为空默认补 1 --硬编码: 默认系数--
                                     if (feeMatrix[r, 12] == null || string.IsNullOrWhiteSpace(feeMatrix[r, 12].ToString()))
                                     {
@@ -2405,14 +2469,16 @@ namespace ExcelAddInDemo
                                     // K 列 (第 11 列): 成本总价联动公式
                                     feeMatrix[r, 11] = $"=ROUND(F{currentPhysRow}*J{currentPhysRow}, 2)";
 
-                                    // 标记计费区辅材已匹配回填
+                                    // 标记计费区辅材已匹配回填，并按模式生成定位说明
                                     matchedAuxInFeeArea = true;
                                     feeMatrixModified = true;
-                                    result.AuxTargetLocation = $"计费区域第 {currentPhysRow} 行 (固定补贴: {result.FixedAuxiliaryCost}元)";
+                                    result.AuxTargetLocation = wireDirectToAux
+                                        ? $"计费区域第 {currentPhysRow} 行 (含导线合计: {targetAuxCost}元)"
+                                        : $"计费区域第 {currentPhysRow} 行 (固定补贴: {targetAuxCost}元)";
                                 }
                                 else
                                 {
-                                    // 若无固定补贴，清空计费区数量与单价避免与元器件区导线双重计费
+                                    // 若无有效辅材费用，清空计费区数量与单价避免与元器件区导线双重计费
                                     feeMatrix[r, 6] = string.Empty;
                                     feeMatrix[r, 13] = string.Empty;
                                     // 保持销售单价联动公式有效
@@ -2422,7 +2488,7 @@ namespace ExcelAddInDemo
                                     // 标记已处理并记录说明
                                     matchedAuxInFeeArea = true;
                                     feeMatrixModified = true;
-                                    result.AuxTargetLocation = $"计费区域第 {currentPhysRow} 行 (无固定补贴，已清空数量)";
+                                    result.AuxTargetLocation = $"计费区域第 {currentPhysRow} 行 (无有效辅材费，已清空数量)";
                                 }
                             }
 
@@ -2524,12 +2590,19 @@ namespace ExcelAddInDemo
                             // 辅材在元器件区域严格匹配用户配置的名称
                             if (!matchedAuxInFeeArea && string.Equals(bName, auxMatchName, StringComparison.OrdinalIgnoreCase))
                             {
-                                if (!string.IsNullOrWhiteSpace(result.AuxiliaryFormula))
+                                if (result.AuxiliaryCost > 0 || !string.IsNullOrWhiteSpace(result.AuxiliaryFormula))
                                 {
+                                    // E 列 (第 5 列): 计量单位若为空默认补台 --硬编码: 默认计量单位--
+                                    if (compMatrix[r, 5] == null || string.IsNullOrWhiteSpace(compMatrix[r, 5].ToString()))
+                                    {
+                                        compMatrix[r, 5] = "台";
+                                    }
                                     // F 列 (第 6 列) 数量置为 1
                                     compMatrix[r, 6] = 1;
                                     // 用户指示: 辅材价格统一填在 M 列 (第 13 列)
-                                    compMatrix[r, 13] = result.AuxiliaryFormula;
+                                    compMatrix[r, 13] = !string.IsNullOrWhiteSpace(result.AuxiliaryFormula)
+                                        ? (object)result.AuxiliaryFormula
+                                        : result.AuxiliaryCost;
                                     // L 列 (第 12 列) 系数若为空默认补 1 --硬编码--
                                     if (compMatrix[r, 12] == null || string.IsNullOrWhiteSpace(compMatrix[r, 12].ToString()))
                                     {
@@ -2551,7 +2624,9 @@ namespace ExcelAddInDemo
 
                                     matchedAuxInFeeArea = true;
                                     compMatrixModified = true;
-                                    result.AuxTargetLocation = $"元器件区域第 {currentPhysRow} 行 (B列: {bName})";
+                                    result.AuxTargetLocation = wireDirectToAux
+                                        ? $"元器件区域第 {currentPhysRow} 行 (B列: {bName}, 含导线合计: {result.AuxiliaryCost}元)"
+                                        : $"元器件区域第 {currentPhysRow} 行 (B列: {bName})";
                                 }
                             }
 
@@ -2609,8 +2684,23 @@ namespace ExcelAddInDemo
                 }
                 if (!matchedAuxInFeeArea)
                 {
-                    // 记录辅材未匹配跳过状态
-                    result.AuxTargetLocation = "未找到辅材匹配名称，已跳过填写";
+                    // 记录辅材未匹配跳过状态（若开启导线直接到辅材且存在导线费用，同步追加告警提醒）
+                    if (wireDirectToAux)
+                    {
+                        result.AuxTargetLocation = $"未找到辅材匹配名称【{auxMatchName}】，导线无法合并至辅材行";
+                        bool hasWireCost = (result.PrimaryWireDetails != null && result.PrimaryWireDetails.Any(w => w.SubtotalCost > 0)) ||
+                                           result.SecondaryTotalWireLength > 0;
+                        // 仅当存在导线费用且未重复记录时追加警告
+                        string auxWarn = $"勾选了「导线直接到辅材」，但未在计费区或元器件区找到【{auxMatchName}】行，已跳过导线并入辅材！";
+                        if (hasWireCost && result.Warnings != null && !result.Warnings.Contains(auxWarn))
+                        {
+                            result.Warnings.Add(auxWarn);
+                        }
+                    }
+                    else
+                    {
+                        result.AuxTargetLocation = "未找到辅材匹配名称，已跳过填写";
+                    }
                 }
                 if (!matchedLaborInFeeArea)
                 {
@@ -2681,6 +2771,45 @@ namespace ExcelAddInDemo
                 }
 
                 // ---------------------------------------------------------
+                // 3.6 批量回写元器件区 T 列（「辅料」）：填写根据所在行极数、电流计算出的合计导线价格
+                // 必须在删除夹杂旧行之前执行，确保 comp.RowIndex 与 Excel 物理行号严格一致
+                // ---------------------------------------------------------
+                compEndRow = subsumRow - 1;
+                if (compEndRow >= compStartRow)
+                {
+                    // 汇总每个有效元器件物理行对应的合计导线价格
+                    var rowWireCostMap = new Dictionary<int, double>();
+                    if (scanData.Components != null)
+                    {
+                        foreach (var comp in scanData.Components)
+                        {
+                            // 仅处理落在当前元器件区域内且导线价格大于 0 的行
+                            if (comp.RowIndex >= compStartRow && comp.RowIndex <= compEndRow && comp.RowWireCost > 0)
+                            {
+                                rowWireCostMap[comp.RowIndex] = Math.Round(
+                                    (rowWireCostMap.TryGetValue(comp.RowIndex, out double prevCost) ? prevCost : 0.0) + comp.RowWireCost, 2);
+                            }
+                        }
+                    }
+
+                    // 构造单列二维数组一次性覆盖整块元器件区 T 列（无导线行及空行同步清空）
+                    int tRowCount = compEndRow - compStartRow + 1;
+                    object[,] tMatrix = new object[tRowCount, 1];
+                    for (int r = 0; r < tRowCount; r++)
+                    {
+                        // 计算当前数组索引对应的物理行号
+                        int physRow = compStartRow + r;
+                        // 命中导线价格则写入数值，否则清空（含主开关、铜排回路、PZ30及空行）
+                        tMatrix[r, 0] = rowWireCostMap.TryGetValue(physRow, out double wireCost) && wireCost > 0
+                            ? (object)wireCost
+                            : string.Empty;
+                    }
+
+                    // 规则 7: 采用 2D 数组一次性批量写回元器件区 T 列
+                    ws.Range[$"T{compStartRow}:T{compEndRow}"].Value2 = tMatrix;
+                }
+
+                // ---------------------------------------------------------
                 // 4. 将辅材电线与铜排各分项明细批量写入元器件区域底部
                 // ---------------------------------------------------------
                 // 重新获取最新的元器件终止行 (subsumRow - 1)
@@ -2689,50 +2818,77 @@ namespace ExcelAddInDemo
                 // 结构化组织待写入元器件区的物料明细项集合
                 var itemsToWrite = new List<(string Name, string Spec, string Unit, object Qty, string Remark, double UnitPrice, string Category)>();
 
-                // 4.1 汇总辅材一次导线明细 (用户规则 3: B列=电线, C列=线规, E列=米, I列=一次配线, Q列统一为电线)
-                if (result.PrimaryWireDetails != null && result.PrimaryWireDetails.Count > 0)
+                // 若未勾选「导线直接到辅材」，才将一次与二次导线作为独立电线行写入元器件区底部
+                if (!wireDirectToAux)
                 {
-                    // 遍历一次配线各线规明细
-                    foreach (var wire in result.PrimaryWireDetails)
+                    // 4.1 汇总辅材一次导线明细 (用户规则 3: B列=电线, C列=线规, E列=米, I列=一次配线, Q列统一为电线)
+                    if (result.PrimaryWireDetails != null && result.PrimaryWireDetails.Count > 0)
                     {
-                        // 过滤长度大于 0 的有效规格
-                        if (wire.LengthMeters > 0)
+                        // 遍历一次配线各线规明细
+                        foreach (var wire in result.PrimaryWireDetails)
                         {
-                            // 添加一次配线明细行 (单价填在 M 列，Q 列统一为电线)
-                            itemsToWrite.Add((
-                                Name: "电线",
-                                Spec: wire.Spec,
-                                Unit: "米",
-                                Qty: wire.LengthMeters,
-                                Remark: "一次配线",
-                                UnitPrice: wire.PricePerMeter,
-                                Category: "电线"
-                            ));
+                            // 过滤长度大于 0 的有效规格
+                            if (wire.LengthMeters > 0)
+                            {
+                                // 添加一次配线明细行 (单价填在 M 列，Q 列统一为电线)
+                                itemsToWrite.Add((
+                                    Name: "电线",
+                                    Spec: wire.Spec,
+                                    Unit: "米",
+                                    Qty: wire.LengthMeters,
+                                    Remark: "一次配线",
+                                    UnitPrice: wire.PricePerMeter,
+                                    Category: "电线"
+                                ));
+                            }
                         }
+                    }
+
+                    // 4.2 汇总辅材二次导线明细 (用户规则 3: B列=电线, C列=BVR-1.0, E列=米, I列=二次配线, Q列统一为电线)
+                    if (result.SecondaryTotalWireLength > 0)
+                    {
+                        // 获取二次配线单价 (配置优先，默认 0.8) --硬编码: 默认二次导线单价--
+                        double secWirePrice = rules.AuxRules.SecondaryWirePrice > 0 ? rules.AuxRules.SecondaryWirePrice : 0.8;
+                        // 添加二次配线明细行
+                        itemsToWrite.Add((
+                            Name: "电线",
+                            Spec: "BVR-1.0", // --硬编码: 二次线规--
+                            Unit: "米",
+                            Qty: result.SecondaryTotalWireLength,
+                            Remark: "二次配线",
+                            UnitPrice: secWirePrice,
+                            Category: "电线"
+                        ));
                     }
                 }
 
-                // 4.2 汇总辅材二次导线明细 (用户规则 3: B列=电线, C列=BVR-1.0, E列=米, I列=二次配线, Q列统一为电线)
-                if (result.SecondaryTotalWireLength > 0)
+                // 4.3 汇总铜排明细：勾选「铜排合并」时所有铜排合并为 1 行 (型号=TMY，单位=kg，数量=总重量)
+                if (mergeCopperBusbar)
                 {
-                    // 获取二次配线单价 (配置优先，默认 0.8) --硬编码: 默认二次导线单价--
-                    double secWirePrice = rules.AuxRules.SecondaryWirePrice > 0 ? rules.AuxRules.SecondaryWirePrice : 0.8;
-                    // 添加二次配线明细行
-                    itemsToWrite.Add((
-                        Name: "电线",
-                        Spec: "BVR-1.0", // --硬编码: 二次线规--
-                        Unit: "米",
-                        Qty: result.SecondaryTotalWireLength,
-                        Remark: "二次配线",
-                        UnitPrice: secWirePrice,
-                        Category: "电线"
-                    ));
-                }
+                    // 优先采用整柜铜排总重量（保留 1 位小数），若未汇总则累加有效分项重量
+                    double mergedWeight = result.CopperWeight > 0
+                        ? Math.Round(result.CopperWeight, 1)
+                        : (result.CopperDetails != null
+                            ? Math.Round(result.CopperDetails.Where(c => c.Weight > 0).Sum(c => c.Weight), 1)
+                            : 0.0);
 
-                // 4.3 汇总铜排各分项结构化明细 (用户规则 1: 规格写入 C 列，部位写入 I 列，B列=铜排，E列=KG，Q列=材料)
-                if (result.CopperDetails != null && result.CopperDetails.Count > 0)
+                    // 仅当合并总重量大于 0 时写入单行合并铜排
+                    if (mergedWeight > 0)
+                    {
+                        itemsToWrite.Add((
+                            Name: "铜排",
+                            Spec: "TMY",
+                            Unit: "kg",
+                            Qty: mergedWeight,
+                            Remark: string.Empty,
+                            UnitPrice: rules.General.CopperPricePerKg,
+                            Category: "材料"
+                        ));
+                    }
+                }
+                else if (result.CopperDetails != null && result.CopperDetails.Count > 0)
                 {
-                    // 遍历收集到的各部位铜排明细 (水平主排/垂直母排/垂直N排/零地排/分支排)
+                    // 未合并模式：遍历收集到的各部位铜排明细 (水平主排/垂直母排/垂直N排/零地排/分支排)
                     foreach (var cItem in result.CopperDetails)
                     {
                         // 过滤有效重量大于 0 的铜排项
@@ -2833,6 +2989,14 @@ namespace ExcelAddInDemo
                         tolsumRow--;
                         compEndRow--;
                         targetStartRow--;
+                        // 同步下调剩余旧生成行记录中位于其下方的行号，确保后续 4.8 步清理精确无遗漏
+                        for (int j = i + 1; j < oldGeneratedRows.Count; j++)
+                        {
+                            if (oldGeneratedRows[j] > oldRow)
+                            {
+                                oldGeneratedRows[j]--;
+                            }
+                        }
                     }
                 }
 
@@ -2925,7 +3089,9 @@ namespace ExcelAddInDemo
                 }
 
                 // 记录回写定位说明 (用户指示：小计行已有公式完全不作改动与维护)
-                result.CopperTargetLocation = $"元器件区域第 {targetStartRow} 至 {targetEndRow} 行 (共 {needCount} 项明细)";
+                result.CopperTargetLocation = needCount > 0
+                    ? $"元器件区域第 {targetStartRow} 至 {targetEndRow} 行 (共 {needCount} 项明细)"
+                    : "元器件区域无需写入电线/铜排明细";
 
                 return true;
             }

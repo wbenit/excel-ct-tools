@@ -658,8 +658,8 @@ namespace ExcelAddInDemo.Services
                 Brand = SafeGetColumnString(reader, "brand"),
                 // 读取方案描述
                 Description = SafeGetColumnString(reader, "description"),
-                // 读取是否“只调一次”（兼容整型/布尔值）
-                OnlyOnce = SafeGetColumnString(reader, "only_once") == "1" || string.Equals(SafeGetColumnString(reader, "only_once"), "true", StringComparison.OrdinalIgnoreCase),
+                // 读取是否“只调一次”（安全解析 SQLite INTEGER 0/1 与布尔值）
+                OnlyOnce = SafeGetColumnBool(reader, "only_once"),
                 // 读取创建时间
                 CreatedAt = reader.IsDBNull(reader.GetOrdinal("created_at")) ? string.Empty : reader.GetString(reader.GetOrdinal("created_at")),
                 // 读取更新时间
@@ -909,13 +909,45 @@ namespace ExcelAddInDemo.Services
             {
                 // 获取列序号
                 int ord = reader.GetOrdinal(columnName);
-                // 检查是否为 DBNull 并读取
-                return (ord >= 0 && !reader.IsDBNull(ord)) ? reader.GetString(ord) : string.Empty;
+                // 通过 GetValue 兼容非 TEXT 列，避免 GetString 抛 InvalidCastException
+                return (ord >= 0 && !reader.IsDBNull(ord)) ? (Convert.ToString(reader.GetValue(ord)) ?? string.Empty) : string.Empty;
             }
             catch
             {
                 // 捕获列不存在等异常安全兜底
                 return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 安全从 DataReader 中解析指定布尔/整型列（兼容 SQLite INTEGER 0/1 与布尔文本）
+        /// 遵循规范：每 3 行代码至少包含 1 行中文注释
+        /// </summary>
+        private static bool SafeGetColumnBool(SQLiteDataReader reader, string columnName)
+        {
+            try
+            {
+                // 获取列序号并校验是否为 DBNull
+                int ord = reader.GetOrdinal(columnName);
+                if (ord < 0 || reader.IsDBNull(ord)) return false;
+
+                // 读取原始对象，兼容 SQLite INTEGER (Int64) 与常见数值/布尔/字符串类型
+                object val = reader.GetValue(ord);
+                if (val is bool b) return b;
+                if (val is long l) return l != 0;
+                if (val is int i) return i != 0;
+                if (val is short s) return s != 0;
+                if (val is byte by) return by != 0;
+                if (val is decimal d) return d != 0;
+
+                // 兜底按字符串比对 "1" 或 "true"
+                string str = Convert.ToString(val)?.Trim() ?? string.Empty;
+                return str == "1" || string.Equals(str, "true", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                // 列不存在等异常时安全返回 false
+                return false;
             }
         }
 

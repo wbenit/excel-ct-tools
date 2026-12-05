@@ -82,9 +82,9 @@ namespace ExcelAddInDemo.Forms
             // 设置窗口标题 --硬编码: 窗口标题--
             this.Text = _allCategories ? "更新所有分类 - 辅材壳体填写" : "更新当前分类 - 辅材壳体填写";
 
-            // 设定紧凑参数确认小窗尺寸 420x390 --硬编码: 确认小窗尺寸 420x390--
-            this.ClientSize = new Size(420, 390);
-            this.MinimumSize = new Size(400, 360); // --硬编码: 最小尺寸 400x360--
+            // 设定紧凑参数确认小窗尺寸 420x460（容纳新增两项全局复选框） --硬编码: 确认小窗尺寸 420x460--
+            this.ClientSize = new Size(420, 460);
+            this.MinimumSize = new Size(400, 420); // --硬编码: 最小尺寸 400x420--
 
             // 屏幕中央弹出，依托 Owner 浮于 Excel 之上；不设强制 TopMost，避免遮挡从本窗打开的「二次图绑定」等大工作台窗口
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -204,7 +204,10 @@ namespace ExcelAddInDemo.Forms
                 sheetName = _targetSheetName,
                 elementMarkupRatio = rules.General.ElementMarkupRatio,
                 copperPricePerKg = rules.General.CopperPricePerKg,
-                pz30Priority = rules.Pz30Rules.Pz30Priority
+                pz30Priority = rules.Pz30Rules.Pz30Priority,
+                // 同步「导线直接到辅材」与「铜排合并」开关初始状态
+                wireDirectToAux = rules.General.WireDirectToAux,
+                mergeCopperBusbar = rules.General.MergeCopperBusbar
             }, JsonOptions);
             PostWebMessageSafe(payload);
         }
@@ -298,12 +301,18 @@ namespace ExcelAddInDemo.Forms
                     double ratio = root.TryGetProperty("elementMarkupRatio", out var rProp) ? rProp.GetDouble() : 1.0;
                     double copperPrice = root.TryGetProperty("copperPricePerKg", out var cProp) ? cProp.GetDouble() : 76.0;
                     bool pz30 = root.TryGetProperty("pz30Priority", out var pProp) && pProp.GetBoolean();
+                    // 提取「导线直接到辅材」与「铜排合并」开关参数
+                    bool wireDirectToAux = root.TryGetProperty("wireDirectToAux", out var wProp) && wProp.GetBoolean();
+                    bool mergeCopperBusbar = root.TryGetProperty("mergeCopperBusbar", out var mProp) && mProp.GetBoolean();
 
-                    // 先保存更新这三项核心参数至磁盘配置 (暂不触发伴随小窗重复重算，待批量更新完毕后统一通知)
+                    // 先保存更新全部核心参数至磁盘配置 (暂不触发伴随小窗重复重算，待批量更新完毕后统一通知)
                     var rules = ExcelServices.LoadQuotationRules();
                     rules.General.ElementMarkupRatio = ratio;
                     rules.General.CopperPricePerKg = copperPrice;
                     rules.Pz30Rules.Pz30Priority = pz30;
+                    // 持久化「导线直接到辅材」与「铜排合并」全局开关
+                    rules.General.WireDirectToAux = wireDirectToAux;
+                    rules.General.MergeCopperBusbar = mergeCopperBusbar;
                     ExcelServices.SaveQuotationRules(rules, notifyQuickPanel: false);
 
                     // 调度 Excel 异步宏队列安全执行批量更新并推送实时进度

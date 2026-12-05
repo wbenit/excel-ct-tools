@@ -753,16 +753,21 @@ namespace ExcelAddInDemo
             // 构建主键片段集合
             var keyParts = new List<string>();
 
+            // 有效原始型号：优先取明细表 U 列，U 列为空时自动回退取 C 列型号
+            string effectiveRawModel = !string.IsNullOrWhiteSpace(rawModelFromU)
+                ? rawModelFromU.Trim()
+                : (model ?? string.Empty).Trim();
+
             // 1. 按名称合并（明细表 B 列）
             if (cond.ByName)
             {
                 keyParts.Add((name ?? string.Empty).Trim());
             }
 
-            // 2. 按型号合并（明细表 C 列）
+            // 2. 按型号合并（明细表 U 列原始型号，为空时回退 C 列型号）
             if (cond.ByModel)
             {
-                keyParts.Add((model ?? string.Empty).Trim());
+                keyParts.Add(effectiveRawModel);
             }
 
             // 3. 按厂家合并（明细表 D 列，勾选“无厂家”时空白厂家统一为空串）
@@ -784,16 +789,16 @@ namespace ExcelAddInDemo
                 keyParts.Add((remark ?? string.Empty).Trim());
             }
 
-            // 6. 按原图型号合并（明细表 U 列原始型号）
+            // 6. 兼容旧配置：按原图型号合并（同样使用有效原始型号）
             if (cond.ByOriginalModel)
             {
-                keyParts.Add((rawModelFromU ?? string.Empty).Trim());
+                keyParts.Add(effectiveRawModel);
             }
 
-            // 7. 兜底：若所有合并选项均未勾选，默认使用明细表 C 列型号作为主键
+            // 7. 兜底：若所有合并选项均未勾选，默认使用有效原始型号作为主键
             if (keyParts.Count == 0)
             {
-                keyParts.Add((model ?? string.Empty).Trim());
+                keyParts.Add(effectiveRawModel);
             }
 
             // 使用固定双竖线分隔符拼接完整主键 --硬编码--
@@ -906,6 +911,9 @@ namespace ExcelAddInDemo
                         return null;
                     }
 
+                    // 统计当前分类表自动补齐 U 列原始型号的箱柜数量
+                    int backfilledCabinetCount = 0;
+
                     // 遍历当前分类表中的每个箱柜 (全内存切片提取，零 COM 开销)
                     foreach (var cab in validCabinets)
                     {
@@ -916,6 +924,61 @@ namespace ExcelAddInDemo
                         int detRow = Convert.ToInt32(cab.Value.Det.Row);
                         // 小计行号默认为 detRow + 27 --硬编码--
                         int subsumRow = cab.Value.Subsum != null ? Convert.ToInt32(cab.Value.Subsum.Row) : detRow + 27;
+                        // 元器件区域起始行与终止行
+                        int compStartRow = detRow + 2;
+                        // 终止行为小计行前一行 (规则 6)
+                        int compEndRow = subsumRow - 1;
+                        // 行号倒置则跳过当前箱柜
+                        if (compEndRow < compStartRow) continue;
+
+                        // 汇总前按单个箱柜检查：若该柜所有元器件行 U 列均为空且存在 C 列型号，则用 C 列批量回填 U 列（含台数为 0 的箱柜）
+                        bool hasAnyU = false;
+                        bool hasAnyC = false;
+                        for (int curR = compStartRow; curR <= compEndRow; curR++)
+                        {
+                            // 提取当前行 U 列 (索引 21) 与 C 列 (索引 3) 文本
+                            string uValCheck = Convert.ToString(GetSheetVal(curR, 21))?.Trim() ?? string.Empty;
+                            string cValCheck = Convert.ToString(GetSheetVal(curR, 3))?.Trim() ?? string.Empty;
+                            // 只要发现任意一行 U 列已有内容，即跳过该箱柜回填
+                            if (!string.IsNullOrWhiteSpace(uValCheck))
+                            {
+                                hasAnyU = true;
+                                break;
+                            }
+                            // 记录是否存在至少一行 C 列非空型号
+                            if (!string.IsNullOrWhiteSpace(cValCheck))
+                            {
+                                hasAnyC = true;
+                            }
+                        }
+
+                        // 仅当该箱柜 U 列全空且存在 C 列型号时，执行单次数组批量回填
+                        if (!hasAnyU && hasAnyC)
+                        {
+                            // 计算箱柜元器件总行数并构造单列回填矩阵
+                            int cabCompRows = compEndRow - compStartRow + 1;
+                            object[,] uFillMatrix = new object[cabCompRows, 1];
+                            for (int offset = 0; offset < cabCompRows; offset++)
+                            {
+                                // 提取对应行的 C 列型号文本
+                                int curRow = compStartRow + offset;
+                                string cVal = Convert.ToString(GetSheetVal(curRow, 3))?.Trim() ?? string.Empty;
+                                uFillMatrix[offset, 0] = cVal;
+                                // 校验边界后同步刷新内存矩阵中的 U 列，保证后续汇总无需再次 COM 读取
+                                if (curRow >= 1 && curRow <= maxArrRow && 21 <= maxArrCol)
+                                {
+                                    sheetValMatrix[curRow, 21] = cVal;
+                                }
+                            }
+
+                            // 规则 7：先设为文本格式防止型号被科学计数法或日期转义，再单次批量写入 Value2
+                            dynamic uFillRange = sheet.Range[$"U{compStartRow}:U{compEndRow}"];
+                            uFillRange.NumberFormatLocal = "@";
+                            uFillRange.Value2 = uFillMatrix;
+                            // 累计本分类表已回填箱柜数
+                            backfilledCabinetCount++;
+                        }
+
                         // 汇总行号
                         int sumRow = cab.Value.Sum != null ? Convert.ToInt32(cab.Value.Sum.Row) : 0;
                         // 默认单台箱柜台数
@@ -948,13 +1011,6 @@ namespace ExcelAddInDemo
 
                         // 若该箱柜数量明确为 0 则直接跳过不纳入元件汇总
                         if (skipCab) continue;
-
-                        // 元器件区域起始行与终止行
-                        int compStartRow = detRow + 2;
-                        // 终止行为小计行前一行 (规则 6)
-                        int compEndRow = subsumRow - 1;
-                        // 行号倒置则跳过
-                        if (compEndRow < compStartRow) continue;
 
                         // 逐行解析元器件字段 (直接在内存二维大数组中切片提取)
                         for (int curR = compStartRow; curR <= compEndRow; curR++)
@@ -1060,13 +1116,16 @@ namespace ExcelAddInDemo
                             // 计算放大后的成本总金额
                             decimal finalCostTotalPrice = costTotalPrice * cabQty;
 
+                            // 计算有效原始型号：U 列非空取 U 列，U 列为空时回退取 C 列型号
+                            string effectiveUModel = !string.IsNullOrWhiteSpace(uColModel) ? uColModel.Trim() : model.Trim();
+
                             // 将提取到的元件明细添加至临时列表
                             rawComponents.Add(new AggregatedComponent
                             {
                                 Name = compName.Trim(),
-                                OriginalModel = model.Trim(), // 记录分类表中的原始型号规格，供基准对照
-                                RawModelFromU = uColModel.Trim(), // 记录明细表 U 列原始型号
-                                Model = model.Trim(), // 当前可用于汇总调价的型号规格
+                                OriginalModel = effectiveUModel, // 记录有效原始型号（U 列优先，空则回退 C 列）
+                                RawModelFromU = effectiveUModel, // 记录有效原始型号供合并与汇总表 C 列展示
+                                Model = model.Trim(), // 当前分类表 C 列型号规格（汇总至汇总表 D 列）
                                 Manufacturer = mfg.Trim(),
                                 Unit = unit.Trim(),
                                 Quantity = totalQty,
@@ -1093,6 +1152,13 @@ namespace ExcelAddInDemo
                                 ListPriceM = listPriceM
                             });
                         }
+                    }
+
+                    // 若当前分类表存在自动补齐 U 列原始型号的箱柜，记录日志并上报进度提示
+                    if (backfilledCabinetCount > 0)
+                    {
+                        LogHelper.WriteLog($"[汇总调价] 分类表 [{sheetName}] 检测到 {backfilledCabinetCount} 个箱柜 U 列全空，已用 C 列型号自动补齐");
+                        onProgress?.Invoke(progressVal, $"分类表 [{sheetName}] 已自动补齐 {backfilledCabinetCount} 个箱柜的 U 列原始型号...");
                     }
                 }
 
@@ -1188,6 +1254,8 @@ namespace ExcelAddInDemo
                 {
                     // 尝试获取已有的“元件汇总表”
                     summarySheet = activeWb.Worksheets[summarySheetName];
+                    // 先解除工作表保护，避免 C 列锁定导致清空旧汇总表失败
+                    try { summarySheet.Unprotect(); } catch { }
                     // 仅轻量清空已用区域，杜绝 Cells.Clear() 对 104 万行的全盘清空开销
                     try { summarySheet.UsedRange.Clear(); }
                     catch { summarySheet.Cells.Clear(); }
@@ -1236,11 +1304,11 @@ namespace ExcelAddInDemo
                 summarySheet.Range["B4:B5"].Merge();
                 summarySheet.Cells[4, 2].Value = "元件名称";
 
-                // C 列: 原型号规格 (放置在元件名称后，基准参考)
+                // C 列: 原始型号 (放置在元件名称后，来自明细表 U 列，只读基准参考)
                 summarySheet.Range["C4:C5"].Merge();
-                summarySheet.Cells[4, 3].Value = "原型号规格";
+                summarySheet.Cells[4, 3].Value = "原始型号";
 
-                // D 列: 型号规格 (调价列，允许工程师修改替换)
+                // D 列: 型号规格 (汇总明细表 C 列型号，允许工程师编辑替换)
                 summarySheet.Range["D4:D5"].Merge();
                 summarySheet.Cells[4, 4].Value = "型号规格";
 
@@ -1379,9 +1447,9 @@ namespace ExcelAddInDemo
                         int currentRow = startDataRow + i;
                         outMatrix[i, 0] = i + 1; // A: 序号
                         outMatrix[i, 1] = comp.Name; // B: 元件名称
-                        outMatrix[i, 2] = comp.OriginalModel; // C: 原型号规格 (基准参考列)
-                        // D: 型号规格 (汇总生成时保持留空，不填内容)
-                        outMatrix[i, 3] = string.Empty;
+                        outMatrix[i, 2] = comp.RawModelFromU; // C: 原始型号 (明细表 U 列，为空时回退 C 列，不可编辑)
+                        // D: 型号规格 (汇总写入分类明细表 C 列型号，支持编辑与一键更新)
+                        outMatrix[i, 3] = comp.Model;
                         outMatrix[i, 4] = comp.Unit; // E: 单位
                         outMatrix[i, 5] = (double)comp.Quantity; // F: 数量
                         // G: 单价 (采用公式计算: 报出系数 * (本体表价 * 本体折扣 + 附件表价 * 附件折扣))
@@ -1398,7 +1466,8 @@ namespace ExcelAddInDemo
                         outMatrix[i, 14] = (comp.AccessoryPrice > 0 && comp.AccessoryDiscount > 0) ? (object)(double)comp.AccessoryDiscount : string.Empty; // O: 附件折扣
                         outMatrix[i, 15] = comp.Remark; // P: 备注
                         outMatrix[i, 16] = comp.Category; // Q: 类别
-                        outMatrix[i, 17] = comp.RawModelFromU; // R: 原始型号 (对应明细表 U 列内容，逗号拼接)
+                        // R 列保留占位结构不变，内容留空
+                        outMatrix[i, 17] = string.Empty;
 
                         // T~Y 列扩展参数
                         paramMatrix[i, 0] = comp.Current;  // T 列: 额定电流
@@ -1587,6 +1656,32 @@ namespace ExcelAddInDemo
                     summarySheet.Columns["AA"].Hidden = true;
                 }
                 catch { }
+
+                // 设置 C 列（原始型号）不可编辑：先全表解锁再单独锁定 C 列，并启用无密码工作表保护
+                try
+                {
+                    // 默认 Excel 所有单元格均为 Locked，需先全表解锁以保证 D 列等其余列可正常编辑
+                    summarySheet.Cells.Locked = false;
+                    // 单独锁定 C 列，使其在工作表保护下不可编辑
+                    summarySheet.Columns["C"].Locked = true;
+                    // 开启无密码工作表保护，放行筛选、排序、列隐藏/列宽、行高及单元格格式调整
+                    summarySheet.Protect(
+                        DrawingObjects: false,
+                        Contents: true,
+                        Scenarios: false,
+                        UserInterfaceOnly: true,
+                        AllowFormattingCells: true,
+                        AllowFormattingColumns: true,
+                        AllowFormattingRows: true,
+                        AllowSorting: true,
+                        AllowFiltering: true
+                    );
+                }
+                catch (Exception protEx)
+                {
+                    // 记录保护设置异常日志，不阻断汇总表生成
+                    LogHelper.WriteLog($"设置元件汇总表 C 列只读保护异常: {protEx.Message}");
+                }
 
                 // 激活并高亮显示元件汇总表
                 summarySheet.Activate();
@@ -2151,14 +2246,10 @@ namespace ExcelAddInDemo
                                         formulaMatrix[r, 2] = matchedItem.Name;
                                     }
 
-                                    // 1. D 列新型号优先写入；若 D 列为空，兼容用户直接修改 C 列原型号规格并同步至明细表 C 列 (索引 3)
+                                    // 1. 将汇总表 D 列型号规格同步回写至分类表 C 列 (索引 3)；D 列为空时保持分类表原 C 列型号不变
                                     if (!string.IsNullOrWhiteSpace(matchedItem.NewModel))
                                     {
                                         formulaMatrix[r, 3] = matchedItem.NewModel;
-                                    }
-                                    else if (!string.IsNullOrWhiteSpace(matchedItem.OriginalModel))
-                                    {
-                                        formulaMatrix[r, 3] = matchedItem.OriginalModel;
                                     }
 
                                     // 2. 更新生产厂家 D 列 (索引 4) (取消防空处理，允许空内容覆盖原厂家)

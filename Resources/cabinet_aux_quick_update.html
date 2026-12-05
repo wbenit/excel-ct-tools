@@ -284,7 +284,27 @@
             </div>
           </div>
 
-          <!-- 4. 二次图纸对齐快捷入口 -->
+          <!-- 4. 导线直接到辅材开关 -->
+          <div class="form-row">
+            <span class="row-label">导线到辅材</span>
+            <div class="row-ctrl">
+              <el-checkbox v-model="wireDirectToAux" :disabled="isUpdating" style="height: auto">
+                <span style="white-space: normal; line-height: 1.35; font-size: 12px">导线直接到辅材（不单独写电线行，并入辅材M列）</span>
+              </el-checkbox>
+            </div>
+          </div>
+
+          <!-- 5. 铜排合并开关 -->
+          <div class="form-row">
+            <span class="row-label">铜排合并</span>
+            <div class="row-ctrl">
+              <el-checkbox v-model="mergeCopperBusbar" :disabled="isUpdating" style="height: auto">
+                <span style="white-space: normal; line-height: 1.35; font-size: 12px">铜排合并为一行（型号 TMY，单位 kg）</span>
+              </el-checkbox>
+            </div>
+          </div>
+
+          <!-- 6. 二次图纸对齐快捷入口 -->
           <div class="form-row">
             <span class="row-label">二次图纸对齐</span>
             <div class="row-ctrl">
@@ -349,6 +369,9 @@
           const elementMarkupRatio = ref(1.0);
           const copperPricePerKg = ref(76.0);
           const pz30Priority = ref(false);
+          // 导线直接到辅材与铜排合并复选框状态
+          const wireDirectToAux = ref(false);
+          const mergeCopperBusbar = ref(false);
 
           // 加载、进度与完成结果状态
           const fetchingCopperPrice = ref(false);
@@ -412,7 +435,10 @@
               sheetName: sheetName.value,
               elementMarkupRatio: Number(elementMarkupRatio.value) || 1.0,
               copperPricePerKg: Number(copperPricePerKg.value) || 76.0,
-              pz30Priority: Boolean(pz30Priority.value)
+              pz30Priority: Boolean(pz30Priority.value),
+              // 提交导线直接到辅材与铜排合并开关状态
+              wireDirectToAux: Boolean(wireDirectToAux.value),
+              mergeCopperBusbar: Boolean(mergeCopperBusbar.value)
             });
           };
 
@@ -428,6 +454,9 @@
                 elementMarkupRatio.value = Number(msg.elementMarkupRatio ?? 1.0);
                 copperPricePerKg.value = Number(msg.copperPricePerKg ?? 76.0);
                 pz30Priority.value = Boolean(msg.pz30Priority);
+                // 同步接收导线直接到辅材与铜排合并状态
+                wireDirectToAux.value = Boolean(msg.wireDirectToAux);
+                mergeCopperBusbar.value = Boolean(msg.mergeCopperBusbar);
                 completedReport.value = null;
                 isUpdating.value = false;
                 progressPercent.value = 0;
@@ -472,6 +501,9 @@
             elementMarkupRatio,
             copperPricePerKg,
             pz30Priority,
+            // 暴露新增复选框响应式引用
+            wireDirectToAux,
+            mergeCopperBusbar,
             fetchingCopperPrice,
             isUpdating,
             progressPercent,

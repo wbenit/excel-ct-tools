@@ -525,6 +525,24 @@
             </el-checkbox>
           </div>
         </div>
+        <!-- 导线直接到辅材开关 -->
+        <div class="param-line">
+          <span class="param-line-label">导线到辅材</span>
+          <div class="param-line-ctrl">
+            <el-checkbox v-model="quickParams.wireDirectToAux" @change="scheduleSaveQuickParams">
+              导线直接到辅材
+            </el-checkbox>
+          </div>
+        </div>
+        <!-- 铜排合并开关 -->
+        <div class="param-line">
+          <span class="param-line-label">铜排合并</span>
+          <div class="param-line-ctrl">
+            <el-checkbox v-model="quickParams.mergeCopperBusbar" @change="scheduleSaveQuickParams">
+              铜排合并 (TMY / kg)
+            </el-checkbox>
+          </div>
+        </div>
       </div>
 
       <!-- 中部单栏全量结果瀑布流 -->
@@ -691,9 +709,13 @@
               :key="sIdx"
               class="compact-row-item"
             >
-              <div class="compact-row-top">
+              <div class="compact-row-top" style="flex-wrap: wrap">
                 <span style="font-size: 12px; font-weight: 600; color: #0f766e; word-break: break-all">{{ sec.schemeName }}</span>
-                <el-tag size="small" type="success" style="flex-shrink: 0">{{ sec.circuitCode }}</el-tag>
+                <!-- 展示回路代号与只调一次标注标签 -->
+                <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex-shrink: 0">
+                  <el-tag v-if="sec.onlyOnce" size="small" type="warning" effect="plain" style="flex-shrink: 0">只调一次</el-tag>
+                  <el-tag size="small" type="success" style="flex-shrink: 0">{{ sec.circuitCode }}</el-tag>
+                </div>
               </div>
               <div class="compact-row-bottom">
                 <span>套数: <b>{{ sec.quantity }}</b> | 跨门: <b>{{ sec.crossDoorCount }}</b> 根</span>
@@ -762,7 +784,11 @@
           const quickParams = reactive({
             elementMarkupRatio: 1.0,
             copperPricePerKg: 76.0,
-            pz30Priority: false
+            pz30Priority: false,
+            // 导线直接到辅材全局开关
+            wireDirectToAux: false,
+            // 铜排合并全局开关
+            mergeCopperBusbar: false
           });
 
           // 当前箱柜全量推导计算结果
@@ -796,6 +822,9 @@
             quickParams.elementMarkupRatio = Number(qp.elementMarkupRatio ?? 1.0);
             quickParams.copperPricePerKg = Number(qp.copperPricePerKg ?? 76.0);
             quickParams.pz30Priority = Boolean(qp.pz30Priority);
+            // 同步两个全局复选框状态
+            quickParams.wireDirectToAux = Boolean(qp.wireDirectToAux);
+            quickParams.mergeCopperBusbar = Boolean(qp.mergeCopperBusbar);
           };
 
           // 标题栏平滑拖拽位移
@@ -834,7 +863,10 @@
                 action: 'saveQuickParams',
                 elementMarkupRatio: Number(quickParams.elementMarkupRatio) || 1.0,
                 copperPricePerKg: Number(quickParams.copperPricePerKg) || 76.0,
-                pz30Priority: Boolean(quickParams.pz30Priority)
+                pz30Priority: Boolean(quickParams.pz30Priority),
+                // 回传导线直接到辅材与铜排合并状态
+                wireDirectToAux: Boolean(quickParams.wireDirectToAux),
+                mergeCopperBusbar: Boolean(quickParams.mergeCopperBusbar)
               });
             }, 300);
           };

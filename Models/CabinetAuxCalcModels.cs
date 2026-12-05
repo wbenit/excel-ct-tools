@@ -96,6 +96,14 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("copperPricePerKg")]
         public double CopperPricePerKg { get; set; } = 76.0;
 
+        // 是否勾选「导线直接到辅材」（一次+二次导线直接并入辅材行M列，不在元器件区生成电线行）
+        [JsonPropertyName("wireDirectToAux")]
+        public bool WireDirectToAux { get; set; } = false;
+
+        // 是否勾选「铜排合并」（所有铜排分项合并为一行：型号 TMY，单位 kg）
+        [JsonPropertyName("mergeCopperBusbar")]
+        public bool MergeCopperBusbar { get; set; } = false;
+
         // 参与一次导线与铜排计算的元器件自定义集合 (关键字列表) --硬编码--
         [JsonPropertyName("primaryCalcComponents")]
         public List<string> PrimaryCalcComponents { get; set; } = new List<string>
@@ -1029,6 +1037,9 @@ namespace ExcelAddInDemo.Models
 
         // 标记该行是否命中有效二次方案 (用于执行 G/H/S/AA/AB 回写)
         public bool HasMatchedSecondaryScheme { get; set; } = false;
+
+        // 该元器件行计算出的合计导线价格（单台导线价 × 数量，不含加点系数，用于回写 T 列）
+        public double RowWireCost { get; set; } = 0.0;
     }
 
     /// <summary>
@@ -1075,6 +1086,10 @@ namespace ExcelAddInDemo.Models
         // 二次装配与接线人工工费小计 (元)
         [JsonPropertyName("laborCost")]
         public double LaborCost { get; set; }
+
+        // 是否启用“只调一次”（辅材二次导线强制按 1 计，不乘 F 列数量）
+        [JsonPropertyName("onlyOnce")]
+        public bool OnlyOnce { get; set; } = false;
     }
 
     /// <summary>

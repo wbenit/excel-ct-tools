@@ -338,7 +338,11 @@ namespace ExcelAddInDemo.Forms
             {
                 elementMarkupRatio = rules.General.ElementMarkupRatio,
                 copperPricePerKg = rules.General.CopperPricePerKg,
-                pz30Priority = rules.Pz30Rules.Pz30Priority
+                pz30Priority = rules.Pz30Rules.Pz30Priority,
+                // 同步「导线直接到辅材」全局开关
+                wireDirectToAux = rules.General.WireDirectToAux,
+                // 同步「铜排合并」全局开关
+                mergeCopperBusbar = rules.General.MergeCopperBusbar
             };
         }
 
@@ -407,12 +411,19 @@ namespace ExcelAddInDemo.Forms
                     double ratio = root.TryGetProperty("elementMarkupRatio", out var rProp) ? rProp.GetDouble() : 1.0;
                     double copperPrice = root.TryGetProperty("copperPricePerKg", out var cProp) ? cProp.GetDouble() : 76.0;
                     bool pz30 = root.TryGetProperty("pz30Priority", out var pProp) && pProp.GetBoolean();
+                    // 读取「导线直接到辅材」复选框状态
+                    bool wireDirectToAux = root.TryGetProperty("wireDirectToAux", out var wProp) && wProp.GetBoolean();
+                    // 读取「铜排合并」复选框状态
+                    bool mergeCopperBusbar = root.TryGetProperty("mergeCopperBusbar", out var mProp) && mProp.GetBoolean();
 
                     // 保存至持久化配置（跳过自我通知避免重入，随后直接强制重算）
                     var rules = ExcelServices.LoadQuotationRules();
                     rules.General.ElementMarkupRatio = ratio;
                     rules.General.CopperPricePerKg = copperPrice;
                     rules.Pz30Rules.Pz30Priority = pz30;
+                    // 写入两个全局开关并持久化
+                    rules.General.WireDirectToAux = wireDirectToAux;
+                    rules.General.MergeCopperBusbar = mergeCopperBusbar;
                     ExcelServices.SaveQuotationRules(rules, notifyQuickPanel: false);
 
                     PostWebMessageSafe(JsonSerializer.Serialize(new

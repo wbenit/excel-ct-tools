@@ -8,6 +8,6 @@
   "myLicensesPath": "/api/api/PluginAuth/MyLicenses",
   "getPublicKeyPath": "/api/api/PluginAuth/GetPublicKey",
   "pluginCode": "EXCEL_CT",
-  "heartbeatIntervalMinutes": 10,
+  "heartbeatIntervalMinutes": 3,
   "signingPublicKeyPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEA82GwEkYkuZzwTtIiRPm8bUr6PZ6\n1ZlLrbTHkGKt9MZ4PkRni3n/0UzFJjBIBMufjGsNVrIvHFUGrkLa1kJuzg==\n-----END PUBLIC KEY-----"
 }
