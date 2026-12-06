@@ -552,19 +552,8 @@ namespace ExcelAddInDemo
                 // 若聚光灯功能处于激活状态，安全异步恢复聚光灯服务（避开工作簿切换临界期的 COM 重入阻塞）
                 if (ExcelServices.IsSpotlightEnabled)
                 {
-                    // 延迟异步调度聚光灯恢复，彻底避开 SDI 窗口注销与重绘冲突
-                    System.Windows.Forms.Timer activateTimer = new System.Windows.Forms.Timer { Interval = 150 };
-                    // 绑定单次触发回调
-                    activateTimer.Tick += (s, e) =>
-                    {
-                        // 停止并清理临时单次定时器
-                        activateTimer.Stop();
-                        activateTimer.Dispose();
-                        // 异步安全恢复聚光灯高亮与守护定时器
-                        ExcelServices.ResumeSpotlightAfterTransition();
-                    };
-                    // 启动临时延时定时器
-                    activateTimer.Start();
+                    // 通过单例防抖定时器延迟异步调度聚光灯恢复，彻底避开 SDI 窗口注销与连切竞争
+                    ExcelServices.ScheduleSpotlightResumeAfterTransition(150); // --硬编码: 工作簿激活恢复防抖延迟 150毫秒--
                 }
 
                 // 仅当切换至不同工作簿时，才触发功能区按压状态重绘

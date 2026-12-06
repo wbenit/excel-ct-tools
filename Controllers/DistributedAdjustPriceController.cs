@@ -46,8 +46,8 @@ namespace ExcelAddInDemo.Controllers
     // 汇总表排序设置数据模型
     public class DistributionSortSettingsDto
     {
-        // 排序规则类型: type_location_name（类别+位置+名称型号）、mfg_name_model（厂家名称型号）、custom（自定义）
-        public string SortType { get; set; } = "type_location_name";
+        // 排序规则类型: default_name_table（默认名称排序表）、type_location_name（类别+位置+名称型号）、mfg_name_model（厂家名称型号）
+        public string SortType { get; set; } = "default_name_table";
 
         // 是否按类别排序
         public bool ByCategory { get; set; } = false;
@@ -57,6 +57,67 @@ namespace ExcelAddInDemo.Controllers
 
         // 是否按上次顺序汇总
         public bool ByLastOrder { get; set; } = false;
+    }
+
+    // 默认名称排序表配置数据传输对象
+    public class DistributionNameSortConfigDto
+    {
+        // 排序关键词列表（按从上到下优先包含匹配）
+        public List<string> Keywords { get; set; } = new List<string>();
+    }
+
+    // 分布表拖动名称排序分组项数据传输对象
+    public class DistributionSortGroupItemDto
+    {
+        // 分组唯一键（已命中关键词为 "kw:" + 关键词，未收录名称为 "raw:" + 名称）
+        public string GroupKey { get; set; } = string.Empty;
+
+        // 前端展示名称（关键词或未收录实际元件名称）
+        public string DisplayName { get; set; } = string.Empty;
+
+        // 是否命中默认排序表关键词
+        public bool IsMatchedKeyword { get; set; } = false;
+
+        // 当前分布表中归属该分组的元器件行数
+        public int RowCount { get; set; } = 0;
+
+        // 组内实际元器件名称预览列表（最多 5 项）
+        public List<string> SampleNames { get; set; } = new List<string>();
+
+        // 保存至默认排序表时是否写入该未收录项
+        public bool SaveToDefault { get; set; } = true;
+
+        // 未收录项写入默认排序表时使用的可编辑关键词
+        public string SaveKeyword { get; set; } = string.Empty;
+    }
+
+    // 应用分布表拖动排序请求实体
+    public class ApplyDistributionDragSortRequest
+    {
+        // 拖拽调整后的有序分组列表
+        public List<DistributionSortGroupItemDto> OrderedGroups { get; set; } = new List<DistributionSortGroupItemDto>();
+
+        // 是否同时将本次排序增量保存到默认名称排序表
+        public bool SaveToDefaultTable { get; set; } = false;
+    }
+
+    // 应用分布表拖动排序执行结果实体
+    public class ApplyDistributionDragSortResult
+    {
+        // 执行是否成功
+        public bool Success { get; set; } = false;
+
+        // 结果提示消息
+        public string Message { get; set; } = string.Empty;
+
+        // 本次实际重排的数据行数
+        public int ReorderedRowCount { get; set; } = 0;
+
+        // 是否已将排序增量写入默认排序表
+        public bool SavedDefaultTable { get; set; } = false;
+
+        // 更新后的完整默认排序关键词列表
+        public List<string> UpdatedKeywords { get; set; } = new List<string>();
     }
 
     // 生成材料分布表请求参数实体
@@ -321,6 +382,279 @@ namespace ExcelAddInDemo.Controllers
                 };
 
                 // 序列化返回 JSON
+                return JsonSerializer.Serialize(errorResponse, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 获取当前生效的默认名称排序表及内置默认关键词列表 (JSON 格式)
+        /// </summary>
+        public string GetNameSortTableJson()
+        {
+            try
+            {
+                // 从公共服务层读取已持久化（或首次内置初始化）的默认排序表
+                var keywords = ExcelServices.GetDistributionNameSortKeywords();
+                // 获取成套电气内置默认初始关键词供恢复参考
+                var defaultKeywords = ExcelServices.GetBuiltInDistributionNameSortKeywords();
+
+                // 组织标准成功响应报文
+                var response = new
+                {
+                    // 请求成功标志
+                    success = true,
+                    // 提示信息
+                    message = "获取默认名称排序表成功",
+                    // 携带当前生效列表、内置默认列表及未收录占位标识
+                    data = new
+                    {
+                        keywords = keywords,
+                        defaultKeywords = defaultKeywords,
+                        placeholderToken = ExcelServices.UnlistedPlaceholderToken
+                    }
+                };
+
+                // 序列化为 JSON 字符串返回
+                return JsonSerializer.Serialize(response, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                // 构造错误响应报文
+                var errorResponse = new
+                {
+                    // 标记失败
+                    success = false,
+                    // 返回异常详情
+                    message = $"获取默认名称排序表失败: {ex.Message}",
+                    // 空数据返回
+                    data = (object?)null
+                };
+                // 序列化返回错误 JSON
+                return JsonSerializer.Serialize(errorResponse, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 保存用户编辑后的默认名称排序表 (JSON 格式)
+        /// </summary>
+        public string SaveNameSortTableJson(string requestJson)
+        {
+            try
+            {
+                // 校验请求参数是否为空
+                if (string.IsNullOrWhiteSpace(requestJson))
+                {
+                    // 抛出参数异常
+                    throw new ArgumentException("保存排序表请求参数不能为空");
+                }
+
+                // 反序列化排序表配置载荷
+                var dto = JsonSerializer.Deserialize<DistributionNameSortConfigDto>(requestJson, JsonOptions);
+                // 校验反序列化结果
+                if (dto == null)
+                {
+                    // 抛出格式异常
+                    throw new ArgumentException("排序表配置数据格式无效");
+                }
+
+                // 调用服务层规范化并持久化保存默认排序表
+                var savedKeywords = ExcelServices.SaveDistributionNameSortKeywords(dto.Keywords);
+
+                // 组织标准成功响应
+                var response = new
+                {
+                    // 成功标志
+                    success = true,
+                    // 成功消息
+                    message = $"默认名称排序表已保存（共 {savedKeywords.Count} 项）",
+                    // 回传规范化去重后的最新列表
+                    data = new { keywords = savedKeywords }
+                };
+
+                // 序列化返回
+                return JsonSerializer.Serialize(response, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                // 组织错误响应报文
+                var errorResponse = new
+                {
+                    // 失败标记
+                    success = false,
+                    // 返回错误信息
+                    message = $"保存默认名称排序表失败: {ex.Message}",
+                    // 空数据返回
+                    data = (object?)null
+                };
+                // 序列化返回错误 JSON
+                return JsonSerializer.Serialize(errorResponse, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 一键恢复内置成套电气默认名称排序表 (JSON 格式)
+        /// </summary>
+        public string ResetNameSortTableJson()
+        {
+            try
+            {
+                // 调用服务层重置并持久化内置默认排序表
+                var savedKeywords = ExcelServices.ResetDistributionNameSortKeywords();
+
+                // 组织成功响应报文
+                var response = new
+                {
+                    // 成功标志
+                    success = true,
+                    // 提示信息
+                    message = $"已恢复内置默认名称排序表（共 {savedKeywords.Count} 项）",
+                    // 返回恢复后的关键词列表
+                    data = new { keywords = savedKeywords }
+                };
+
+                // 序列化返回
+                return JsonSerializer.Serialize(response, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                // 组织失败响应报文
+                var errorResponse = new
+                {
+                    // 失败标志
+                    success = false,
+                    // 错误消息
+                    message = $"恢复内置默认排序表失败: {ex.Message}",
+                    // 空数据返回
+                    data = (object?)null
+                };
+                // 序列化返回错误 JSON
+                return JsonSerializer.Serialize(errorResponse, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 扫描当前【元件汇总分布表】并按默认排序表关键词分组返回拖动排序项 (JSON 格式)
+        /// </summary>
+        public string GetDistributionSortGroupsJson()
+        {
+            try
+            {
+                // 调用公共服务层扫描当前分布表 B 列并生成分组清单
+                bool ok = ExcelServices.GetCurrentDistributionSortGroups(
+                    out var groups,
+                    out var keywords,
+                    out string errorMessage);
+
+                // 若扫描或校验失败，直接返回错误结果（规则 9）
+                if (!ok)
+                {
+                    // 构造失败响应报文
+                    var failResponse = new
+                    {
+                        // 失败标记
+                        success = false,
+                        // 详细错误提示
+                        message = string.IsNullOrWhiteSpace(errorMessage) ? "读取分布表排序分组失败" : errorMessage,
+                        // 空数据
+                        data = (object?)null
+                    };
+                    // 序列化返回
+                    return JsonSerializer.Serialize(failResponse, JsonOptions);
+                }
+
+                // 构造成功响应报文
+                var response = new
+                {
+                    // 成功标记
+                    success = true,
+                    // 提示消息
+                    message = $"已读取 {groups.Count} 个排序分组",
+                    // 携带分组清单与当前默认排序关键词
+                    data = new
+                    {
+                        groups = groups,
+                        keywords = keywords
+                    }
+                };
+
+                // 序列化返回
+                return JsonSerializer.Serialize(response, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                // 构造异常响应报文
+                var errorResponse = new
+                {
+                    // 失败标记
+                    success = false,
+                    // 异常消息
+                    message = $"读取分布表排序分组异常: {ex.Message}",
+                    // 空数据
+                    data = (object?)null
+                };
+                // 序列化返回
+                return JsonSerializer.Serialize(errorResponse, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 应用前端拖动排序后的分组顺序到【元件汇总分布表】，并按需增量保存默认排序表 (JSON 格式)
+        /// </summary>
+        public string ApplyDistributionDragSortJson(string requestJson)
+        {
+            try
+            {
+                // 校验请求 JSON 是否为空
+                if (string.IsNullOrWhiteSpace(requestJson))
+                {
+                    // 抛出参数异常
+                    throw new ArgumentException("排序请求参数不能为空");
+                }
+
+                // 反序列化拖动排序请求参数
+                var request = JsonSerializer.Deserialize<ApplyDistributionDragSortRequest>(requestJson, JsonOptions);
+                // 校验有序分组集合是否有效
+                if (request == null || request.OrderedGroups == null || request.OrderedGroups.Count == 0)
+                {
+                    // 抛出参数异常
+                    throw new ArgumentException("有序排序分组列表不能为空");
+                }
+
+                // 调用公共服务层执行分布表物理行重排与可选增量保存
+                var res = ExcelServices.ApplyDistributionDragSort(request);
+
+                // 构造标准响应报文
+                var response = new
+                {
+                    // 成功状态
+                    success = res.Success,
+                    // 执行结果提示
+                    message = res.Message,
+                    // 返回重排统计与更新后的排序表
+                    data = new
+                    {
+                        reorderedRowCount = res.ReorderedRowCount,
+                        savedDefaultTable = res.SavedDefaultTable,
+                        updatedKeywords = res.UpdatedKeywords
+                    }
+                };
+
+                // 序列化返回
+                return JsonSerializer.Serialize(response, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                // 构造失败响应报文
+                var errorResponse = new
+                {
+                    // 失败标记
+                    success = false,
+                    // 异常描述
+                    message = $"应用分布排序失败: {ex.Message}",
+                    // 空数据
+                    data = (object?)null
+                };
+                // 序列化返回
                 return JsonSerializer.Serialize(errorResponse, JsonOptions);
             }
         }

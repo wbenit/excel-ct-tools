@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using ExcelDna.Integration;
 using ExcelAddInDemo.Controllers;
@@ -732,12 +735,37 @@ namespace ExcelAddInDemo
                 if (sortSettings.SortType == "mfg_name_model")
                 {
                     // 按厂家、名称、型号排序
-                    compRowList = compRowList.OrderBy(c => c.Manufacturer).ThenBy(c => c.Name).ThenBy(c => c.Model).ToList();
+                    compRowList = compRowList.OrderBy(c => c.Manufacturer, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Model, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                }
+                else if (sortSettings.SortType == "type_location_name")
+                {
+                    // 按名称、型号、厂家排序
+                    compRowList = compRowList.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Model, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Manufacturer, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
                 }
                 else
                 {
-                    // 默认按名称、型号、厂家排序
-                    compRowList = compRowList.OrderBy(c => c.Name).ThenBy(c => c.Model).ThenBy(c => c.Manufacturer).ToList();
+                    // 默认按「默认名称排序表」关键词首次包含命中下标排布，未命中项排在【未收录元件】占位项所在位置
+                    var sortKeywords = GetDistributionNameSortKeywords();
+                    // 计算【未收录元件】占位分隔项权重下标
+                    int unlistedIdx = GetUnlistedPlaceholderIndex(sortKeywords);
+                    compRowList = compRowList
+                        .OrderBy(c =>
+                        {
+                            // 匹配当前元件名称在默认排序表中的首个命中关键词序号，未命中归入占位下标
+                            return MatchDistributionSortKeyword(c.Name, sortKeywords, out int kwIndex, out _)
+                                ? kwIndex
+                                : unlistedIdx;
+                        })
+                        .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Model, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Manufacturer, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
                 }
 
                 // 5. 准备在 Excel 中创建或重置【元件汇总分布表】
@@ -1333,6 +1361,8 @@ namespace ExcelAddInDemo
 
                 // 统计成功解析的数据行数量
                 int parsedRowCount = 0;
+                // 记录分布表每行顺序与名称，供开启「记住当前顺序」时增量保存到默认排序表
+                var parsedOrderRows = new List<(double sortId, int rowIdx, string name)>();
                 // 按用户建议采用极简标准单一字典映射键: $"所属分类|柜序号|柜号" (如 "20|1|AL21")
                 var cabSpecificComponentsMap = new Dictionary<string, List<CabinetUpdateComponentItem>>(StringComparer.OrdinalIgnoreCase);
 
@@ -1374,6 +1404,11 @@ namespace ExcelAddInDemo
 
                     // 累加有效解析行数
                     parsedRowCount++;
+                    // 记录有效行排序权重与元件名称，用于后续联动更新默认名称排序表
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        parsedOrderRows.Add((sortId, r, name));
+                    }
 
                     // 遍历横向箱柜列，提取该器件在各箱柜的单台数量并归集至 $"所属分类|柜序号|柜号" 字典中
                     for (int c = 0; c < cabColumns.Count; c++)
@@ -2091,6 +2126,44 @@ namespace ExcelAddInDemo
                     return result;
                 }
 
+                // 若勾选了「记住当前顺序」，将当前分布表最终排序增量合并并写入默认名称排序表
+                bool savedOrderToDefault = false;
+                if (options != null && options.SaveCurrentOrder && parsedOrderRows.Count > 0)
+                {
+                    try
+                    {
+                        // 读取当前默认排序表关键词列表
+                        var currentKeywords = GetDistributionNameSortKeywords();
+                        // 按分布表最终排序顺序收集去重后的关键词或未收录名称
+                        var orderedEntries = new List<string>();
+                        var seenEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var rowOrder in parsedOrderRows.OrderBy(x => x.sortId).ThenBy(x => x.rowIdx))
+                        {
+                            // 匹配所属关键词；未命中时保留原名称
+                            string entry = MatchDistributionSortKeyword(rowOrder.name, currentKeywords, out _, out string matchedKw)
+                                ? matchedKw
+                                : rowOrder.name.Trim();
+                            if (!string.IsNullOrWhiteSpace(entry) && seenEntries.Add(entry))
+                            {
+                                orderedEntries.Add(entry);
+                            }
+                        }
+
+                        // 执行智能增量合并并持久化保存
+                        if (orderedEntries.Count > 0)
+                        {
+                            var mergedKeywords = MergeSortKeywordsIncremental(currentKeywords, orderedEntries);
+                            SaveDistributionNameSortKeywords(mergedKeywords);
+                            savedOrderToDefault = true;
+                        }
+                    }
+                    catch (Exception saveOrderEx)
+                    {
+                        // 记录增量保存异常日志，不阻断主更新流程
+                        LogHelper.WriteLog($"[分布调价] 记住当前顺序增量保存默认排序表异常: {saveOrderEx.Message}");
+                    }
+                }
+
                 // 在 DisplayAlerts=false 保护下先激活首个可见分类表，再静默删除临时【元件汇总分布表】
                 try
                 {
@@ -2173,7 +2246,9 @@ namespace ExcelAddInDemo
                 result.UpdatedSheetCount = updatedSheetCount;
                 result.UpdatedCabinetCount = updatedCabCount;
                 result.UpdatedComponentCount = updatedCompCount;
-                result.Message = $"分布调价同步成功！共更新 {updatedSheetCount} 个分类表，{updatedCabCount} 台箱柜，{updatedCompCount} 项元器件，并已自动关闭【{DistributionSheetName}】（可通过功能区【撤销/还原】随时撤销数据修改）。";
+                // 组装完成提示（若联动保存了默认排序表一并说明）
+                string savedOrderNotice = savedOrderToDefault ? "，并已将本次排序增量保存至默认名称排序表" : string.Empty;
+                result.Message = $"分布调价同步成功！共更新 {updatedSheetCount} 个分类表，{updatedCabCount} 台箱柜，{updatedCompCount} 项元器件{savedOrderNotice}，并已自动关闭【{DistributionSheetName}】（可通过功能区【撤销/还原】随时撤销数据修改）。";
             }
             catch (Exception ex)
             {
@@ -2656,6 +2731,814 @@ namespace ExcelAddInDemo
                 catch { }
             }
         }
+
+        #region 分布默认名称排序表与拖动名称排序服务
+
+        // 默认名称排序表配置文件名 --硬编码: 分布默认名称排序表配置文件--
+        private const string DistributionNameSortFileName = "distribution_name_sort.json";
+
+        // 默认名称排序表中「未收录元件」可拖拽占位分隔项标识 --硬编码: 未收录元件占位分隔项--
+        public const string UnlistedPlaceholderToken = "【未收录元件】";
+
+        // 分布表默认排序分组键前缀 --硬编码: 排序分组前缀常量--
+        private const string SortGroupKeywordPrefix = "kw:";
+        private const string SortGroupRawPrefix = "raw:";
+
+        /// <summary>
+        /// 获取默认名称排序表配置文件完整路径（存储于共享数据目录）
+        /// </summary>
+        private static string GetDistributionNameSortFilePath()
+        {
+            // 统一落盘至全局共享数据目录（或默认 AppData\data）
+            string dataDir = Tool.GetAppDataDirectory();
+            // 拼接完整 JSON 路径
+            return Path.Combine(dataDir, DistributionNameSortFileName);
+        }
+
+        /// <summary>
+        /// 获取内置成套电气常用初始名称排序关键词列表（细分关键词置于通用词前，防止首次包含命中误吞）
+        /// </summary>
+        public static List<string> GetBuiltInDistributionNameSortKeywords()
+        {
+            // 返回预置的成套高低压开关柜常用元器件顺序列表
+            return new List<string>
+            {
+                "柜体",
+                "箱体",
+                "框架断路器",
+                "万能式断路器",
+                "塑壳断路器",
+                "负荷隔离开关",
+                "隔离开关",
+                "负荷开关",
+                "双电源",
+                "熔断器式隔离开关",
+                "刀熔开关",
+                "漏电断路器",
+                "微型断路器",
+                "小型断路器",
+                "浪涌保护器",
+                "电涌保护器",
+                "断路器",
+                "交流接触器",
+                "接触器",
+                "热继电器",
+                "电动机保护器",
+                "软启动器",
+                "变频器",
+                "时间继电器",
+                "中间继电器",
+                "继电器",
+                "电流互感器",
+                "电压互感器",
+                "互感器",
+                "多功能电力仪表",
+                "电能表",
+                "电度表",
+                "电流表",
+                "电压表",
+                "仪表",
+                "熔断器",
+                "控制变压器",
+                "变压器",
+                "电容器",
+                "电抗器",
+                "功率因数控制器",
+                "控制器",
+                "开关电源",
+                "转换开关",
+                "急停按钮",
+                "按钮",
+                "指示灯",
+                "信号灯",
+                "蜂鸣器",
+                "端子",
+                // 未命中任何关键词的元件默认排在此占位位置（排/电线/辅材等可稳居底部）
+                UnlistedPlaceholderToken,
+                "铜排",
+                "电线",
+                "电缆",
+                "导轨",
+                "线槽",
+                "辅材"
+            };
+        }
+
+        /// <summary>
+        /// 规范化关键词集合（去首尾空白、过滤空值、不区分大小写保序去重，并可选确保占位分隔项存在）
+        /// </summary>
+        private static List<string> NormalizeDistributionSortKeywords(IEnumerable<string>? raw, bool ensurePlaceholder = false)
+        {
+            // 初始化规范化结果集与去重集合
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (raw != null)
+            {
+                // 逐条清洗并保序去重
+                foreach (string item in raw)
+                {
+                    string trimmed = (item ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(trimmed)) continue;
+                    if (seen.Add(trimmed))
+                    {
+                        result.Add(trimmed);
+                    }
+                }
+            }
+
+            // 当开启占位保护且当前列表缺失占位分隔项时，自动补全到末尾（兼容旧版配置文件）
+            if (ensurePlaceholder && !seen.Contains(UnlistedPlaceholderToken))
+            {
+                result.Add(UnlistedPlaceholderToken);
+            }
+            // 返回清洗后的列表
+            return result;
+        }
+
+        /// <summary>
+        /// 获取「【未收录元件】」占位分隔项在排序表中的下标位置（找不到时返回列表长度即置底）
+        /// </summary>
+        private static int GetUnlistedPlaceholderIndex(IReadOnlyList<string>? keywords)
+        {
+            // 空集合直接返回 0
+            if (keywords == null || keywords.Count == 0) return 0;
+            for (int i = 0; i < keywords.Count; i++)
+            {
+                // 精准匹配占位符文本
+                if (string.Equals((keywords[i] ?? string.Empty).Trim(), UnlistedPlaceholderToken, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            // 未找到占位符时默认置底
+            return keywords.Count;
+        }
+
+        /// <summary>
+        /// 读取当前生效的默认名称排序表关键词列表（首次不存在时自动初始化写入内置关键词）
+        /// </summary>
+        public static List<string> GetDistributionNameSortKeywords()
+        {
+            // 获取配置文件物理路径
+            string filePath = GetDistributionNameSortFilePath();
+
+            // 若文件尚未创建，写入并返回内置初始默认排序表
+            if (!File.Exists(filePath))
+            {
+                var builtIn = GetBuiltInDistributionNameSortKeywords();
+                SaveDistributionNameSortKeywords(builtIn);
+                return builtIn;
+            }
+
+            // 读取本地 JSON 配置文件并反序列化
+            string json = File.ReadAllText(filePath);
+            var dto = JsonSerializer.Deserialize<DistributionNameSortConfigDto>(json, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+
+            // 校验配置格式合法性（规则 9：损坏时记录并抛错，不静默覆盖用户配置）
+            if (dto == null || dto.Keywords == null)
+            {
+                LogHelper.WriteLog($"[分布排序] 配置文件格式无效: {filePath}");
+                throw new InvalidDataException($"默认名称排序表配置文件格式无效: {filePath}");
+            }
+
+            // 返回规范化去重后的关键词列表（自动兼容补全未收录占位项）
+            return NormalizeDistributionSortKeywords(dto.Keywords, ensurePlaceholder: true);
+        }
+
+        /// <summary>
+        /// 将默认名称排序表关键词列表持久化保存至本地 JSON 文件
+        /// </summary>
+        public static List<string> SaveDistributionNameSortKeywords(IEnumerable<string>? keywords)
+        {
+            // 对传入列表执行规范化清洗并确保包含未收录占位项
+            var normalized = NormalizeDistributionSortKeywords(keywords, ensurePlaceholder: true);
+            string filePath = GetDistributionNameSortFilePath();
+            string? dir = Path.GetDirectoryName(filePath);
+
+            // 确保目标目录存在
+            if (!string.IsNullOrWhiteSpace(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            // 构造持久化载荷并采用中文友好缩进格式序列化
+            var payload = new DistributionNameSortConfigDto { Keywords = normalized };
+            string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                WriteIndented = true,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+
+            // 写入磁盘配置文件
+            File.WriteAllText(filePath, json);
+            return normalized;
+        }
+
+        /// <summary>
+        /// 一键恢复并保存内置成套电气默认名称排序表
+        /// </summary>
+        public static List<string> ResetDistributionNameSortKeywords()
+        {
+            // 获取内置初始列表并落盘保存
+            var builtIn = GetBuiltInDistributionNameSortKeywords();
+            return SaveDistributionNameSortKeywords(builtIn);
+        }
+
+        /// <summary>
+        /// 纯关键词包含匹配（不区分大小写，按排序表从上到下首次包含命中为准）
+        /// </summary>
+        private static bool MatchDistributionSortKeyword(
+            string componentName,
+            IReadOnlyList<string> keywords,
+            out int matchedIndex,
+            out string matchedKeyword)
+        {
+            // 初始化未命中输出参数
+            matchedIndex = int.MaxValue;
+            matchedKeyword = string.Empty;
+            string target = (componentName ?? string.Empty).Trim();
+
+            // 空名称或空排序表直接判定为未命中
+            if (string.IsNullOrEmpty(target) || keywords == null || keywords.Count == 0)
+            {
+                return false;
+            }
+
+            // 从上到下遍历排序表，首个包含命中即返回（显式跳过占位分隔项）
+            for (int i = 0; i < keywords.Count; i++)
+            {
+                string kw = keywords[i];
+                if (string.IsNullOrWhiteSpace(kw)) continue;
+                // 跳过「【未收录元件】」占位分隔项，防止误匹配元件名称
+                if (string.Equals(kw.Trim(), UnlistedPlaceholderToken, StringComparison.OrdinalIgnoreCase)) continue;
+                if (target.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    matchedIndex = i;
+                    matchedKeyword = kw;
+                    return true;
+                }
+            }
+            // 全部未命中
+            return false;
+        }
+
+        /// <summary>
+        /// 智能增量合并排序表：保留原表中未出现的关键词原位不动，按新序列重排已出现关键词，并将新关键词精准插入相邻位置
+        /// </summary>
+        public static List<string> MergeSortKeywordsIncremental(
+            IReadOnlyList<string> existingDefault,
+            IReadOnlyList<string> orderedEntries)
+        {
+            // 1. 分别清洗去重形成基准列表 merged（保留占位项）与本次有序序列 incoming（剔除占位文本）
+            var merged = NormalizeDistributionSortKeywords(existingDefault, ensurePlaceholder: true);
+            var incoming = NormalizeDistributionSortKeywords(orderedEntries)
+                .Where(x => !string.Equals(x, UnlistedPlaceholderToken, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (incoming.Count == 0) return merged;
+
+            // 构建原默认排序表不区分大小写集合
+            var existingSet = new HashSet<string>(merged, StringComparer.OrdinalIgnoreCase);
+
+            // 2. 提取本次序列中属于原默认表的关键词及其集合
+            var existingInIncoming = incoming.Where(x => existingSet.Contains(x)).ToList();
+            var existingInIncomingSet = new HashSet<string>(existingInIncoming, StringComparer.OrdinalIgnoreCase);
+
+            // 3. 槽位替换：定位 merged 中被命中的槽位下标，按本次拖拽相对顺序回填（未出现关键词原地不动）
+            var slotIndices = new List<int>();
+            for (int i = 0; i < merged.Count; i++)
+            {
+                if (existingInIncomingSet.Contains(merged[i]))
+                {
+                    slotIndices.Add(i);
+                }
+            }
+            for (int k = 0; k < slotIndices.Count && k < existingInIncoming.Count; k++)
+            {
+                merged[slotIndices[k]] = existingInIncoming[k];
+            }
+
+            // 4. 查找本次序列中首个属于原表的项，以确定新关键词相邻锚点
+            int firstExistingPos = -1;
+            for (int i = 0; i < incoming.Count; i++)
+            {
+                if (existingSet.Contains(incoming[i]))
+                {
+                    firstExistingPos = i;
+                    break;
+                }
+            }
+
+            // 若本次全是未收录新词，优先插入到【未收录元件】占位项之前（避免越过底部固定项）
+            if (firstExistingPos == -1)
+            {
+                int placeholderIdx = GetUnlistedPlaceholderIndex(merged);
+                merged.InsertRange(placeholderIdx, incoming);
+                return NormalizeDistributionSortKeywords(merged, ensurePlaceholder: true);
+            }
+
+            // 5. 将位于首个已有关键词之前的新词按顺序插入到该已有关键词前方
+            string firstAnchor = incoming[firstExistingPos];
+            int anchorIdxInMerged = merged.FindIndex(x => string.Equals(x, firstAnchor, StringComparison.OrdinalIgnoreCase));
+            for (int i = 0; i < firstExistingPos; i++)
+            {
+                // 保序依次插入至锚点前
+                merged.Insert(anchorIdxInMerged, incoming[i]);
+                anchorIdxInMerged++;
+            }
+
+            // 6. 将其余新词依次插入到其在本次序列中直接前驱元素的后方
+            for (int i = firstExistingPos + 1; i < incoming.Count; i++)
+            {
+                string curr = incoming[i];
+                if (existingSet.Contains(curr)) continue;
+
+                // 查找直接前驱在 merged 中的最新位置
+                string prevItem = incoming[i - 1];
+                int prevIdx = merged.FindIndex(x => string.Equals(x, prevItem, StringComparison.OrdinalIgnoreCase));
+                if (prevIdx >= 0)
+                {
+                    merged.Insert(prevIdx + 1, curr);
+                }
+                else
+                {
+                    merged.Add(curr);
+                }
+            }
+
+            // 最终再次规范化去重确保数据纯净且占位项存在
+            return NormalizeDistributionSortKeywords(merged, ensurePlaceholder: true);
+        }
+
+        /// <summary>
+        /// 探测【元件汇总分布表】表头行、数据起始行与数据末行（排除末尾合计行）
+        /// </summary>
+        private static bool TryLocateDistributionSheetLayout(
+            dynamic distrSheet,
+            out int rowCompHeader,
+            out int rowCabQty,
+            out int rowDataStart,
+            out int lastRow,
+            out int totalUsedCols,
+            out string errorMessage)
+        {
+            // 初始化输出参数
+            rowCompHeader = 8;
+            rowCabQty = 7;
+            rowDataStart = 9;
+            lastRow = 0;
+            totalUsedCols = 0;
+            errorMessage = string.Empty;
+
+            // 遍历前 25 行探测“元件名称”或“排序ID”表头行
+            bool headerFound = false;
+            for (int r = 1; r <= 25; r++)
+            {
+                string bVal = Convert.ToString(distrSheet.Cells[r, 2].Value2)?.Trim() ?? string.Empty;
+                string aVal = Convert.ToString(distrSheet.Cells[r, 1].Value2)?.Trim() ?? string.Empty;
+                if (bVal.Contains("元件名称") || aVal.Contains("元件名称") || aVal.Contains("排序ID"))
+                {
+                    rowCompHeader = r;
+                    headerFound = true;
+                    break;
+                }
+            }
+
+            // 规则 9：未找到标准表头行直接报错
+            if (!headerFound)
+            {
+                errorMessage = $"【{DistributionSheetName}】缺少标准表头行（未找到“排序ID/元件名称”），请重新生成分布表！";
+                return false;
+            }
+
+            // 推导关联行号
+            rowCabQty = Math.Max(1, rowCompHeader - 1);
+            rowDataStart = rowCompHeader + 1;
+
+            // 获取已用区域行列边界
+            dynamic usedRange = distrSheet.UsedRange;
+            lastRow = usedRange.Rows.Count + usedRange.Row - 1;
+            totalUsedCols = usedRange.Columns.Count + usedRange.Column - 1;
+
+            // 若末行为合计行则前移排除
+            string lastCellText = Convert.ToString(distrSheet.Cells[lastRow, 1].Value2)?.Trim() ?? string.Empty;
+            if (lastCellText.Contains("合计"))
+            {
+                lastRow--;
+            }
+
+            // 校验是否存在有效数据行
+            if (lastRow < rowDataStart)
+            {
+                errorMessage = $"【{DistributionSheetName}】中不存在有效元器件数据行！";
+                return false;
+            }
+
+            // 布局探测成功
+            return true;
+        }
+
+        /// <summary>
+        /// 获取当前【元件汇总分布表】按默认排序表关键词分组的有序列表（供前端拖动排序弹窗展示）
+        /// </summary>
+        public static bool GetCurrentDistributionSortGroups(
+            out List<DistributionSortGroupItemDto> groups,
+            out List<string> keywords,
+            out string errorMessage)
+        {
+            // 初始化输出集合
+            groups = new List<DistributionSortGroupItemDto>();
+            keywords = new List<string>();
+            errorMessage = string.Empty;
+
+            try
+            {
+                // 获取 Excel Application 与活动工作簿
+                dynamic? app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null || app.ActiveWorkbook == null)
+                {
+                    errorMessage = "未检测到已打开的 Excel 工作簿！";
+                    return false;
+                }
+                dynamic activeWb = app.ActiveWorkbook;
+
+                // 定位【元件汇总分布表】
+                dynamic? distrSheet = null;
+                foreach (dynamic ws in activeWb.Worksheets)
+                {
+                    if (string.Equals(Convert.ToString(ws.Name)?.Trim(), DistributionSheetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        distrSheet = ws;
+                        break;
+                    }
+                }
+                if (distrSheet == null)
+                {
+                    errorMessage = $"当前工作簿中未找到【{DistributionSheetName}】，请先生成分布表！";
+                    return false;
+                }
+
+                // 规则 9：若处于 AutoFilter 筛选状态，直接提示用户先清除筛选
+                bool isFiltered = false;
+                try { isFiltered = Convert.ToBoolean(distrSheet.FilterMode); } catch { }
+                if (isFiltered)
+                {
+                    errorMessage = $"当前【{DistributionSheetName}】处于筛选状态，请先清除筛选后再打开拖动排序！";
+                    return false;
+                }
+
+                // 探测表头与数据起止行（转为 object 静态绑定以规避 dynamic 无法推断 out _）
+                if (!TryLocateDistributionSheetLayout(
+                    (object)distrSheet,
+                    out _,
+                    out _,
+                    out int rowDataStart,
+                    out int lastRow,
+                    out _,
+                    out errorMessage))
+                {
+                    return false;
+                }
+
+                // 加载当前生效默认排序表关键词
+                keywords = GetDistributionNameSortKeywords();
+
+                // 规则 7：一次性二维数组批量读取 B~C 列（元件名称与型号规格）
+                object[,]? nameModelVals = distrSheet.Range[$"B{rowDataStart}:C{lastRow}"].Value2 as object[,];
+                if (nameModelVals == null)
+                {
+                    errorMessage = $"读取【{DistributionSheetName}】元器件名称列失败！";
+                    return false;
+                }
+
+                // 按当前表格从上到下首次出现顺序归集分组
+                var groupLookup = new Dictionary<string, DistributionSortGroupItemDto>(StringComparer.OrdinalIgnoreCase);
+                int rowCount = nameModelVals.GetLength(0);
+
+                for (int r = 1; r <= rowCount; r++)
+                {
+                    // 读取 B 列元件名称与 C 列型号规格
+                    string cName = Convert.ToString(nameModelVals[r, 1])?.Trim() ?? string.Empty;
+                    string cModel = Convert.ToString(nameModelVals[r, 2])?.Trim() ?? string.Empty;
+
+                    // 跳过完全空白行
+                    if (string.IsNullOrWhiteSpace(cName) && string.IsNullOrWhiteSpace(cModel)) continue;
+
+                    // 以默认排序表执行纯关键词包含匹配，构造分组键
+                    bool isMatched = MatchDistributionSortKeyword(cName, keywords, out _, out string matchedKw);
+                    string displayName = isMatched ? matchedKw : (string.IsNullOrWhiteSpace(cName) ? cModel : cName);
+                    string groupKey = isMatched ? $"{SortGroupKeywordPrefix}{matchedKw}" : $"{SortGroupRawPrefix}{displayName}";
+
+                    // 首次遇到该分组时初始化分组项
+                    if (!groupLookup.TryGetValue(groupKey, out var item))
+                    {
+                        item = new DistributionSortGroupItemDto
+                        {
+                            GroupKey = groupKey,
+                            DisplayName = displayName,
+                            IsMatchedKeyword = isMatched,
+                            RowCount = 0,
+                            SampleNames = new List<string>(),
+                            SaveToDefault = true,
+                            SaveKeyword = displayName
+                        };
+                        groupLookup[groupKey] = item;
+                        groups.Add(item);
+                    }
+
+                    // 累加组内行数
+                    item.RowCount++;
+                    // 已命中关键词组最多收集 5 个不重复实际元件名称供预览
+                    if (isMatched && !string.IsNullOrWhiteSpace(cName) && item.SampleNames.Count < 5)
+                    {
+                        if (!item.SampleNames.Any(s => string.Equals(s, cName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            item.SampleNames.Add(cName);
+                        }
+                    }
+                }
+
+                // 校验是否提取到有效分组
+                if (groups.Count == 0)
+                {
+                    errorMessage = $"【{DistributionSheetName}】中未读取到有效的元器件名称！";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // 记录并返回异常信息
+                LogHelper.WriteLog($"[分布排序] 读取当前分布表分组失败: {ex.Message}");
+                errorMessage = $"读取分布表分组异常: {ex.Message}";
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 应用前端拖动排序后的分组顺序到【元件汇总分布表】物理行，并按需智能增量保存到默认名称排序表
+        /// </summary>
+        public static ApplyDistributionDragSortResult ApplyDistributionDragSort(ApplyDistributionDragSortRequest request)
+        {
+            // 初始化执行结果
+            var result = new ApplyDistributionDragSortResult();
+            // 暂存 Excel 屏幕刷新与警告状态
+            dynamic? app = null;
+
+            try
+            {
+                // 校验输入参数
+                if (request == null || request.OrderedGroups == null || request.OrderedGroups.Count == 0)
+                {
+                    result.Message = "排序分组列表不能为空！";
+                    return result;
+                }
+
+                // 获取 Excel Application 与活动工作簿
+                app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null || app.ActiveWorkbook == null)
+                {
+                    result.Message = "未检测到已打开的 Excel 工作簿！";
+                    return result;
+                }
+                dynamic activeWb = app.ActiveWorkbook;
+
+                // 定位【元件汇总分布表】
+                dynamic? distrSheet = null;
+                foreach (dynamic ws in activeWb.Worksheets)
+                {
+                    if (string.Equals(Convert.ToString(ws.Name)?.Trim(), DistributionSheetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        distrSheet = ws;
+                        break;
+                    }
+                }
+                if (distrSheet == null)
+                {
+                    result.Message = $"当前工作簿中未找到【{DistributionSheetName}】，请先生成分布表！";
+                    return result;
+                }
+
+                // 规则 9：处于 AutoFilter 筛选状态时拒绝执行并提醒先清除筛选
+                bool isFiltered = false;
+                try { isFiltered = Convert.ToBoolean(distrSheet.FilterMode); } catch { }
+                if (isFiltered)
+                {
+                    result.Message = $"当前【{DistributionSheetName}】处于筛选状态，请先清除筛选后再应用排序！";
+                    return result;
+                }
+
+                // 探测表头及数据区域边界（转为 object 静态绑定）
+                if (!TryLocateDistributionSheetLayout(
+                    (object)distrSheet,
+                    out int rowCompHeader,
+                    out int rowCabQty,
+                    out int rowDataStart,
+                    out int lastRow,
+                    out int totalUsedCols,
+                    out string layoutError))
+                {
+                    result.Message = layoutError;
+                    return result;
+                }
+
+                // 严格定位右侧隐藏「合并主键」列（规则 9）
+                const int fixedColCount = 11;
+                int mergeKeyCol = LocateDistributionMergeKeyColumn(distrSheet, rowCompHeader, totalUsedCols, fixedColCount);
+                if (mergeKeyCol <= fixedColCount)
+                {
+                    result.Message = $"当前【{DistributionSheetName}】缺少隐藏合并主键列，请重新生成分布表后再进行排序！";
+                    return result;
+                }
+
+                // 计算各区域列边界与列名
+                int cabEndCol = mergeKeyCol - 1;
+                string endCabColLetter = GetExcelColumnLetter(cabEndCol);
+                string startCabColLetter = GetExcelColumnLetter(fixedColCount + 1);
+                string mergeKeyColLetter = GetExcelColumnLetter(mergeKeyCol);
+
+                // 加载当前默认排序表并构建前端拖动分组顺序映射字典
+                var currentKeywords = GetDistributionNameSortKeywords();
+                var groupRankMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < request.OrderedGroups.Count; i++)
+                {
+                    string gk = (request.OrderedGroups[i].GroupKey ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(gk) && !groupRankMap.ContainsKey(gk))
+                    {
+                        groupRankMap[gk] = i;
+                    }
+                }
+
+                // 冻结屏幕刷新与提示以加速批量重排
+                app.ScreenUpdating = false;
+                app.DisplayAlerts = false;
+
+                // 规则 7：一次性批量读取数据大矩阵的公式与显示值
+                dynamic fullRange = distrSheet.Range[$"A{rowDataStart}:{mergeKeyColLetter}{lastRow}"];
+                object[,]? formulaMatrix = fullRange.Formula as object[,];
+                object[,]? valueMatrix = fullRange.Value2 as object[,];
+                if (formulaMatrix == null || valueMatrix == null)
+                {
+                    result.Message = $"读取【{DistributionSheetName}】数据矩阵失败！";
+                    return result;
+                }
+
+                int totalRows = lastRow - rowDataStart + 1;
+                // 分离有效数据行与空白行（空白行整齐沉底）
+                var validRows = new List<(int rank, string name, string model, string mfg, int origIdx, object[] cells, string mergeKey)>();
+                var emptyRowCount = 0;
+
+                for (int r = 1; r <= totalRows; r++)
+                {
+                    // 读取名称、型号、厂家与隐藏合并主键
+                    string cName = Convert.ToString(valueMatrix[r, 2])?.Trim() ?? string.Empty;
+                    string cModel = Convert.ToString(valueMatrix[r, 3])?.Trim() ?? string.Empty;
+                    string cMfg = Convert.ToString(valueMatrix[r, 4])?.Trim() ?? string.Empty;
+                    string cMergeKey = Convert.ToString(valueMatrix[r, mergeKeyCol])?.Trim() ?? string.Empty;
+
+                    // 空白行统一计数并置底
+                    if (string.IsNullOrWhiteSpace(cName) && string.IsNullOrWhiteSpace(cModel) && string.IsNullOrWhiteSpace(cMergeKey))
+                    {
+                        emptyRowCount++;
+                        continue;
+                    }
+
+                    // 计算所属分组键及拖动顺序权重
+                    bool isMatched = MatchDistributionSortKeyword(cName, currentKeywords, out _, out string matchedKw);
+                    string displayName = isMatched ? matchedKw : (string.IsNullOrWhiteSpace(cName) ? cModel : cName);
+                    string groupKey = isMatched ? $"{SortGroupKeywordPrefix}{matchedKw}" : $"{SortGroupRawPrefix}{displayName}";
+                    int rank = groupRankMap.TryGetValue(groupKey, out int mappedRank) ? mappedRank : int.MaxValue;
+
+                    // 拷贝 A~末箱柜列的全部单元格公式/值
+                    object[] rowCells = new object[cabEndCol];
+                    for (int c = 0; c < cabEndCol; c++)
+                    {
+                        rowCells[c] = formulaMatrix[r, c + 1] ?? string.Empty;
+                    }
+
+                    validRows.Add((rank, cName, cModel, cMfg, r, rowCells, cMergeKey));
+                }
+
+                // 按分组顺序 -> 名称 -> 型号 -> 厂家 -> 原行号执行稳定排序
+                var sortedRows = validRows
+                    .OrderBy(x => x.rank)
+                    .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.model, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.mfg, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.origIdx)
+                    .ToList();
+
+                // 构造写回二维矩阵：左侧 A~末箱柜列（含重建 A/K 列行号公式）与右侧纯文本合并主键列
+                object[,] mainOutMatrix = new object[totalRows, cabEndCol];
+                object[,] keyOutMatrix = new object[totalRows, 1];
+
+                for (int i = 0; i < totalRows; i++)
+                {
+                    if (i < sortedRows.Count)
+                    {
+                        var rowItem = sortedRows[i];
+                        int currRow = rowDataStart + i;
+                        // 回填各列原始值或公式
+                        for (int c = 0; c < cabEndCol; c++)
+                        {
+                            mainOutMatrix[i, c] = rowItem.cells[c];
+                        }
+                        // 重建 A 列动态连续行号公式
+                        mainOutMatrix[i, 0] = $"=ROW()-ROW(A${rowCompHeader})";
+                        // 重建 K 列 SUMPRODUCT 乘积求和公式，确保引用新行号 currRow
+                        if (cabEndCol >= fixedColCount + 1)
+                        {
+                            mainOutMatrix[i, 10] = $"=SUMPRODUCT(${startCabColLetter}${rowCabQty}:${endCabColLetter}${rowCabQty}, {startCabColLetter}{currRow}:{endCabColLetter}{currRow})";
+                        }
+                        // 写入对应的隐藏合并主键
+                        keyOutMatrix[i, 0] = rowItem.mergeKey;
+                    }
+                    else
+                    {
+                        // 尾部空行清空全部列
+                        for (int c = 0; c < cabEndCol; c++)
+                        {
+                            mainOutMatrix[i, c] = string.Empty;
+                        }
+                        keyOutMatrix[i, 0] = string.Empty;
+                    }
+                }
+
+                // 规则 7：一次性批量写回主矩阵公式与纯文本合并主键列（主键单独设文本格式防公式误解析）
+                distrSheet.Range[$"A{rowDataStart}:{endCabColLetter}{lastRow}"].Formula = mainOutMatrix;
+                dynamic keyRange = distrSheet.Range[$"{mergeKeyColLetter}{rowDataStart}:{mergeKeyColLetter}{lastRow}"];
+                keyRange.NumberFormatLocal = "@";
+                keyRange.Value2 = keyOutMatrix;
+
+                // 立即刷新分布表公式计算结果
+                try { distrSheet.Calculate(); } catch { }
+
+                // 若勾选了「同时保存到默认名称排序表」，提取关键词序列并执行智能增量合并
+                if (request.SaveToDefaultTable)
+                {
+                    var orderedToSave = new List<string>();
+                    foreach (var grp in request.OrderedGroups)
+                    {
+                        if (grp.IsMatchedKeyword)
+                        {
+                            string kw = (grp.DisplayName ?? string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(kw)) orderedToSave.Add(kw);
+                        }
+                        else if (grp.SaveToDefault)
+                        {
+                            // 未收录项优先采用用户编辑后的关键词，留空则回退原名称
+                            string customKw = !string.IsNullOrWhiteSpace(grp.SaveKeyword)
+                                ? grp.SaveKeyword.Trim()
+                                : (grp.DisplayName ?? string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(customKw)) orderedToSave.Add(customKw);
+                        }
+                    }
+
+                    // 执行智能增量合并并持久化保存
+                    var mergedKeywords = MergeSortKeywordsIncremental(currentKeywords, orderedToSave);
+                    result.UpdatedKeywords = SaveDistributionNameSortKeywords(mergedKeywords);
+                    result.SavedDefaultTable = true;
+                }
+                else
+                {
+                    result.UpdatedKeywords = currentKeywords;
+                    result.SavedDefaultTable = false;
+                }
+
+                result.Success = true;
+                result.ReorderedRowCount = sortedRows.Count;
+                result.Message = result.SavedDefaultTable
+                    ? $"已重排【{DistributionSheetName}】共 {sortedRows.Count} 行元件，并已增量保存至默认名称排序表！"
+                    : $"已重排【{DistributionSheetName}】共 {sortedRows.Count} 行元件！";
+                return result;
+            }
+            catch (Exception ex)
+            {
+                // 记录并返回异常信息
+                LogHelper.WriteLog($"[分布排序] 应用拖动排序异常: {ex.Message}\r\n{ex.StackTrace}");
+                result.Success = false;
+                result.Message = $"应用分布排序失败: {ex.Message}";
+                return result;
+            }
+            finally
+            {
+                // 恢复 Excel 屏幕刷新与警告开关
+                try
+                {
+                    if (app != null)
+                    {
+                        app.ScreenUpdating = true;
+                        app.DisplayAlerts = true;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        #endregion
 
         #endregion
     }

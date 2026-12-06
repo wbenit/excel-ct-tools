@@ -339,6 +339,8 @@ namespace ExcelAddInDemo
             <button id='btnQuotationCheckTools' label='报价智能核验' imageMso='ReviewAcceptChange' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
             <!-- 图纸参数匹配按钮 (元器件图纸参数匹配 200x800 伴随式侧边浮窗) -->
             <button id='btnComponentParamMatch' label='图纸参数匹配' imageMso='ShapesInsertGallery' screentip='图纸参数匹配' supertip='打开元器件图纸参数匹配伴随式侧边浮窗，浏览或自动扫描DWG图纸几何尺寸与安装进深并回写' onAction='OnMenuAction' />
+            <!-- 跨表查找按钮 (支持多工作簿/多表/行列区域查找及按列展示跳转) -->
+            <button id='btnCrossSheetFind' label='跨表查找' imageMso='FindDialog' screentip='跨表查找' supertip='支持同时选择多个已打开工作簿、本地文件或文件夹，按表/列/行/区域查找内容，自定义列列出结果并一键跳转查看' onAction='OnMenuAction' />
           </menu>
           <!-- 设置按钮 (使用标准应用程序选项齿轮图标 ApplicationOptionsDialog，彻底解决大图标空白) -->
           <button id='btnSettings' label='设置' imageMso='ApplicationOptionsDialog' size='large' onAction='OnMenuAction' />
@@ -739,6 +741,12 @@ namespace ExcelAddInDemo
             {
                 // 调起并激活“元器件图纸参数匹配 (200x800)”伴随式侧边浮窗
                 ExcelServices.ShowComponentParamMatchDialog();
+            }
+            // 响应“跨表查找”按钮指令 (打开跨表查找工作台)
+            else if (controlId == "btnCrossSheetFind")
+            {
+                // 调起并激活基于 WebView2 + Vue 3 的跨表查找工作台
+                ExcelServices.ShowCrossSheetFindDialog();
             }
             // 响应“修复当前活动表分类”指令 (点击主按钮或下拉子菜单项)
             else if (controlId == "btnRepairCurrentCategory" || controlId == "btnRepairCurrentCategorySub" || controlId == "btnRepairCurrentInTools")
@@ -1202,6 +1210,7 @@ namespace ExcelAddInDemo
                 "btnSmartInput" => "智能输入",
                 "btnCabinetModelPipeline" => "三箱型号添写",
                 "btnComponentParamMatch" => "图纸参数匹配",
+                "btnCrossSheetFind" => "跨表查找",
                 "btnSettings" => "插件设置",
                 _ => controlId
             };

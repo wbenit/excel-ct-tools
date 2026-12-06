@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>跨表查找</title>
+  <!-- 引入离线 Element Plus 样式库 -->
+  <link rel="stylesheet" href="./lib/index.css" />
+  <!-- 引入公共绿蓝相间主题样式 (主色调 #009688) -->
+  <link rel="stylesheet" href="theme.css">
+  <!-- 引入离线 Vue 3 核心库 -->
+  <script src="./lib/vue.global.prod.js"></script>
+  <!-- 引入离线 Element Plus 组件库 -->
+  <script src="./lib/index.full.min.js"></script>
+  <!-- 引入离线 Element Plus 图标库 -->
+  <script src="./lib/index.iife.min.js"></script>
+
+  <style>
+    /* 防止页面加载未挂载前闪烁模板表达式 */
+    [v-cloak] {
+      display: none !important;
+    }
+
+    /* 全局盒模型重置与无水平滚动条约束 */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+      background-color: #f4f7f9;
+      color: #1e293b;
+      user-select: none;
+    }
+
+    /* 根容器采用弹性纵向布局，严禁水平溢出 */
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+      background-color: #f4f7f9;
+    }
+
+    /* 顶部窗口标题栏覆盖与右侧控制区对齐 */
+    .window-header {
+      height: 36px;
+      flex-shrink: 0;
+      padding: 0 8px 0 12px;
+    }
+
+    .win-badge {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 1px 7px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.2);
+      color: #e0f2f1;
+    }
+
+    .win-btn {
+      width: 26px;
+      height: 26px;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 13px;
+      transition: background-color 0.18s;
+    }
+
+    .win-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .win-btn.active-pin {
+      background: rgba(255, 255, 255, 0.3);
+      color: #fef08a;
+    }
+
+    .win-btn.close-btn:hover {
+      background: #ef4444;
+    }
+
+    /* 主体左右双栏弹性容器 */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      overflow: hidden;
+    }
+
+    /* 左侧工作簿与工作表选择面板 */
+    .left-panel {
+      width: 286px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      overflow: hidden;
+      transition: width 0.2s ease;
+    }
+
+    .left-panel.collapsed {
+      width: 38px;
+    }
+
+    .panel-header {
+      height: 36px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #e2e8f0;
+      background: linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%);
+      flex-shrink: 0;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f766e;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    /* 左侧动作按钮工具区 */
+    .source-actions {
+      padding: 8px 10px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-bottom: 1px solid #f1f5f9;
+      flex-shrink: 0;
+    }
+
+    .action-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .action-btn-row .el-button {
+      margin-left: 0 !important;
+      padding: 5px 8px;
+    }
+
+    /* 左侧工作表筛选栏 */
+    .sheet-filter-box {
+      padding: 6px 10px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .quick-select-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 12px;
+    }
+
+    /* 左侧树形滚动列表，严禁水平滚动条 */
+    .wb-tree-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 6px 8px;
+    }
+
+    .wb-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+
+    .wb-card-header {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 8px;
+      background: #f8fafc;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .wb-card-header:hover {
+      background: #f0fdfa;
+    }
+
+    .wb-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #1e293b;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .wb-tag {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .tag-active {
+      background: #ccfbf1;
+      color: #0f766e;
+      font-weight: 600;
+    }
+
+    .tag-opened {
+      background: #e0f2fe;
+      color: #0369a1;
+    }
+
+    .tag-local {
+      background: #f1f5f9;
+      color: #475569;
+    }
+
+    .wb-sheets-list {
+      padding: 4px 8px 6px 22px;
+      border-top: 1px solid #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .sheet-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+      font-size: 12px;
+      padding: 1px 2px;
+      border-radius: 3px;
+    }
+
+    .sheet-item:hover {
+      background: #f8fafc;
+    }
+
+    .sheet-item .el-checkbox {
+      height: 22px;
+      margin-right: 0;
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    .sheet-item .el-checkbox__label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+
+    .wb-error-tip {
+      padding: 5px 8px 6px 24px;
+      font-size: 11px;
+      color: #dc2626;
+      background: #fef2f2;
+      border-top: 1px solid #fee2e2;
+      word-break: break-all;
+    }
+
+    /* 右侧主工作区 */
+    .right-panel {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    /* 查找条件配置卡片 */
+    .config-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .config-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .keyword-box {
+      flex: 1;
+      min-width: 220px;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .field-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: #475569;
+      flex-shrink: 0;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      white-space: nowrap;
+    }
+
+    /* 警告提示横条 */
+    .warning-banner {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* 结果展示主卡片 */
+    .result-card {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .result-toolbar {
+      padding: 8px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: #f8fafc;
+      flex-shrink: 0;
+    }
+
+    .stats-strip {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: #334155;
+    }
+
+    .stat-pill {
+      padding: 2px 8px;
+      border-radius: 12px;
+      background: #e0f2f1;
+      color: #00796b;
+      font-weight: 600;
+    }
+
+    .filter-tools {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .table-container {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* 命中坐标可点击标签流 */
+    .coord-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+
+    .coord-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: Consolas, monospace;
+      background: #e0f2f1;
+      color: #00796b;
+      border: 1px solid #99f6e4;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .coord-pill:hover {
+      background: #009688;
+      color: #ffffff;
+      border-color: #009688;
+    }
+
+    /* 关键词命中高亮样式 */
+    mark.hit-mark {
+      background-color: #fef08a;
+      color: #9a3412;
+      font-weight: 600;
+      padding: 0 2px;
+      border-radius: 2px;
+    }
+
+    /* 命中列单元格淡绿底色标识 */
+    .cell-hit-bg {
+      background: #f0fdfa;
+      padding: 2px 4px;
+      border-radius: 3px;
+      color: #0f766e;
+      font-weight: 500;
+    }
+
+    /* 列选择弹窗内部网格 */
+    .col-picker-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .col-picker-grid {
+      max-height: 240px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 8px;
+      padding: 4px 2px;
+      border-top: 1px solid #f1f5f9;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .col-picker-grid .el-checkbox {
+      margin-right: 0;
+      overflow: hidden;
+    }
+
+    .col-picker-grid .el-checkbox__label {
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 底部状态栏 */
+    .status-footer {
+      height: 28px;
+      padding: 0 12px;
+      border-top: 1px solid #e2e8f0;
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #64748b;
+      flex-shrink: 0;
+    }
+
+    /* 统一收紧表格单元格内边距，并允许内部文本选中复制 */
+    .el-table {
+      user-select: text;
+    }
+
+    .el-table .el-table__body-wrapper {
+      overflow-x: hidden !important;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app" v-cloak>
+    <!-- 顶部无边框拖拽标题栏 -->
+    <div class="window-header" @mousedown="handleHeaderMouseDown" @dblclick="toggleMaximize">
+      <div class="window-title">
+        <span>🔍</span>
+        <span>跨表查找工作台</span>
+        <span class="win-badge">{{ checkedSheetCount }} 张表待搜</span>
+      </div>
+      <div class="window-controls" @mousedown.stop>
+        <button class="win-btn" :class="{ 'active-pin': isTopMost }" @click="toggleTopMost"
+          :title="isTopMost ? '取消窗口置顶' : '窗口置顶'">📌</button>
+        <button class="win-btn" @click="minimizeWindow" title="最小化">－</button>
+        <button class="win-btn" @click="toggleMaximize" :title="isMaximized ? '还原' : '最大化'">
+          {{ isMaximized ? '❐' : '□' }}
+        </button>
+        <button class="win-btn close-btn" @click="closeWindow" title="关闭">✕</button>
+      </div>
+    </div>
+
+    <!-- 主体左右弹性双栏工作区 -->
+    <div class="workspace">
+      <!-- 左侧：工作簿与工作表选择树 -->
+      <div class="left-panel" :class="{ collapsed: leftCollapsed }">
+        <div class="panel-header">
+          <div class="panel-title" v-if="!leftCollapsed">
+            <span>📚 工作簿与工作表</span>
+          </div>
+          <el-button link type="primary" size="small" @click="leftCollapsed = !leftCollapsed"
+            :title="leftCollapsed ? '展开工作簿列表' : '收起工作簿列表'">
+            {{ leftCollapsed ? '▶' : '◀' }}
+          </el-button>
+        </div>
+
+        <template v-if="!leftCollapsed">
+          <!-- 工作簿来源导入工具区 -->
+          <div class="source-actions">
+            <div class="action-btn-row">
+              <el-button size="small" type="primary" plain @click="refreshOpenedWorkbooks">🔄 刷新已打开</el-button>
+              <el-button size="small" type="primary" plain @click="browseFiles">📄 +文件</el-button>
+              <el-button size="small" type="primary" plain @click="browseFolder">📁 +文件夹</el-button>
+              <el-button size="small" type="danger" plain v-if="localWorkbookCount > 0" @click="clearLocalWorkbooks">
+                🗑 清空外部
+              </el-button>
+            </div>
+            <div class="quick-select-row">
+              <el-checkbox v-model="includeSubfolders" size="small">文件夹含子目录</el-checkbox>
+              <el-checkbox v-model="includeHiddenSheets" size="small" @change="onIncludeHiddenChanged">含隐藏表</el-checkbox>
+            </div>
+          </div>
+
+          <!-- 表名快捷筛选与全选区 -->
+          <div class="sheet-filter-box">
+            <el-input v-model="sheetFilterText" size="small" clearable placeholder="按表名关键字筛选（如：配电 / 汇总）"></el-input>
+            <div class="quick-select-row">
+              <el-button link type="primary" size="small" @click="selectFilteredSheets(true)">勾选匹配表</el-button>
+              <el-button link type="info" size="small" @click="selectFilteredSheets(false)">取消匹配</el-button>
+              <el-button link type="primary" size="small" @click="selectAllSheets(true)">全选</el-button>
+              <el-button link type="info" size="small" @click="selectAllSheets(false)">清空</el-button>
+            </div>
+          </div>
+
+          <!-- 工作簿 -> 工作表树形列表 -->
+          <div class="wb-tree-scroll">
+            <el-empty v-if="workbooks.length === 0" description="暂无可用工作簿" :image-size="54"></el-empty>
+            <div v-for="wb in workbooks" :key="wb.workbookKey" class="wb-card">
+              <div class="wb-card-header" @click="wb.expanded = !wb.expanded">
+                <span style="font-size: 11px; color: #64748b;">{{ wb.expanded ? '▼' : '▶' }}</span>
+                <el-checkbox :model-value="isWorkbookAllChecked(wb)"
+                  :indeterminate="isWorkbookIndeterminate(wb)"
+                  :disabled="!wb.sheets || wb.sheets.length === 0"
+                  @click.stop
+                  @change="(val) => toggleWorkbookChecked(wb, val)"></el-checkbox>
+                <span class="wb-name" :title="wb.fullPath || wb.name">{{ wb.name }}</span>
+                <span class="wb-tag"
+                  :class="wb.isActive ? 'tag-active' : (wb.isOpened ? 'tag-opened' : 'tag-local')">
+                  {{ wb.isActive ? '当前' : (wb.isOpened ? '已打开' : '本地') }}
+                </span>
+                <el-button v-if="!wb.isOpened" link type="danger" size="small" @click.stop="removeLocalWorkbook(wb.workbookKey)"
+                  title="移除该外部工作簿">✕</el-button>
+              </div>
+
+              <!-- 读取异常报错高亮 -->
+              <div v-if="wb.loadError" class="wb-error-tip">
+                ⚠ {{ wb.loadError }}
+              </div>
+
+              <!-- 工作表复选列表 -->
+              <div v-if="wb.expanded && wb.sheets && wb.sheets.length > 0" class="wb-sheets-list">
+                <div v-for="sheet in getVisibleSheetsForUi(wb)" :key="sheet.sheetName" class="sheet-item">
+                  <el-checkbox v-model="sheet.checked" size="small" :title="sheet.sheetName">
+                    <span :style="{ color: sheet.isHidden ? '#94a3b8' : '#334155' }">
+                      {{ sheet.sheetName }}
+                    </span>
+                    <span v-if="sheet.isHidden" style="font-size: 10px; color: #94a3b8;">(隐)</span>
+                  </el-checkbox>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 右侧：查找参数配置与结果列表区 -->
+      <div class="right-panel">
+        <!-- 查找参数配置卡片 -->
+        <div class="config-card">
+          <!-- 第一行：关键词 + 匹配规则 + 执行按钮 -->
+          <div class="config-row">
+            <div class="keyword-box">
+              <el-input v-if="!multilineKeywords" v-model="findForm.keywordsRaw" size="small" clearable
+                placeholder="输入查找内容（空格分隔多词，双引号包住含空格词组），按 Enter 查找"
+                @keyup.enter="startFind"></el-input>
+              <el-input v-else v-model="findForm.keywordsRaw" type="textarea" :rows="2"
+                placeholder="支持换行或空格分隔多个关键词"></el-input>
+              <el-button size="small" plain @click="multilineKeywords = !multilineKeywords"
+                :title="multilineKeywords ? '切回单行输入' : '切换多行批量输入'">
+                {{ multilineKeywords ? '单行' : '多行' }}
+              </el-button>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">多词:</span>
+              <el-radio-group v-model="findForm.keywordLogic" size="small">
+                <el-radio-button label="or">任一(OR)</el-radio-button>
+                <el-radio-button label="and">全含(AND)</el-radio-button>
+              </el-radio-group>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">目标:</span>
+              <el-select v-model="findForm.searchIn" size="small" style="width: 88px;">
+                <el-option label="单元格值" value="value"></el-option>
+                <el-option label="公式" value="formula"></el-option>
+              </el-select>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">匹配:</span>
+              <el-select v-model="findForm.matchMode" size="small" style="width: 92px;">
+                <el-option label="包含" value="contains"></el-option>
+                <el-option label="完全匹配" value="exact"></el-option>
+                <el-option label="通配符 *?" value="wildcard"></el-option>
+                <el-option label="正则表达式" value="regex"></el-option>
+              </el-select>
+            </div>
+
+            <el-checkbox v-model="findForm.caseSensitive" size="small">区分大小写</el-checkbox>
+
+            <el-button v-if="!isSearching" type="primary" size="small" @click="startFind">
+              🔍 开始查找
+            </el-button>
+            <el-button v-else type="danger" size="small" @click="cancelFind">
+              ⏹ 停止查找
+            </el-button>
+          </div>
+
+          <!-- 第二行：查找范围（全表/列行/自定义区域） + 预设展示列 -->
+          <div class="config-row">
+            <div class="field-group">
+              <span class="field-label">范围:</span>
+              <el-radio-group v-model="findForm.scopeMode" size="small">
+                <el-radio-button label="all">全表</el-radio-button>
+                <el-radio-button label="rowcol">指定列/行</el-radio-button>
+                <el-radio-button label="range">指定区域</el-radio-button>
+              </el-radio-group>
+            </div>
+
+            <!-- 按列/行范围输入框 -->
+            <template v-if="findForm.scopeMode === 'rowcol'">
+              <div class="field-group">
+                <span class="field-label">列:</span>
+                <el-input v-model="findForm.colSpec" size="small" clearable style="width: 120px;"
+                  placeholder="如 B,C,E 或 B:F"></el-input>
+              </div>
+              <div class="field-group">
+                <span class="field-label">行:</span>
+                <el-input-number v-model="findForm.rowStart" size="small" :min="1" :controls="false"
+                  placeholder="起始行" style="width: 72px;"></el-input-number>
+                <span>~</span>
+                <el-input-number v-model="findForm.rowEnd" size="small" :min="1" :controls="false"
+                  placeholder="结束行" style="width: 72px;"></el-input-number>
+              </div>
+            </template>
+
+            <!-- 自定义区域输入框 + 拾取当前选区 -->
+            <template v-if="findForm.scopeMode === 'range'">
+              <div class="field-group">
+                <span class="field-label">区域:</span>
+                <el-input v-model="findForm.rangeSpec" size="small" clearable style="width: 200px;"
+                  placeholder="如 A1:F200 或 B2:D50,G2:G50"></el-input>
+                <el-button size="small" plain type="primary" @click="pickSelection">📌 拾取选区</el-button>
+              </div>
+            </template>
+
+            <div class="field-group" style="margin-left: auto;">
+              <span class="field-label" title="查出结果后默认列出的辅助列，支持逗号或冒号，查完仍可动态勾选任意列">预设展示列:</span>
+              <el-input v-model="findForm.presetDisplayCols" size="small" clearable style="width: 112px;"
+                placeholder="如 B,C,F,M"></el-input>
+              <span class="field-label">表头行:</span>
+              <el-input-number v-model="findForm.headerRow" size="small" :min="1" :max="100" :controls="false"
+                style="width: 48px;"></el-input-number>
+            </div>
+          </div>
+
+          <!-- 查找进度条 -->
+          <el-progress v-if="isSearching" :percentage="progressPercent" :stroke-width="6"
+            :format="() => progressLabel"></el-progress>
+        </div>
+
+        <!-- 扫描告警提示条 -->
+        <div v-if="scanWarnings.length > 0" class="warning-banner">
+          <span>⚠ 扫描过程中有 {{ scanWarnings.length }} 条文件/表提示：{{ scanWarnings[0] }}</span>
+          <el-popover v-if="scanWarnings.length > 1" placement="bottom-end" :width="420" trigger="click">
+            <template #reference>
+              <el-button link type="warning" size="small">查看全部 ({{ scanWarnings.length }})</el-button>
+            </template>
+            <div style="max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 1.6;">
+              <div v-for="(w, idx) in scanWarnings" :key="idx">{{ idx + 1 }}. {{ w }}</div>
+            </div>
+          </el-popover>
+        </div>
+
+        <!-- 结果统计、二次过滤、选列、导出与主表格卡片 -->
+        <div class="result-card">
+          <div class="result-toolbar">
+            <!-- 左侧命中统计 -->
+            <div class="stats-strip">
+              <span class="stat-pill">命中 {{ filteredResults.length }} / {{ rawResults.length }} 行</span>
+              <span v-if="lastStats.totalHitCells > 0">单元格 {{ lastStats.totalHitCells }} 处</span>
+              <span v-if="lastStats.elapsedMs > 0">耗时 {{ lastStats.elapsedMs }} ms</span>
+              <el-tag v-if="lastStats.truncated" type="warning" size="small">已达上限截断</el-tag>
+            </div>
+
+            <!-- 右侧二次过滤与列选择器及导出 -->
+            <div class="filter-tools">
+              <el-select v-model="resultFilterWb" size="small" clearable placeholder="过滤工作簿" style="width: 125px;">
+                <el-option v-for="w in resultWorkbookOptions" :key="w" :label="w" :value="w"></el-option>
+              </el-select>
+              <el-select v-model="resultFilterSheet" size="small" clearable placeholder="过滤工作表" style="width: 115px;">
+                <el-option v-for="s in resultSheetOptions" :key="s" :label="s" :value="s"></el-option>
+              </el-select>
+              <el-input v-model="resultQuickFilter" size="small" clearable placeholder="结果内过滤..." style="width: 125px;"></el-input>
+
+              <!-- 动态选择展示列面板 -->
+              <el-popover placement="bottom-end" :width="330" trigger="click">
+                <template #reference>
+                  <el-button size="small" type="primary" plain :disabled="availableColumns.length === 0">
+                    ☷ 选择显示列 ({{ activeDisplayCols.length }})
+                  </el-button>
+                </template>
+                <div class="col-picker-panel">
+                  <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px;">
+                    <span style="font-weight: 600; color: #0f766e;">动态勾选需要列出的列</span>
+                    <div style="display: flex; gap: 4px;">
+                      <el-button link type="primary" size="small" @click="applyPresetDisplayCols">仅预设</el-button>
+                      <el-button link type="primary" size="small" @click="selectAllDisplayCols(true)">全选</el-button>
+                      <el-button link type="info" size="small" @click="selectAllDisplayCols(false)">清空</el-button>
+                    </div>
+                  </div>
+                  <div style="display: flex; gap: 6px;">
+                    <el-input v-model="colPickerQuickInput" size="small" placeholder="输入列字母如 B,C,F,M 回车勾选"
+                      @keyup.enter="applyColPickerQuickInput"></el-input>
+                    <el-button size="small" @click="applyColPickerQuickInput">应用</el-button>
+                  </div>
+                  <div class="col-picker-grid">
+                    <el-checkbox v-for="col in availableColumns" :key="col.colLetter"
+                      :model-value="selectedDisplayCols.includes(col.colLetter)"
+                      @change="(checked) => toggleSingleDisplayCol(col.colLetter, checked)">
+                      <b>{{ col.colLetter }}</b>
+                      <span v-if="col.sampleHeader" style="color: #64748b;"> ({{ col.sampleHeader }})</span>
+                    </el-checkbox>
+                  </div>
+                </div>
+              </el-popover>
+
+              <!-- 导出按钮 -->
+              <el-button size="small" type="success" plain :disabled="filteredResults.length === 0"
+                @click="exportResults">
+                📤 导出到工作表
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 查找结果主表 (严禁出现水平滚动条，采用弹性宽度与 overflow-tooltip) -->
+          <div class="table-container">
+            <el-table ref="resultTableRef" :data="filteredResults" height="100%" size="small" border stripe
+              highlight-current-row row-key="rowId"
+              empty-text="请勾选工作簿/工作表并输入关键词后点击【开始查找】"
+              @row-dblclick="onRowDblClick"
+              @current-change="onCurrentRowChange">
+              <el-table-column prop="workbookName" label="工作簿" min-width="95" show-overflow-tooltip></el-table-column>
+              <el-table-column prop="sheetName" label="工作表" min-width="80" show-overflow-tooltip></el-table-column>
+              <el-table-column prop="rowIndex" label="行" width="48" align="center"></el-table-column>
+
+              <!-- 命中坐标列：支持点击任意坐标标签精准跳转 -->
+              <el-table-column label="命中坐标" min-width="92">
+                <template #default="{ row }">
+                  <div class="coord-tags">
+                    <span v-for="cell in row.matchedCells" :key="cell.address" class="coord-pill"
+                      :title="`点击跳转到 ${row.sheetName}!${cell.address}`"
+                      @click.stop="locateCell(row, cell.colIndex)">
+                      {{ cell.address }}
+                    </span>
+                  </div>
+                </template>
+              </el-table-column>
+
+              <!-- 合并后的命中内容列（带安全转义高亮） -->
+              <el-table-column label="命中内容" min-width="135" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span v-html="highlightText(row.summaryMatchedText)"></span>
+                </template>
+              </el-table-column>
+
+              <!-- 动态展示列：根据用户勾选即时增减 -->
+              <el-table-column v-for="col in activeDisplayCols" :key="col.colLetter"
+                :label="formatColHeader(col)" min-width="72" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span :class="{ 'cell-hit-bg': isColMatchedInRow(row, col.colLetter) }"
+                    v-html="highlightText(row.rowValues[col.colLetter] || '')">
+                  </span>
+                </template>
+              </el-table-column>
+
+              <!-- 右侧快捷跳转列 -->
+              <el-table-column label="操作" width="56" align="center">
+                <template #default="{ row }">
+                  <el-button link type="primary" size="small" @click.stop="locateCell(row, row.firstMatchCol)">
+                    跳转
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+
+          <!-- 底部操作提示与状态信息 -->
+          <div class="status-footer">
+            <span>{{ statusMessage }}</span>
+            <span>提示：点击坐标标签或双击整行可直接跳转定位；支持 ↑/↓ 选行 + Enter 跳转</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, watch } = Vue;
+    const { ElMessage } = ElementPlus;
+
+    // 声明 Vue 应用实例供插件与图标注册使用
+    const app = createApp({
+      setup() {
+        // 窗口基础状态
+        const isTopMost = ref(false);
+        const isMaximized = ref(false);
+        const leftCollapsed = ref(false);
+
+        // 工作簿与工作表筛选状态
+        const workbooks = ref([]);
+        const includeSubfolders = ref(false);
+        const includeHiddenSheets = ref(false);
+        const sheetFilterText = ref('');
+
+        // 查找配置表单
+        const multilineKeywords = ref(false);
+        const findForm = reactive({
+          keywordsRaw: '',
+          keywordLogic: 'or',
+          searchIn: 'value',
+          matchMode: 'contains',
+          caseSensitive: false,
+          scopeMode: 'all',
+          colSpec: '',
+          rowStart: null,
+          rowEnd: null,
+          rangeSpec: '',
+          presetDisplayCols: 'B,C,F',
+          headerRow: 1
+        });
+
+        // 查找执行进度与结果状态
+        const isSearching = ref(false);
+        const progressDone = ref(0);
+        const progressTotal = ref(0);
+        const progressCurrentWb = ref('');
+        const scanWarnings = ref([]);
+        const rawResults = ref([]);
+        const availableColumns = ref([]);
+        const selectedDisplayCols = ref([]);
+        const lastStats = reactive({
+          elapsedMs: 0,
+          totalHitCells: 0,
+          truncated: false
+        });
+        const statusMessage = ref('就绪：请勾选工作簿/工作表并输入关键词开始跨表查找。');
+
+        // 结果区二次过滤与列选择器状态
+        const resultFilterWb = ref('');
+        const resultFilterSheet = ref('');
+        const resultQuickFilter = ref('');
+        const colPickerQuickInput = ref('');
+        const currentSelectedRow = ref(null);
+        const resultTableRef = ref(null);
+
+        // 统计当前已勾选工作表总数
+        const checkedSheetCount = computed(() => {
+          let count = 0;
+          for (const wb of workbooks.value) {
+            if (!wb.sheets) continue;
+            for (const s of wb.sheets) {
+              if (s.checked) count++;
+            }
+          }
+          return count;
+        });
+
+        // 统计外部引入工作簿数量
+        const localWorkbookCount = computed(() =>
+          workbooks.value.filter(w => !w.isOpened).length
+        );
+
+        // 进度条百分比与文字
+        const progressPercent = computed(() => {
+          if (progressTotal.value <= 0) return 0;
+          return Math.min(100, Math.round((progressDone.value / progressTotal.value) * 100));
+        });
+
+        const progressLabel = computed(() => {
+          if (!progressCurrentWb.value) return '正在准备扫描...';
+          return `${progressCurrentWb.value} (${progressDone.value}/${progressTotal.value})`;
+        });
+
+        // 结果中涉及的工作簿去重选项
+        const resultWorkbookOptions = computed(() => {
+          const set = new Set();
+          rawResults.value.forEach(r => set.add(r.workbookName));
+          return Array.from(set);
+        });
+
+        // 结果中涉及的工作表去重选项 (随工作簿筛选联动)
+        const resultSheetOptions = computed(() => {
+          const set = new Set();
+          rawResults.value.forEach(r => {
+            if (!resultFilterWb.value || r.workbookName === resultFilterWb.value) {
+              set.add(r.sheetName);
+            }
+          });
+          return Array.from(set);
+        });
+
+        // 二次过滤后的最终结果数组
+        const filteredResults = computed(() => {
+          const q = (resultQuickFilter.value || '').trim().toLowerCase();
+          return rawResults.value.filter(row => {
+            if (resultFilterWb.value && row.workbookName !== resultFilterWb.value) return false;
+            if (resultFilterSheet.value && row.sheetName !== resultFilterSheet.value) return false;
+            if (q) {
+              const hay = `${row.workbookName} ${row.sheetName} ${row.summaryMatchedText} ${Object.values(row.rowValues || {}).join(' ')}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+        });
+
+        // 当前实际展示在表格上的动态列元数据清单
+        const activeDisplayCols = computed(() => {
+          const selectedSet = new Set(selectedDisplayCols.value);
+          return availableColumns.value.filter(c => selectedSet.has(c.colLetter));
+        });
+
+        // 向 C# WebView2 宿主发送 JSON 消息
+        const postToHost = (payload) => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify(payload));
+          }
+        };
+
+        // 保存当前用户偏好到本地配置文件
+        const persistUserPrefs = () => {
+          postToHost({
+            action: 'savePrefs',
+            selectedDisplayCols: selectedDisplayCols.value,
+            presetDisplayCols: findForm.presetDisplayCols,
+            headerRow: findForm.headerRow || 1,
+            searchIn: findForm.searchIn,
+            matchMode: findForm.matchMode,
+            keywordLogic: findForm.keywordLogic,
+            caseSensitive: findForm.caseSensitive,
+            includeHiddenSheets: includeHiddenSheets.value
+          });
+        };
+
+        // 监听关键选项变化自动持久化偏好
+        watch(
+          () => [
+            findForm.searchIn,
+            findForm.matchMode,
+            findForm.keywordLogic,
+            findForm.caseSensitive,
+            findForm.presetDisplayCols,
+            findForm.headerRow
+          ],
+          () => persistUserPrefs()
+        );
+
+        // 处理工作簿树上的工作表表名筛选展示
+        const getVisibleSheetsForUi = (wb) => {
+          if (!wb.sheets) return [];
+          const kw = (sheetFilterText.value || '').trim().toLowerCase();
+          if (!kw) return wb.sheets;
+          return wb.sheets.filter(s => s.sheetName.toLowerCase().includes(kw));
+        };
+
+        // 判断单个工作簿是否全选
+        const isWorkbookAllChecked = (wb) => {
+          if (!wb.sheets || wb.sheets.length === 0) return false;
+          return wb.sheets.every(s => s.checked);
+        };
+
+        // 判断单个工作簿是否半选
+        const isWorkbookIndeterminate = (wb) => {
+          if (!wb.sheets || wb.sheets.length === 0) return false;
+          const cnt = wb.sheets.filter(s => s.checked).length;
+          return cnt > 0 && cnt < wb.sheets.length;
+        };
+
+        // 切换单个工作簿下的全部表勾选状态
+        const toggleWorkbookChecked = (wb, checked) => {
+          if (!wb.sheets) return;
+          wb.sheets.forEach(s => { s.checked = !!checked; });
+        };
+
+        // 勾选或取消所有满足当前表名筛选条件的工作表
+        const selectFilteredSheets = (checked) => {
+          const kw = (sheetFilterText.value || '').trim().toLowerCase();
+          workbooks.value.forEach(wb => {
+            if (!wb.sheets) return;
+            wb.sheets.forEach(s => {
+              if (!kw || s.sheetName.toLowerCase().includes(kw)) {
+                s.checked = checked;
+              }
+            });
+          });
+        };
+
+        // 一键全选或清空全部工作表
+        const selectAllSheets = (checked) => {
+          workbooks.value.forEach(wb => {
+            if (!wb.sheets) return;
+            wb.sheets.forEach(s => { s.checked = checked; });
+          });
+        };
+
+        // 合并刷新已打开工作簿列表（保留外部工作簿并保留原勾选状态）
+        const mergeOpenedWorkbooks = (openedList, isInitial = false) => {
+          const oldSelectionMap = new Map();
+          workbooks.value.forEach(wb => {
+            const sheetSet = new Set();
+            (wb.sheets || []).forEach(s => { if (s.checked) sheetSet.add(s.sheetName); });
+            oldSelectionMap.set(wb.workbookKey, sheetSet);
+          });
+
+          const normalizedOpened = (openedList || []).map(wb => {
+            const prevChecked = oldSelectionMap.get(wb.workbookKey);
+            const sheets = (wb.sheets || []).map(s => ({
+              ...s,
+              checked: prevChecked
+                ? prevChecked.has(s.sheetName)
+                : (isInitial && wb.isActive)
+            }));
+            return {
+              ...wb,
+              expanded: wb.isActive || sheets.some(s => s.checked),
+              sheets
+            };
+          });
+
+          const openedKeys = new Set(normalizedOpened.map(w => w.workbookKey));
+          const preservedLocals = workbooks.value.filter(w => !w.isOpened && !openedKeys.has(w.workbookKey));
+          workbooks.value = [...normalizedOpened, ...preservedLocals];
+        };
+
+        // 增量追加外部本地工作簿
+        const appendLocalWorkbooks = (addedList) => {
+          const existingKeys = new Set(workbooks.value.map(w => w.workbookKey));
+          let addedCount = 0;
+          for (const wb of (addedList || [])) {
+            if (existingKeys.has(wb.workbookKey)) continue;
+            const sheets = (wb.sheets || []).map(s => ({ ...s, checked: true }));
+            workbooks.value.push({
+              ...wb,
+              expanded: false,
+              sheets
+            });
+            addedCount++;
+          }
+          return addedCount;
+        };
+
+        // 移除单个外部工作簿
+        const removeLocalWorkbook = (wbKey) => {
+          workbooks.value = workbooks.value.filter(w => w.workbookKey !== wbKey);
+        };
+
+        // 清空全部外部工作簿
+        const clearLocalWorkbooks = () => {
+          workbooks.value = workbooks.value.filter(w => w.isOpened);
+        };
+
+        // 响应含隐藏表开关变化，自动刷新已打开列表并重新提示外部文件
+        const onIncludeHiddenChanged = () => {
+          persistUserPrefs();
+          refreshOpenedWorkbooks();
+        };
+
+        // 按钮交互指令区
+        const refreshOpenedWorkbooks = () => {
+          postToHost({ action: 'refreshOpenedWorkbooks', includeHiddenSheets: includeHiddenSheets.value });
+        };
+
+        const browseFiles = () => {
+          postToHost({ action: 'browseFiles', includeHiddenSheets: includeHiddenSheets.value });
+        };
+
+        const browseFolder = () => {
+          postToHost({
+            action: 'browseFolder',
+            includeSubfolders: includeSubfolders.value,
+            includeHiddenSheets: includeHiddenSheets.value
+          });
+        };
+
+        const pickSelection = () => {
+          postToHost({ action: 'pickSelection' });
+        };
+
+        // 解析列输入串 (如 B,C,F,M 或 B:F) 为有序大写列字母数组
+        const parseColSpecToLetters = (specText) => {
+          const colNumToLetter = (n) => {
+            let s = '';
+            while (n > 0) {
+              const m = (n - 1) % 26;
+              s = String.fromCharCode(65 + m) + s;
+              n = Math.floor((n - m) / 26);
+            }
+            return s;
+          };
+          const letterToColNum = (letters) => {
+            let sum = 0;
+            for (const ch of letters.toUpperCase()) {
+              sum = sum * 26 + (ch.charCodeAt(0) - 64);
+            }
+            return sum;
+          };
+
+          const result = new Set();
+          const tokens = (specText || '').split(/[,，;；\s]+/).filter(Boolean);
+          for (const raw of tokens) {
+            const t = raw.trim().toUpperCase();
+            if (t.includes(':')) {
+              const parts = t.split(':');
+              if (parts.length === 2 && /^[A-Z]+$/.test(parts[0]) && /^[A-Z]+$/.test(parts[1])) {
+                let a = letterToColNum(parts[0]);
+                let b = letterToColNum(parts[1]);
+                if (a > b) [a, b] = [b, a];
+                for (let c = a; c <= b; c++) result.add(colNumToLetter(c));
+              }
+            } else if (/^[A-Z]+$/.test(t)) {
+              result.add(t);
+            }
+          }
+          return Array.from(result);
+        };
+
+        // 启动跨表查找
+        const startFind = () => {
+          if (checkedSheetCount.value === 0) {
+            ElMessage.warning('请至少在左侧勾选 1 张工作表后再开始查找。');
+            return;
+          }
+          if (!findForm.keywordsRaw || !findForm.keywordsRaw.trim()) {
+            ElMessage.warning('请输入要查找的关键词。');
+            return;
+          }
+
+          const targets = workbooks.value
+            .map(wb => ({
+              workbookKey: wb.workbookKey,
+              name: wb.name,
+              fullPath: wb.fullPath,
+              isOpened: wb.isOpened,
+              sheetNames: (wb.sheets || []).filter(s => s.checked).map(s => s.sheetName)
+            }))
+            .filter(t => t.sheetNames.length > 0);
+
+          isSearching.value = true;
+          progressDone.value = 0;
+          progressTotal.value = targets.length;
+          progressCurrentWb.value = '';
+          scanWarnings.value = [];
+          statusMessage.value = '正在执行跨表扫描，请稍候...';
+
+          postToHost({
+            action: 'startFind',
+            targets,
+            keywordsRaw: findForm.keywordsRaw,
+            keywordLogic: findForm.keywordLogic,
+            searchIn: findForm.searchIn,
+            matchMode: findForm.matchMode,
+            caseSensitive: findForm.caseSensitive,
+            scopeMode: findForm.scopeMode,
+            colSpec: findForm.colSpec,
+            rowStart: findForm.rowStart,
+            rowEnd: findForm.rowEnd,
+            rangeSpec: findForm.rangeSpec,
+            presetDisplayCols: findForm.presetDisplayCols,
+            headerRow: findForm.headerRow || 1
+          });
+        };
+
+        const cancelFind = () => {
+          postToHost({ action: 'cancelFind' });
+          statusMessage.value = '正在停止查找...';
+        };
+
+        // 跳转定位到指定工作簿/工作表/单元格
+        const locateCell = (row, colIndex) => {
+          postToHost({
+            action: 'locateResult',
+            workbookKey: row.workbookKey,
+            workbookName: row.workbookName,
+            fullPath: row.fullPath,
+            sheetName: row.sheetName,
+            rowIndex: row.rowIndex,
+            colIndex: colIndex || row.firstMatchCol || 1
+          });
+        };
+
+        const onRowDblClick = (row) => {
+          locateCell(row, row.firstMatchCol);
+        };
+
+        const onCurrentRowChange = (row) => {
+          currentSelectedRow.value = row;
+        };
+
+        // 导出当前筛选后的结果与勾选动态列
+        const exportResults = () => {
+          if (filteredResults.value.length === 0) {
+            ElMessage.warning('当前没有可导出的查找结果。');
+            return;
+          }
+          const cols = activeDisplayCols.value.map(c => ({
+            colLetter: c.colLetter,
+            label: formatColHeader(c)
+          }));
+          const rows = filteredResults.value.map(r => ({
+            workbookName: r.workbookName,
+            sheetName: r.sheetName,
+            rowIndex: r.rowIndex,
+            matchedAddresses: (r.matchedCells || []).map(m => m.address).join(', '),
+            summaryMatchedText: r.summaryMatchedText,
+            rowValues: r.rowValues || {}
+          }));
+          postToHost({
+            action: 'exportResults',
+            keywordsSummary: findForm.keywordsRaw,
+            columns: cols,
+            rows: rows
+          });
+        };
+
+        // 列选择器操作区
+        const toggleSingleDisplayCol = (colLetter, checked) => {
+          const set = new Set(selectedDisplayCols.value);
+          if (checked) set.add(colLetter);
+          else set.delete(colLetter);
+          selectedDisplayCols.value = Array.from(set);
+          persistUserPrefs();
+        };
+
+        const selectAllDisplayCols = (checked) => {
+          selectedDisplayCols.value = checked ? availableColumns.value.map(c => c.colLetter) : [];
+          persistUserPrefs();
+        };
+
+        const applyPresetDisplayCols = () => {
+          const availSet = new Set(availableColumns.value.map(c => c.colLetter));
+          const preset = parseColSpecToLetters(findForm.presetDisplayCols).filter(c => availSet.has(c));
+          selectedDisplayCols.value = preset;
+          persistUserPrefs();
+        };
+
+        const applyColPickerQuickInput = () => {
+          if (!colPickerQuickInput.value.trim()) return;
+          const availSet = new Set(availableColumns.value.map(c => c.colLetter));
+          const parsed = parseColSpecToLetters(colPickerQuickInput.value).filter(c => availSet.has(c));
+          if (parsed.length === 0) {
+            ElMessage.warning('未匹配到本次结果中的有效列字母。');
+            return;
+          }
+          selectedDisplayCols.value = parsed;
+          persistUserPrefs();
+        };
+
+        // 格式化动态列表头文字
+        const formatColHeader = (col) => {
+          return col.sampleHeader ? `${col.colLetter} (${col.sampleHeader})` : `${col.colLetter}列`;
+        };
+
+        // 判断某列是否属于当前行的命中单元格之一
+        const isColMatchedInRow = (row, colLetter) => {
+          return (row.matchedCells || []).some(m => m.colLetter === colLetter);
+        };
+
+        // 转义 HTML 特殊字符防注入，并对命中关键词高亮显示
+        const escapeHtml = (str) => {
+          return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        };
+
+        const highlightText = (text) => {
+          if (!text) return '';
+          const safe = escapeHtml(text);
+          if (findForm.matchMode === 'regex' || findForm.matchMode === 'wildcard') {
+            return safe;
+          }
+          const tokens = (findForm.keywordsRaw.match(/"([^"]+)"|([^\s\r\n]+)/g) || [])
+            .map(t => t.replace(/^"|"$/g, ''))
+            .filter(Boolean);
+          if (tokens.length === 0) return safe;
+
+          // 按长度降序替换避免短词破坏长词高亮
+          const escapedTokens = tokens
+            .sort((a, b) => b.length - a.length)
+            .map(t => escapeHtml(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+          try {
+            const flags = findForm.caseSensitive ? 'g' : 'gi';
+            const rx = new RegExp(`(${escapedTokens.join('|')})`, flags);
+            return safe.replace(rx, '<mark class="hit-mark">$1</mark>');
+          } catch {
+            return safe;
+          }
+        };
+
+        // 窗口控制指令
+        const handleHeaderMouseDown = (e) => {
+          if (e.button === 0) postToHost({ action: 'dragWindow' });
+        };
+
+        const toggleTopMost = () => {
+          isTopMost.value = !isTopMost.value;
+          postToHost({ action: 'toggleTopMost', topMost: isTopMost.value });
+        };
+
+        const minimizeWindow = () => postToHost({ action: 'minimizeWindow' });
+        const toggleMaximize = () => postToHost({ action: 'toggleMaximize' });
+        const closeWindow = () => postToHost({ action: 'closeDialog' });
+
+        // 键盘快捷导航 (↑/↓ 切换行，Enter 触发跳转)
+        const handleGlobalKeydown = (e) => {
+          const activeTag = document.activeElement?.tagName?.toLowerCase();
+          if (activeTag === 'input' || activeTag === 'textarea') return;
+          if (filteredResults.value.length === 0) return;
+
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const list = filteredResults.value;
+            let idx = list.findIndex(r => currentSelectedRow.value && r.rowId === currentSelectedRow.value.rowId);
+            idx = e.key === 'ArrowDown' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+            const target = list[idx];
+            currentSelectedRow.value = target;
+            resultTableRef.value?.setCurrentRow(target);
+          } else if (e.key === 'Enter' && currentSelectedRow.value) {
+            e.preventDefault();
+            locateCell(currentSelectedRow.value, currentSelectedRow.value.firstMatchCol);
+          }
+        };
+
+        // 接收来自 C# 宿主的 WebMessage 消息
+        const handleHostMessage = (event) => {
+          try {
+            const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+            if (!msg || !msg.action) return;
+            const d = msg.data || {};
+
+            switch (msg.action) {
+              case 'initData':
+                isTopMost.value = !!d.topMost;
+                if (d.prefs) {
+                  findForm.presetDisplayCols = d.prefs.presetDisplayCols ?? 'B,C,F';
+                  findForm.headerRow = d.prefs.headerRow || 1;
+                  findForm.searchIn = d.prefs.searchIn || 'value';
+                  findForm.matchMode = d.prefs.matchMode || 'contains';
+                  findForm.keywordLogic = d.prefs.keywordLogic || 'or';
+                  findForm.caseSensitive = !!d.prefs.caseSensitive;
+                  includeHiddenSheets.value = !!d.prefs.includeHiddenSheets;
+                  if (Array.isArray(d.prefs.selectedDisplayCols)) {
+                    selectedDisplayCols.value = d.prefs.selectedDisplayCols;
+                  }
+                }
+                mergeOpenedWorkbooks(d.workbooks, true);
+                break;
+
+              case 'openedWorkbooksUpdated':
+                mergeOpenedWorkbooks(d.workbooks, false);
+                ElMessage.success('已刷新当前 Excel 打开的工作簿列表');
+                break;
+
+              case 'localWorkbooksAdded':
+                if (d.error) {
+                  ElMessage.error(d.error);
+                } else {
+                  const cnt = appendLocalWorkbooks(d.workbooks);
+                  ElMessage.success(cnt > 0 ? (d.message || `已添加 ${cnt} 个工作簿`) : '所选工作簿已在列表中或已在 Excel 打开');
+                }
+                break;
+
+              case 'selectionPicked':
+                if (d.success) {
+                  findForm.scopeMode = 'range';
+                  findForm.rangeSpec = d.address;
+                  ElMessage.success(`已拾取选区: ${d.address}`);
+                } else {
+                  ElMessage.warning(d.message || '未能拾取到有效选区');
+                }
+                break;
+
+              case 'findProgress':
+                progressCurrentWb.value = d.currentWorkbook || '';
+                progressDone.value = d.done || 0;
+                progressTotal.value = d.total || 0;
+                break;
+
+              case 'findCompleted':
+                isSearching.value = false;
+                if (!d.success) {
+                  ElMessage.error(d.message || '查找失败');
+                  statusMessage.value = `查找失败: ${d.message || ''}`;
+                  return;
+                }
+                rawResults.value = d.items || [];
+                availableColumns.value = d.availableColumns || [];
+                scanWarnings.value = d.warnings || [];
+                lastStats.elapsedMs = d.elapsedMs || 0;
+                lastStats.totalHitCells = d.totalHitCells || 0;
+                lastStats.truncated = !!d.truncated;
+                resultFilterWb.value = '';
+                resultFilterSheet.value = '';
+                statusMessage.value = d.message || '查找完成';
+
+                // 同步可用列：优先保留预设或历史勾选列，首次默认展示预设列或前 4 个非空列
+                const availSet = new Set(availableColumns.value.map(c => c.colLetter));
+                const presetCols = parseColSpecToLetters(findForm.presetDisplayCols).filter(c => availSet.has(c));
+                const keptHistory = selectedDisplayCols.value.filter(c => availSet.has(c));
+                if (presetCols.length > 0 && keptHistory.length === 0) {
+                  selectedDisplayCols.value = presetCols;
+                } else if (keptHistory.length > 0) {
+                  const merged = new Set([...keptHistory, ...presetCols]);
+                  selectedDisplayCols.value = Array.from(merged);
+                } else {
+                  selectedDisplayCols.value = availableColumns.value.slice(0, 4).map(c => c.colLetter);
+                }
+                break;
+
+              case 'locateCompleted':
+                if (d.success) {
+                  statusMessage.value = d.message || '定位成功';
+                  ElMessage.success(d.message || '已跳转定位');
+                } else {
+                  ElMessage.error(d.message || '跳转定位失败');
+                }
+                break;
+
+              case 'exportCompleted':
+                if (d.success) {
+                  statusMessage.value = d.message || '导出成功';
+                  ElMessage.success(d.message || '导出成功');
+                } else {
+                  ElMessage.error(d.message || '导出失败');
+                }
+                break;
+
+              case 'windowStateChanged':
+                isMaximized.value = !!d.maximized;
+                break;
+            }
+          } catch (err) {
+            console.error('处理宿主消息异常:', err);
+          }
+        };
+
+        onMounted(() => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.addEventListener('message', handleHostMessage);
+          }
+          window.addEventListener('keydown', handleGlobalKeydown);
+          postToHost({ action: 'pageReady' });
+        });
+
+        onBeforeUnmount(() => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.removeEventListener('message', handleHostMessage);
+          }
+          window.removeEventListener('keydown', handleGlobalKeydown);
+        });
+
+        return {
+          isTopMost,
+          isMaximized,
+          leftCollapsed,
+          workbooks,
+          includeSubfolders,
+          includeHiddenSheets,
+          sheetFilterText,
+          multilineKeywords,
+          findForm,
+          isSearching,
+          progressPercent,
+          progressLabel,
+          scanWarnings,
+          rawResults,
+          availableColumns,
+          selectedDisplayCols,
+          activeDisplayCols,
+          lastStats,
+          statusMessage,
+          resultFilterWb,
+          resultFilterSheet,
+          resultQuickFilter,
+          colPickerQuickInput,
+          resultTableRef,
+          checkedSheetCount,
+          localWorkbookCount,
+          resultWorkbookOptions,
+          resultSheetOptions,
+          filteredResults,
+          getVisibleSheetsForUi,
+          isWorkbookAllChecked,
+          isWorkbookIndeterminate,
+          toggleWorkbookChecked,
+          selectFilteredSheets,
+          selectAllSheets,
+          removeLocalWorkbook,
+          clearLocalWorkbooks,
+          onIncludeHiddenChanged,
+          refreshOpenedWorkbooks,
+          browseFiles,
+          browseFolder,
+          pickSelection,
+          startFind,
+          cancelFind,
+          locateCell,
+          onRowDblClick,
+          onCurrentRowChange,
+          exportResults,
+          toggleSingleDisplayCol,
+          selectAllDisplayCols,
+          applyPresetDisplayCols,
+          applyColPickerQuickInput,
+          formatColHeader,
+          isColMatchedInRow,
+          highlightText,
+          handleHeaderMouseDown,
+          toggleTopMost,
+          minimizeWindow,
+          toggleMaximize,
+          closeWindow
+        };
+      }
+    });
+
+    // 显式渲染挂载错误，防止异常导致页面静默白板 (遵循规则 9)
+    const showMountFatalError = (err) => {
+      const rootEl = document.getElementById('app');
+      if (rootEl) {
+        // 移除 v-cloak 避免页面被样式隐藏
+        rootEl.removeAttribute('v-cloak');
+        rootEl.innerHTML = `<div style="padding:18px;font-family:'Microsoft YaHei',sans-serif;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;margin:16px;border-radius:8px;">
+          <h3 style="margin-bottom:8px;">跨表查找界面初始化失败</h3>
+          <pre style="white-space:pre-wrap;font-size:12px;color:#7f1d1d;">${String(err && err.stack ? err.stack : err)}</pre>
+        </div>`;
+      }
+    };
+
+    try {
+      // 注册全局图标组件并安装 ElementPlus 插件
+      if (typeof ElementPlusIconsVue !== 'undefined') {
+        for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+          app.component(key, component);
+        }
+      }
+      // 捕获 Vue 运行期未处理错误并提示
+      app.config.errorHandler = (err) => {
+        console.error('Vue 运行异常:', err);
+        showMountFatalError(err);
+      };
+      app.use(ElementPlus).mount('#app');
+    } catch (mountErr) {
+      // 挂载阶段报错直接展示堆栈详情
+      showMountFatalError(mountErr);
+    }
+  </script>
+</body>
+
+</html>

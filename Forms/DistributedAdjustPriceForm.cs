@@ -198,6 +198,31 @@ namespace ExcelAddInDemo
                         HandleCheckDistributionSheetExists();
                         break;
 
+                    // 4.1 获取默认名称排序表及内置初始关键词
+                    case "getNameSortTable":
+                        HandleGetNameSortTable();
+                        break;
+
+                    // 4.2 保存默认名称排序表
+                    case "saveNameSortTable":
+                        HandleSaveNameSortTable(root);
+                        break;
+
+                    // 4.3 恢复内置默认名称排序表
+                    case "resetNameSortTable":
+                        HandleResetNameSortTable();
+                        break;
+
+                    // 4.4 读取当前【元件汇总分布表】关键词分组清单
+                    case "getDistributionSortGroups":
+                        HandleGetDistributionSortGroups();
+                        break;
+
+                    // 4.5 应用拖动排序结果到【元件汇总分布表】并按需增量保存默认表
+                    case "applyDistributionDragSort":
+                        HandleApplyDistributionDragSort(root);
+                        break;
+
                     // 5. 最小化宿主窗口（切换为可拖动 160x30px 迷你悬浮条）
                     case "minimizeWindow":
                         _miniHelper.EnterMiniMode();
@@ -424,6 +449,94 @@ namespace ExcelAddInDemo
 
             // 发送给前端
             PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+        }
+
+        /// <summary>
+        /// 获取默认名称排序表配置并推送给前端
+        /// </summary>
+        private void HandleGetNameSortTable()
+        {
+            // 调用控制器读取默认排序表与内置关键词 JSON
+            string jsonResult = _controller.GetNameSortTableJson();
+            var payload = new
+            {
+                type = "getNameSortTableResult",
+                response = JsonDocument.Parse(jsonResult).RootElement
+            };
+            // 线程安全回传前端
+            PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+        }
+
+        /// <summary>
+        /// 保存用户编辑的默认名称排序表并回传结果
+        /// </summary>
+        private void HandleSaveNameSortTable(JsonElement root)
+        {
+            // 提取前端发送的排序表参数载荷
+            string payloadJson = root.TryGetProperty("payload", out var payloadProp) ? payloadProp.GetRawText() : "";
+            string jsonResult = _controller.SaveNameSortTableJson(payloadJson);
+            var payload = new
+            {
+                type = "saveNameSortTableResult",
+                response = JsonDocument.Parse(jsonResult).RootElement
+            };
+            // 回传保存结果给前端
+            PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+        }
+
+        /// <summary>
+        /// 一键恢复内置默认名称排序表并回传结果
+        /// </summary>
+        private void HandleResetNameSortTable()
+        {
+            // 调用控制器恢复并持久化内置默认排序表
+            string jsonResult = _controller.ResetNameSortTableJson();
+            var payload = new
+            {
+                type = "resetNameSortTableResult",
+                response = JsonDocument.Parse(jsonResult).RootElement
+            };
+            // 回传恢复结果给前端
+            PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+        }
+
+        /// <summary>
+        /// 在 Excel 宏线程读取当前【元件汇总分布表】分组清单并回传前端
+        /// </summary>
+        private void HandleGetDistributionSortGroups()
+        {
+            // 调度至 Excel 主线程队列，规避跨线程 COM 冲突
+            ExcelAsyncUtil.QueueAsMacro(() =>
+            {
+                string jsonResult = _controller.GetDistributionSortGroupsJson();
+                var payload = new
+                {
+                    type = "getDistributionSortGroupsResult",
+                    response = JsonDocument.Parse(jsonResult).RootElement
+                };
+                // 线程安全推送分组数据给前端
+                PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+            });
+        }
+
+        /// <summary>
+        /// 在 Excel 宏线程应用拖动排序结果到【元件汇总分布表】并回传结果
+        /// </summary>
+        private void HandleApplyDistributionDragSort(JsonElement root)
+        {
+            // 提取拖动排序有序分组及保存选项参数
+            string payloadJson = root.TryGetProperty("payload", out var payloadProp) ? payloadProp.GetRawText() : "";
+            ExcelAsyncUtil.QueueAsMacro(() =>
+            {
+                string jsonResult = _controller.ApplyDistributionDragSortJson(payloadJson);
+                var payload = new
+                {
+                    type = "applyDistributionDragSortResult",
+                    response = JsonDocument.Parse(jsonResult).RootElement
+                };
+                // 线程安全回传执行结果给前端
+                PostWebMessageSafe(JsonSerializer.Serialize(payload, JsonOptions));
+            });
         }
 
         /// <summary>

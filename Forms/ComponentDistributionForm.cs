@@ -69,8 +69,8 @@ namespace ExcelAddInDemo.Forms
             // 设置窗口标题
             this.Text = "元器件分布穿透看板";
 
-            // 设置设计标准尺寸 860x600 --硬编码: 窗口标准宽高--
-            this.ClientSize = new Size(860, 600);
+            // 设置设计标准尺寸 940x620 --硬编码: 窗口标准宽高--
+            this.ClientSize = new Size(940, 620);
 
             // 居中弹出
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -251,6 +251,16 @@ namespace ExcelAddInDemo.Forms
                             {
                                 // 执行差量更新方案 A 并更新到 C 列原型号规格
                                 var updateResult = ExcelServices.UpdateSummaryComponentFromDetailRow(upSheetName, detailRowIndex, sumRowIndex);
+                                // 若为就地更新且成功，同步刷新当前窗体查询入参中的型号与合并主键，保障刷新后定位不失效
+                                if (updateResult.Success && !updateResult.IsSplit && _currentQuery != null)
+                                {
+                                    _currentQuery.OriginalModel = updateResult.NewModel;
+                                    _currentQuery.Model = updateResult.NewModel;
+                                    if (!string.IsNullOrWhiteSpace(updateResult.NewMergeKey))
+                                    {
+                                        _currentQuery.MergeKey = updateResult.NewMergeKey;
+                                    }
+                                }
                                 // 调度回 UI 线程向前端 WebView2 推送执行结果
                                 SafeInvoke(() =>
                                 {
@@ -258,6 +268,43 @@ namespace ExcelAddInDemo.Forms
                                 });
                             });
                         }
+                        break;
+
+                    case "exportDistributionToSheet":
+                        // 前端请求将当前筛选后的分布明细导出到工作簿 Sheet 表
+                        ExportComponentDistributionRequest? exportReq = null;
+                        try
+                        {
+                            // 使用 TryGetWebMessageAsString 解包后的纯 JSON 字符串反序列化导出请求
+                            exportReq = JsonSerializer.Deserialize<ExportComponentDistributionRequest>(
+                                messageJson,
+                                JsonOptions
+                            );
+                        }
+                        catch (Exception jsonEx)
+                        {
+                            // 解析失败回传错误提示
+                            SafeInvoke(() =>
+                            {
+                                PostMessageSafe("exportDistributionResult", new ExportComponentDistributionResultDto
+                                {
+                                    Success = false,
+                                    Message = $"导出参数解析失败: {jsonEx.Message}"
+                                });
+                            });
+                            break;
+                        }
+
+                        // 规则 3: 通过 ExcelAsyncUtil.QueueAsMacro 调度公共服务层执行导出
+                        ExcelDna.Integration.ExcelAsyncUtil.QueueAsMacro(() =>
+                        {
+                            var exportRes = ExcelServices.ExportComponentDistributionToSheet(exportReq!);
+                            // 回传导出结果给前端提示
+                            SafeInvoke(() =>
+                            {
+                                PostMessageSafe("exportDistributionResult", exportRes);
+                            });
+                        });
                         break;
 
                     case "dragWindow":

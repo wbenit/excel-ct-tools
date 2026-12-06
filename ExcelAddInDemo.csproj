@@ -33,6 +33,12 @@
     <Reference Include="System.Management" />
     <!-- 引入 Microsoft.VisualBasic 支持将物理文件安全移入 Windows 回收站 -->
     <Reference Include="Microsoft.VisualBasic" />
+    <!-- 引入 System.IO.Compression 支持纯托管读取 xlsx/xlsm 压缩包 -->
+    <Reference Include="System.IO.Compression" />
+    <!-- 引入 System.IO.Compression.FileSystem 支持 ZipFile 扩展方法 -->
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <!-- 引入 System.Xml 支持流式 XmlReader 高速解析 OpenXML -->
+    <Reference Include="System.Xml" />
     <!-- 引入 Excel-DNA 核心整合包，用于支持 C# 与 Excel COM 及函数交互 -->
     <PackageReference Include="ExcelDna.Integration" Version="1.6.0" />
     <!-- 引入 Microsoft.Office.Interop.Excel 强类型 COM 支持包 -->
@@ -249,6 +255,10 @@
     </None>
     <!-- 自动将箱体一键改价前端 Vue 3 页面复制至构建输出路径中 -->
     <None Include="Resources\cabinet_batch_price.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 自动将跨表查找前端 Vue 3 页面复制至构建输出路径中 -->
+    <None Include="Resources\cross_sheet_find.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <!-- 自动将 JSON 配置文件复制至构建输出路径中 -->

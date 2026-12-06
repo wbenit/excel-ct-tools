@@ -47,8 +47,8 @@ namespace ExcelAddInDemo
                 // 行号必须有效
                 if (summaryRow <= 0) return null;
 
-                // 规则 7: 一次性读取该行 A~U 列(共 21 列)至内存二维数组
-                dynamic rowRange = activeSheet.Range[$"A{summaryRow}:U{summaryRow}"];
+                // 规则 7: 一次性读取该行 A~AA 列(共 27 列，含 AA 列合并主键)至内存二维数组
+                dynamic rowRange = activeSheet.Range[$"A{summaryRow}:AA{summaryRow}"];
                 object[,]? rowMatrix = rowRange?.Value2 as object[,];
                 if (rowMatrix == null) return null;
 
@@ -61,6 +61,9 @@ namespace ExcelAddInDemo
                 // 提取 D 列新型号规格 (索引 4)
                 string newModel = rowMatrix.GetLength(1) >= 4 ? (Convert.ToString(rowMatrix[1, 4])?.Trim() ?? string.Empty) : string.Empty;
 
+                // 提取 AA 列隐藏合并主键 (索引 27)
+                string mergeKey = rowMatrix.GetLength(1) >= 27 ? (Convert.ToString(rowMatrix[1, 27])?.Trim() ?? string.Empty) : string.Empty;
+
                 // 遇到表头关键字、合计、总计行则拦截 --硬编码: 汇总截断关键字--
                 if (compName.Contains("序号") || compName.Contains("元件名称") || compName.Contains("设备名称") ||
                     origModel.Contains("型号规格") || newModel.Contains("型号规格") ||
@@ -69,8 +72,9 @@ namespace ExcelAddInDemo
                     return null;
                 }
 
-                // 若名称与两个型号均为空，判定为空行
-                if (string.IsNullOrWhiteSpace(compName) && string.IsNullOrWhiteSpace(origModel) && string.IsNullOrWhiteSpace(newModel))
+                // 若名称、两个型号及合并主键均为空，判定为空行
+                if (string.IsNullOrWhiteSpace(compName) && string.IsNullOrWhiteSpace(origModel) &&
+                    string.IsNullOrWhiteSpace(newModel) && string.IsNullOrWhiteSpace(mergeKey))
                 {
                     return null;
                 }
@@ -89,71 +93,98 @@ namespace ExcelAddInDemo
                 // 提取 I 列生产厂家 (索引 9)
                 string mfg = Convert.ToString(rowMatrix[1, 9])?.Trim() ?? string.Empty;
 
-                // 提取 R 列原始型号 (索引 18，对应分类明细表 U 列原始串)
+                // 提取 R 列原始型号 (索引 18，对应分类明细表 U 列原始串，为空时回退 C 列)
                 string rawModelU = string.Empty;
                 if (rowMatrix.GetLength(1) >= 18)
                 {
                     rawModelU = Convert.ToString(rowMatrix[1, 18])?.Trim() ?? string.Empty;
                 }
 
-                // 规则 7: 从隐藏单元格 AB1 读取持久化的源分类明细信息 (SelectedSheets 列表)
+                // 规则 7: 从隐藏单元格 AB1 读取持久化的源分类明细信息与合并条件配置
                 var sourceSheets = new List<string>();
+                Controllers.MergeConditionsDto? mergeConditions = null;
                 try
                 {
                     // 读取 AB1 单元格内容
                     string rawConfig = Convert.ToString(activeSheet.Range["AB1"].Value2)?.Trim() ?? string.Empty;
                     if (!string.IsNullOrWhiteSpace(rawConfig))
                     {
-                        // 优先尝试 JSON 反序列化提取源分类表列表
+                        // 优先尝试强类型反序列化 SummaryBuildConfig 提取选表列表与合并条件
                         try
                         {
-                            using var doc = System.Text.Json.JsonDocument.Parse(rawConfig);
-                            // 1. 若根节点本身即为表名数组
-                            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+                            var buildConfig = System.Text.Json.JsonSerializer.Deserialize<SummaryBuildConfig>(
+                                rawConfig,
+                                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                            );
+                            // 若存在选表配置则清洗去重写入
+                            if (buildConfig?.SelectedSheets != null)
                             {
-                                foreach (var item in doc.RootElement.EnumerateArray())
+                                foreach (var item in buildConfig.SelectedSheets)
                                 {
-                                    // 提取工作表名
-                                    string sName = item.GetString()?.Trim() ?? string.Empty;
+                                    // 清洗工作表名称
+                                    string sName = item?.Trim() ?? string.Empty;
                                     if (!string.IsNullOrWhiteSpace(sName) && !sourceSheets.Contains(sName))
                                     {
                                         sourceSheets.Add(sName);
                                     }
                                 }
                             }
-                            // 2. 若根节点为配置对象，检索包含 sheet 关键字的数组属性
-                            else if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                            // 保留持久化的合并条件对象
+                            mergeConditions = buildConfig?.MergeConditions;
+                        }
+                        catch
+                        {
+                            // 回退尝试 JsonDocument 兼容读取纯数组或其他 JSON 结构
+                            try
                             {
-                                foreach (var prop in doc.RootElement.EnumerateObject())
+                                using var doc = System.Text.Json.JsonDocument.Parse(rawConfig);
+                                // 1. 若根节点本身即为表名数组
+                                if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
                                 {
-                                    // 属性名包含 sheet 且值为数组 (如 SelectedSheets, selectedSheets, sourceSheets 等)
-                                    if (prop.Name.IndexOf("sheet", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                                        prop.Value.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                    foreach (var item in doc.RootElement.EnumerateArray())
                                     {
-                                        foreach (var item in prop.Value.EnumerateArray())
+                                        // 提取工作表名
+                                        string sName = item.GetString()?.Trim() ?? string.Empty;
+                                        if (!string.IsNullOrWhiteSpace(sName) && !sourceSheets.Contains(sName))
                                         {
-                                            // 提取工作表名
-                                            string sName = item.GetString()?.Trim() ?? string.Empty;
-                                            if (!string.IsNullOrWhiteSpace(sName) && !sourceSheets.Contains(sName))
+                                            sourceSheets.Add(sName);
+                                        }
+                                    }
+                                }
+                                // 2. 若根节点为配置对象，检索包含 sheet 关键字的数组属性
+                                else if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                                {
+                                    foreach (var prop in doc.RootElement.EnumerateObject())
+                                    {
+                                        // 属性名包含 sheet 且值为数组
+                                        if (prop.Name.IndexOf("sheet", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                            prop.Value.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                        {
+                                            foreach (var item in prop.Value.EnumerateArray())
                                             {
-                                                sourceSheets.Add(sName);
+                                                // 提取工作表名
+                                                string sName = item.GetString()?.Trim() ?? string.Empty;
+                                                if (!string.IsNullOrWhiteSpace(sName) && !sourceSheets.Contains(sName))
+                                                {
+                                                    sourceSheets.Add(sName);
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        catch
-                        {
-                            // 若非有效 JSON，采用常用分隔符切分表名 (逗号、分号、换行)
-                            var parts = rawConfig.Split(new[] { ',', ';', '，', '；', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                            foreach (var p in parts)
+                            catch
                             {
-                                // 清洗前后多余引号或中括号
-                                string sName = p.Trim().Trim('[', ']', '"', '\'', ' ');
-                                if (!string.IsNullOrWhiteSpace(sName) && !sourceSheets.Contains(sName))
+                                // 若非有效 JSON，采用常用分隔符切分表名 (逗号、分号、换行)
+                                var parts = rawConfig.Split(new[] { ',', ';', '，', '；', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                                foreach (var p in parts)
                                 {
-                                    sourceSheets.Add(sName);
+                                    // 清洗前后多余引号或中括号
+                                    string sName = p.Trim().Trim('[', ']', '"', '\'', ' ');
+                                    if (!string.IsNullOrWhiteSpace(sName) && !sourceSheets.Contains(sName))
+                                    {
+                                        sourceSheets.Add(sName);
+                                    }
                                 }
                             }
                         }
@@ -172,6 +203,8 @@ namespace ExcelAddInDemo
                     SummaryQuantity = sumQty,
                     RawModelFromU = rawModelU,
                     SummaryRowIndex = summaryRow,
+                    MergeKey = mergeKey,
+                    MergeConditions = mergeConditions,
                     SourceSheets = sourceSheets
                 };
             }
@@ -198,11 +231,12 @@ namespace ExcelAddInDemo
                 ComponentInfo = query
             };
 
-            // 基础入参有效性校验
-            if (query == null || (string.IsNullOrWhiteSpace(query.ComponentName) && string.IsNullOrWhiteSpace(query.Model)))
+            // 基础入参有效性校验 (支持按 AA 列合并主键或名称/型号定位)
+            if (query == null || (string.IsNullOrWhiteSpace(query.MergeKey) &&
+                string.IsNullOrWhiteSpace(query.ComponentName) && string.IsNullOrWhiteSpace(query.Model)))
             {
                 result.Success = false;
-                result.Message = "元器件查询条件不完整，缺少名称或型号";
+                result.Message = "元器件查询条件不完整，缺少名称、型号或合并主键";
                 return result;
             }
 
@@ -230,11 +264,23 @@ namespace ExcelAddInDemo
                 var allMatchedRows = new List<ComponentDistributionRowDto>();
                 int globalIndex = 1;
 
-                // 目标匹配元器件特征清洗
-                string targetName = query.ComponentName.Trim();
-                string targetModel = query.Model.Trim();
-                string targetOrigModel = query.OriginalModel.Trim();
-                string targetRawU = query.RawModelFromU.Trim();
+                // 规则 9: 严格校验汇总表 AA 列合并主键与 AB1 合并条件，缺失时直接报错提醒重新生成
+                string targetMergeKey = query.MergeKey?.Trim() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(targetMergeKey))
+                {
+                    // 缺失 AA 列合并主键直接返回失败
+                    result.Success = false;
+                    result.Message = $"当前【元件汇总表】第 {query.SummaryRowIndex} 行缺少 AA 列合并主键（可能为旧版汇总表），请重新生成元件汇总表后再查看分布";
+                    return result;
+                }
+
+                if (query.MergeConditions == null)
+                {
+                    // 缺失 AB1 合并条件配置直接返回失败
+                    result.Success = false;
+                    result.Message = "元件汇总表 AB1 单元格缺少合并条件配置（MergeConditions），请重新生成元件汇总表后再查看分布";
+                    return result;
+                }
 
                 // 用户明确要求：请求的时候需要携带源分类表名称，只扫描源分类表
                 if (query.SourceSheets == null || query.SourceSheets.Count == 0)
@@ -244,6 +290,9 @@ namespace ExcelAddInDemo
                     result.Message = "元件汇总表 AB1 单元格未配置源分类表信息，无法确定需扫描的分类表";
                     return result;
                 }
+
+                // 提取本次汇总使用的合并条件配置
+                var mergeCond = query.MergeConditions;
 
                 // 遍历指定的源分类表清单，严格只扫描源分类表
                 foreach (string rawSheetName in query.SourceSheets)
@@ -294,18 +343,26 @@ namespace ExcelAddInDemo
                         continue;
                     }
 
-                    // 获取工作表最大已用行数，避免过度分配
-                    int usedRows = 0;
-                    try { usedRows = sheet.UsedRange.Rows.Count; } catch { }
-                    if (usedRows < 5) continue;
+                    // 计算当前工作表实际最末行 (兼顾 UsedRange 偏移与有效箱柜最大锚点行号)
+                    int usedLastRow = 0;
+                    try { usedLastRow = sheet.UsedRange.Row + sheet.UsedRange.Rows.Count - 1; } catch { }
+                    int maxCabRow = validCabinets.Max(p =>
+                    {
+                        int dRow = p.Value.DetRow > 0 ? p.Value.DetRow : (p.Value.Det != null ? Convert.ToInt32(p.Value.Det.Row) : 0);
+                        int sRow = p.Value.SubsumRow > 0 ? p.Value.SubsumRow : (p.Value.Subsum != null ? Convert.ToInt32(p.Value.Subsum.Row) : 0);
+                        return Math.Max(dRow, sRow);
+                    });
+                    if (Math.Max(usedLastRow, maxCabRow) < 5) continue;
 
-                    // 扩展安全冗余读取边界
-                    int maxReadRow = Math.Max(usedRows + 20, 100);
+                    // 扩展安全冗余读取边界，防止截断底部箱柜
+                    int maxReadRow = Math.Max(Math.Max(usedLastRow, maxCabRow) + 10, 100);
 
                     // 规则 7: 一次性将该分类表整表数据读入内存二维数组 (覆盖 A~Z 列共 26 列)
                     dynamic sheetRange = sheet.Range[$"A1:Z{maxReadRow}"];
                     object[,]? sheetMatrix = sheetRange?.Value2 as object[,];
                     if (sheetMatrix == null) continue;
+                    // 若开启按价格合并，同步批量读取公式矩阵以兼容未计算工作簿的 M 列表价解析
+                    object[,]? formulaMatrix = mergeCond.ByPrice ? (sheetRange?.Formula as object[,]) : null;
 
                     int maxArrRow = sheetMatrix.GetLength(0);
                     int maxArrCol = sheetMatrix.GetLength(1);
@@ -314,6 +371,13 @@ namespace ExcelAddInDemo
                     object? GetVal(int r, int c)
                     {
                         if (r >= 1 && r <= maxArrRow && c >= 1 && c <= maxArrCol) return sheetMatrix[r, c];
+                        return null;
+                    }
+
+                    // 本地高速安全取公式委托 (仅按价格合并时有效)
+                    object? GetFormula(int r, int c)
+                    {
+                        if (formulaMatrix != null && r >= 1 && r <= maxArrRow && c >= 1 && c <= maxArrCol) return formulaMatrix[r, c];
                         return null;
                     }
 
@@ -337,10 +401,12 @@ namespace ExcelAddInDemo
                             return result;
                         }
 
-                        // 从汇总行(sumRow)读取箱柜柜号、设备名称与箱柜台数
+                        // 从汇总行(sumRow)读取箱柜柜号、设备名称、台数与箱柜备注
                         string cabNo = string.Empty;
                         string cabName = string.Empty;
+                        string cabRemark = string.Empty;
                         int cabQty = 1;
+                        bool skipCab = false;
 
                         if (sumRow > 0)
                         {
@@ -348,18 +414,37 @@ namespace ExcelAddInDemo
                             cabNo = Convert.ToString(GetVal(sumRow, 2))?.Trim() ?? string.Empty;
                             // 汇总行 C 列设备名称 (第 3 列)
                             cabName = Convert.ToString(GetVal(sumRow, 3))?.Trim() ?? string.Empty;
-                            // 汇总行 F 列箱柜数量/台数 (第 6 列)
+                            // 汇总行 I 列箱柜备注 (第 9 列)
+                            cabRemark = Convert.ToString(GetVal(sumRow, 9))?.Trim() ?? string.Empty;
+                            // 汇总行 F 列箱柜数量/台数 (第 6 列，空则回退 E 列)
                             object? qObj = GetVal(sumRow, 6) ?? GetVal(sumRow, 5);
-                            if (qObj != null && int.TryParse(Convert.ToString(qObj), out int parsedCabCount) && parsedCabCount > 0)
+                            if (qObj != null && decimal.TryParse(Convert.ToString(qObj)?.Trim(), out decimal parsedCabCount))
                             {
-                                cabQty = parsedCabCount;
+                                // 与元件汇总表保持 100% 同口径：若箱柜台数 <= 0 则直接跳过
+                                if (parsedCabCount <= 0)
+                                {
+                                    skipCab = true;
+                                }
+                                else
+                                {
+                                    cabQty = (int)Math.Round(parsedCabCount);
+                                }
                             }
                         }
+
+                        // 台数 <= 0 的箱柜不纳入分布明细
+                        if (skipCab) continue;
 
                         // 兜底: 若汇总行未读出柜号，从明细上一行尝试补齐
                         if (string.IsNullOrWhiteSpace(cabNo) && detRow > 1)
                         {
                             cabNo = Convert.ToString(GetVal(detRow - 1, 2))?.Trim() ?? string.Empty;
+                        }
+
+                        // 若汇总行 I 列箱柜备注为空，尝试从明细 Cab_Det 行 I 列补齐
+                        if (string.IsNullOrWhiteSpace(cabRemark))
+                        {
+                            cabRemark = Convert.ToString(GetVal(detRow, 9))?.Trim() ?? string.Empty;
                         }
 
                         // 规则 6 明确规定: 元器件起始行 = Cab_Det.row + 2，终止行 = Cab_Subsum.row - 1
@@ -400,20 +485,14 @@ namespace ExcelAddInDemo
                             // U 列原始型号 (索引 21)
                             string rowRawU = Convert.ToString(GetVal(r, 21))?.Trim() ?? string.Empty;
 
-                            // 判定当前行是否为目标元器件
-                            bool isMatched = false;
+                            // 若按价格合并，解析 M 列表价总额 (索引 13)
+                            decimal rowListPriceM = mergeCond.ByPrice
+                                ? ParseListPriceM(GetVal(r, 13), GetFormula(r, 13))
+                                : 0m;
 
-                            // 1. 严格名称匹配
-                            if (string.Equals(rowCompName, targetName, StringComparison.OrdinalIgnoreCase))
-                            {
-                                // 2. 型号匹配 (与新型号、原型号或原始型号之一吻合)
-                                if (string.Equals(rowModel, targetModel, StringComparison.OrdinalIgnoreCase) ||
-                                    (!string.IsNullOrEmpty(targetOrigModel) && string.Equals(rowModel, targetOrigModel, StringComparison.OrdinalIgnoreCase)) ||
-                                    (!string.IsNullOrEmpty(targetRawU) && string.Equals(rowRawU, targetRawU, StringComparison.OrdinalIgnoreCase)))
-                                {
-                                    isMatched = true;
-                                }
-                            }
+                            // 使用与汇总表生成完全一致的 BuildSummaryMergeKey 生成主键并比对
+                            string rowKey = BuildSummaryMergeKey(mergeCond, rowCompName, rowModel, rowMfg, rowListPriceM, rowRemark, rowRawU);
+                            bool isMatched = string.Equals(rowKey, targetMergeKey, StringComparison.OrdinalIgnoreCase);
 
                             // 命中分布记录
                             if (isMatched)
@@ -424,6 +503,7 @@ namespace ExcelAddInDemo
                                     SheetName = sheetName,
                                     CabinetNo = cabNo,
                                     CabinetName = cabName,
+                                    CabinetRemark = cabRemark,
                                     QuantityPerCabinet = rowQty,
                                     CabinetCount = cabQty,
                                     Remark = rowRemark,
@@ -711,6 +791,32 @@ namespace ExcelAddInDemo
                     return result;
                 }
 
+                // 2.5 从汇总表 AB1 读取合并条件配置 (规则 9: 缺失直接报错提醒重新生成)
+                Controllers.MergeConditionsDto? mergeConditions = null;
+                try
+                {
+                    // 读取 AB1 单元格 JSON 配置
+                    string rawAb1 = Convert.ToString(summarySheet.Range["AB1"].Value2)?.Trim() ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(rawAb1))
+                    {
+                        var cfg = System.Text.Json.JsonSerializer.Deserialize<SummaryBuildConfig>(
+                            rawAb1,
+                            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                        );
+                        // 提取合并条件
+                        mergeConditions = cfg?.MergeConditions;
+                    }
+                }
+                catch { }
+
+                if (mergeConditions == null)
+                {
+                    // 规则 9: 缺失 AB1 合并条件直接报错
+                    result.Success = false;
+                    result.Message = "元件汇总表 AB1 单元格缺少合并条件配置，请重新生成元件汇总表后再执行同步";
+                    return result;
+                }
+
                 // 3. 校验分类表规则 6 正确性并找到归属箱柜 (规则 8)
                 var validCabinets = Tool.GetSheetValidCabinets((object)detailSheet, (object)activeWb);
                 if (validCabinets == null || validCabinets.Count == 0)
@@ -747,8 +853,8 @@ namespace ExcelAddInDemo
 
                 // 4. 规则 7: 一次性读取分类表明细行与归属箱柜汇总行数据
                 int sumR = targetCab.SumRow > 0 ? targetCab.SumRow : Convert.ToInt32(targetCab.Sum.Row);
-                // 读取明细行 A~I 列 (第 1 到 9 列)
-                dynamic detailRange = detailSheet.Range[$"A{detailRow}:I{detailRow}"];
+                // 读取明细行 A~U 列 (第 1 到 21 列，含 I 列备注、M 列表价、U 列原始型号)
+                dynamic detailRange = detailSheet.Range[$"A{detailRow}:U{detailRow}"];
                 object[,]? detailMatrix = detailRange?.Value2 as object[,];
                 if (detailMatrix == null)
                 {
@@ -757,6 +863,9 @@ namespace ExcelAddInDemo
                     result.Message = "读取分类表当前明细行数据失败";
                     return result;
                 }
+
+                // 若按价格合并，同步读取公式数组供 ParseListPriceM 解析 M 列表价
+                object[,]? detailFormulaMatrix = mergeConditions.ByPrice ? (detailRange?.Formula as object[,]) : null;
 
                 // B 列元件名称 (索引 2)
                 string detailCompName = Convert.ToString(detailMatrix[1, 2])?.Trim() ?? string.Empty;
@@ -773,6 +882,14 @@ namespace ExcelAddInDemo
                 {
                     detailSingleQty = parsedSingleQty;
                 }
+                // I 列备注 (索引 9)
+                string detailRemark = detailMatrix.GetLength(1) >= 9 ? (Convert.ToString(detailMatrix[1, 9])?.Trim() ?? string.Empty) : string.Empty;
+                // M 列表价 (索引 13)
+                decimal detailListPriceM = mergeConditions.ByPrice
+                    ? ParseListPriceM(
+                        detailMatrix.GetLength(1) >= 13 ? detailMatrix[1, 13] : null,
+                        (detailFormulaMatrix != null && detailFormulaMatrix.GetLength(1) >= 13) ? detailFormulaMatrix[1, 13] : null)
+                    : 0m;
 
                 if (string.IsNullOrWhiteSpace(detailNewModel))
                 {
@@ -850,6 +967,31 @@ namespace ExcelAddInDemo
                     return result;
                 }
 
+                // 5.5 同步更新分类明细表该行 U 列原始型号为新修改型号，使 AA 主键闭环对齐
+                try
+                {
+                    // 强制设文本格式后再写入 Value2，防止带 + / - 的型号被误算为公式
+                    dynamic detailURange = detailSheet.Cells[detailRow, 21];
+                    detailURange.NumberFormatLocal = "@";
+                    detailURange.Value2 = detailNewModel;
+                }
+                catch (Exception uEx)
+                {
+                    // 写入 U 列异常记录日志
+                    LogHelper.WriteLog($"[查看分布] 同步写入分类表 U 列异常: {uEx.Message}");
+                }
+
+                // 依据汇总表合并条件生成最新 AA 列合并主键
+                string newMergeKey = BuildSummaryMergeKey(
+                    mergeConditions,
+                    detailCompName,
+                    detailNewModel,
+                    detailMfg,
+                    detailListPriceM,
+                    detailRemark,
+                    detailNewModel
+                );
+
                 // 6. 执行方案 A 智能差量分流算法
                 // 颜色定义: 浅蓝色背景色 (软蓝底色 220, 235, 252) --硬编码: 基准列底色--
                 int softBlueColor = System.Drawing.ColorTranslator.ToOle(System.Drawing.Color.FromArgb(220, 235, 252));
@@ -861,6 +1003,11 @@ namespace ExcelAddInDemo
                     summarySheet.Cells[summaryRow, 3].Value = detailNewModel;
                     // D 列调价型号保持清空
                     summarySheet.Cells[summaryRow, 4].Value = string.Empty;
+
+                    // 同步更新隐藏列 AA 的合并主键（先设文本格式）
+                    dynamic aaCell = summarySheet.Cells[summaryRow, 27];
+                    aaCell.NumberFormatLocal = "@";
+                    aaCell.Value2 = newMergeKey;
 
                     // 若厂家有填写且不同，同步更新 I 列
                     if (!string.IsNullOrWhiteSpace(detailMfg))
@@ -882,6 +1029,7 @@ namespace ExcelAddInDemo
                     result.TargetSummaryRow = summaryRow;
                     result.NewModel = detailNewModel;
                     result.DeltaQuantity = deltaQty;
+                    result.NewMergeKey = newMergeKey;
                     result.Message = $"已将元件汇总表第 {summaryRow} 行原型号规格更新为【{detailNewModel}】（用量: {deltaQty}）";
                     return result;
                 }
@@ -891,27 +1039,25 @@ namespace ExcelAddInDemo
                 decimal remainingQty = currSumQty - deltaQty;
                 summarySheet.Cells[summaryRow, 6].Value = (double)remainingQty;
 
-                // 步骤 2.2: 扫描元件汇总表所有数据行，寻找是否已存在相同名称且 C 列为 detailNewModel 的行
+                // 步骤 2.2: 扫描元件汇总表所有数据行 AA 列合并主键，寻找是否已存在同主键记录
                 int totalRow = FindSummaryTotalRow(summarySheet);
                 int endDataRow = totalRow - 1;
                 int existingTargetRow = -1;
 
                 if (endDataRow >= 6)
                 {
-                    // 规则 7: 一次性读取整个汇总表数据区 B~C 列至二维数组进行比对
-                    dynamic allDataRange = summarySheet.Range[$"B6:C{endDataRow}"];
-                    object[,]? allDataMatrix = allDataRange?.Value2 as object[,];
-                    if (allDataMatrix != null)
+                    // 规则 7: 一次性读取整个汇总表数据区 AA 列隐藏主键至二维数组进行精确比对
+                    dynamic allKeyRange = summarySheet.Range[$"AA6:AA{endDataRow}"];
+                    object[,]? allKeyMatrix = allKeyRange?.Value2 as object[,];
+                    if (allKeyMatrix != null)
                     {
-                        int rowCount = allDataMatrix.GetLength(0);
-                        // 循环比对已有元器件
+                        int rowCount = allKeyMatrix.GetLength(0);
+                        // 循环比对已有合并主键
                         for (int i = 1; i <= rowCount; i++)
                         {
-                            string rName = Convert.ToString(allDataMatrix[i, 1])?.Trim() ?? string.Empty;
-                            string rModel = Convert.ToString(allDataMatrix[i, 2])?.Trim() ?? string.Empty;
-                            // 匹配相同元件名称与相同新型号
-                            if (string.Equals(rName, detailCompName, StringComparison.OrdinalIgnoreCase) &&
-                                string.Equals(rModel, detailNewModel, StringComparison.OrdinalIgnoreCase))
+                            string rKey = Convert.ToString(allKeyMatrix[i, 1])?.Trim() ?? string.Empty;
+                            // 与新生成的合并主键完全一致时命中
+                            if (string.Equals(rKey, newMergeKey, StringComparison.OrdinalIgnoreCase))
                             {
                                 existingTargetRow = 6 + i - 1;
                                 break;
@@ -920,7 +1066,7 @@ namespace ExcelAddInDemo
                     }
                 }
 
-                // 情况 2.2.A: 汇总表中已存在同名同新型号行，直接累加数量
+                // 情况 2.2.A: 汇总表中已存在同主键行，直接累加数量
                 if (existingTargetRow > 0)
                 {
                     // 读取目标行现有数量
@@ -940,6 +1086,7 @@ namespace ExcelAddInDemo
                     result.TargetSummaryRow = existingTargetRow;
                     result.NewModel = detailNewModel;
                     result.DeltaQuantity = deltaQty;
+                    result.NewMergeKey = newMergeKey;
                     result.Message = $"智能分流：原汇总行扣减 {deltaQty}（剩余 {remainingQty}）；新型号已累加至第 {existingTargetRow} 行（最新数量: {newTotalQty}）";
                     return result;
                 }
@@ -989,6 +1136,19 @@ namespace ExcelAddInDemo
 
                 // 规则 7: 一次性将新行数据通过 Value2 写入，确保带加减号型号当纯文本存储
                 summarySheet.Range[$"B{insertRowIndex}:R{insertRowIndex}"].Value2 = newRowData;
+
+                // 同步写入新行隐藏 AA 列合并主键 (强制设文本格式后写入 Value2)
+                try
+                {
+                    dynamic newAaCell = summarySheet.Cells[insertRowIndex, 27];
+                    newAaCell.NumberFormatLocal = "@";
+                    newAaCell.Value2 = newMergeKey;
+                }
+                catch (Exception aaEx)
+                {
+                    // 记录写入 AA 主键异常日志
+                    LogHelper.WriteLog($"[查看分布] 新行写入 AA 主键容错捕获: {aaEx.Message}");
+                }
 
                 // 单独为真正需要动态计算的 3 列单元格赋标准 Excel 公式 (G 列单价、H 列总价、J 列成本单价)
                 try
@@ -1053,6 +1213,7 @@ namespace ExcelAddInDemo
                 result.TargetSummaryRow = insertRowIndex;
                 result.NewModel = detailNewModel;
                 result.DeltaQuantity = deltaQty;
+                result.NewMergeKey = newMergeKey;
                 result.Message = $"智能分流：原汇总行扣减 {deltaQty}（剩余 {remainingQty}）；已在第 {insertRowIndex} 行新增型号记录【{detailNewModel}】（用量: {deltaQty}）";
                 return result;
             }
@@ -1131,6 +1292,236 @@ namespace ExcelAddInDemo
             }
             // 兜底返回第 7 行
             return 7;
+        }
+
+        /// <summary>
+        /// 将当前看板筛选后的元器件分布明细导出到工作簿末尾的固定工作表“元件分布明细”
+        /// 遵循规则 3: Excel 操作全部收拢于 ExcelServices
+        /// 遵循规则 7: 二维数组一次性批量写入内存矩阵
+        /// </summary>
+        public static ExportComponentDistributionResultDto ExportComponentDistributionToSheet(ExportComponentDistributionRequest request)
+        {
+            // 固定导出目标工作表名 --硬编码: 分布明细导出工作表名--
+            const string targetSheetName = "元件分布明细";
+            var result = new ExportComponentDistributionResultDto { SheetName = targetSheetName };
+
+            // 规则 9: 入参或导出明细为空时直接报错提醒
+            if (request == null || request.Rows == null || request.Rows.Count == 0)
+            {
+                result.Success = false;
+                result.Message = "当前没有可导出的元器件分布明细数据";
+                return result;
+            }
+
+            try
+            {
+                // 获取 Excel 顶层 Application 实例
+                dynamic? app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null)
+                {
+                    result.Success = false;
+                    result.Message = "无法连接至 Excel 应用程序上下文";
+                    return result;
+                }
+
+                // 获取活动工作簿
+                dynamic? activeWb = app.ActiveWorkbook;
+                if (activeWb == null)
+                {
+                    result.Success = false;
+                    result.Message = "当前未打开任何有效 Excel 工作簿";
+                    return result;
+                }
+
+                // 获取或创建目标工作表“元件分布明细”（重复导出直接清空覆盖）
+                dynamic exportSheet;
+                try
+                {
+                    // 尝试查找已存在的目标工作表
+                    exportSheet = activeWb.Worksheets[targetSheetName];
+                    // 解除可能存在的工作表保护
+                    try { exportSheet.Unprotect(); } catch { }
+                    // 清空已用区域，避免旧内容残留
+                    try { exportSheet.UsedRange.Clear(); }
+                    catch { exportSheet.Cells.Clear(); }
+                }
+                catch
+                {
+                    // 不存在则在工作簿最末尾新增工作表并命名
+                    exportSheet = activeWb.Worksheets.Add(After: activeWb.Worksheets[activeWb.Worksheets.Count]);
+                    exportSheet.Name = targetSheetName;
+                }
+
+                // 提取元器件概览信息
+                var info = request.ComponentInfo ?? new ComponentDistributionQuery();
+                string kw = request.SearchKeyword?.Trim() ?? string.Empty;
+                // 组装第 1 行主标题（带筛选条件附注）
+                string titleText = string.IsNullOrEmpty(kw)
+                    ? "元器件分布明细表"
+                    : $"元器件分布明细表（筛选：{kw}）";
+
+                // 组装第 2 行元件概览摘要文本
+                var overviewParts = new List<string>
+                {
+                    $"元件名称：{info.ComponentName}",
+                    $"型号规格：{info.Model}"
+                };
+                if (!string.IsNullOrWhiteSpace(info.OriginalModel) &&
+                    !string.Equals(info.OriginalModel, info.Model, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 若汇总表修改过新型号，补充展示原型号基准
+                    overviewParts.Add($"原型号基准：{info.OriginalModel}");
+                }
+                if (!string.IsNullOrWhiteSpace(info.Manufacturer))
+                {
+                    overviewParts.Add($"生产厂家：{info.Manufacturer}");
+                }
+                if (!string.IsNullOrWhiteSpace(info.Unit))
+                {
+                    overviewParts.Add($"单位：{info.Unit}");
+                }
+                if (info.SummaryQuantity > 0)
+                {
+                    overviewParts.Add($"汇总表数量：{info.SummaryQuantity}");
+                }
+                string overviewText = string.Join("    |    ", overviewParts);
+
+                // 写入第 1 行主标题并合并 A1:J1
+                exportSheet.Cells[1, 1].Value2 = titleText;
+                dynamic titleRange = exportSheet.Range["A1:J1"];
+                titleRange.Merge();
+                titleRange.Font.Name = "宋体"; // --硬编码: 导出报表字体--
+                titleRange.Font.Size = 14;
+                titleRange.Font.Bold = true;
+                titleRange.HorizontalAlignment = -4108; // xlCenter --硬编码--
+                titleRange.VerticalAlignment = -4108;
+                titleRange.RowHeight = 28;
+
+                // 写入第 2 行概览摘要并合并 A2:J2
+                exportSheet.Cells[2, 1].Value2 = overviewText;
+                dynamic overviewRange = exportSheet.Range["A2:J2"];
+                overviewRange.Merge();
+                overviewRange.Font.Name = "宋体"; // --硬编码--
+                overviewRange.Font.Size = 10;
+                overviewRange.Font.Color = System.Drawing.ColorTranslator.ToOle(System.Drawing.ColorTranslator.FromHtml("#00695C"));
+                overviewRange.Interior.Color = System.Drawing.ColorTranslator.ToOle(System.Drawing.ColorTranslator.FromHtml("#E0F2F1"));
+                overviewRange.HorizontalAlignment = -4131; // xlLeft --硬编码--
+                overviewRange.VerticalAlignment = -4108;
+                overviewRange.RowHeight = 22;
+
+                // 第 3 行为表头行（10 列：A~J）--硬编码: 导出明细列标题--
+                object[,] headerMatrix = new object[1, 10]
+                {
+                    { "序号", "分类表", "柜号", "箱柜名称", "箱柜备注", "单柜数量", "柜台数", "总数量", "回路编号/备注", "所在行" }
+                };
+                dynamic headerRange = exportSheet.Range["A3:J3"];
+                headerRange.Value2 = headerMatrix;
+                headerRange.Font.Name = "宋体"; // --硬编码--
+                headerRange.Font.Size = 10;
+                headerRange.Font.Bold = true;
+                headerRange.Font.Color = System.Drawing.ColorTranslator.ToOle(System.Drawing.Color.White);
+                headerRange.Interior.Color = System.Drawing.ColorTranslator.ToOle(System.Drawing.ColorTranslator.FromHtml("#009688"));
+                headerRange.HorizontalAlignment = -4108; // xlCenter --硬编码--
+                headerRange.VerticalAlignment = -4108;
+                headerRange.RowHeight = 24;
+
+                // 规则 7: 内存构建所有明细数据二维数组 (第 4 行起，共 10 列)
+                int rowCount = request.Rows.Count;
+                int startDataRow = 4;
+                int endDataRow = startDataRow + rowCount - 1;
+                object[,] dataMatrix = new object[rowCount, 10];
+                object[,] totalFormulaMatrix = new object[rowCount, 1];
+
+                for (int i = 0; i < rowCount; i++)
+                {
+                    var item = request.Rows[i];
+                    int excelRow = startDataRow + i;
+                    // 填充 A~J 列数据
+                    dataMatrix[i, 0] = i + 1; // A: 序号
+                    dataMatrix[i, 1] = item.SheetName ?? string.Empty; // B: 分类表
+                    dataMatrix[i, 2] = item.CabinetNo ?? string.Empty; // C: 柜号
+                    dataMatrix[i, 3] = item.CabinetName ?? string.Empty; // D: 箱柜名称
+                    dataMatrix[i, 4] = item.CabinetRemark ?? string.Empty; // E: 箱柜备注
+                    dataMatrix[i, 5] = (double)item.QuantityPerCabinet; // F: 单柜数量
+                    dataMatrix[i, 6] = item.CabinetCount; // G: 柜台数
+                    dataMatrix[i, 7] = (double)(item.QuantityPerCabinet * item.CabinetCount); // H: 总数量占位
+                    dataMatrix[i, 8] = item.Remark ?? string.Empty; // I: 回路编号/备注
+                    dataMatrix[i, 9] = item.RowIndex; // J: 所在行
+                    // 构造总数量动态公式 (=单柜数量*柜台数)
+                    totalFormulaMatrix[i, 0] = $"=F{excelRow}*G{excelRow}";
+                }
+
+                // 强制将文本类列（分类表、柜号、箱柜名称、箱柜备注、回路备注）设为文本格式，避免符号被转义
+                exportSheet.Range[$"B{startDataRow}:E{endDataRow}"].NumberFormatLocal = "@";
+                exportSheet.Range[$"I{startDataRow}:I{endDataRow}"].NumberFormatLocal = "@";
+
+                // 规则 7: 一次性写入明细数据矩阵与总数量公式矩阵
+                dynamic dataRange = exportSheet.Range[$"A{startDataRow}:J{endDataRow}"];
+                dataRange.Value2 = dataMatrix;
+                exportSheet.Range[$"H{startDataRow}:H{endDataRow}"].Formula = totalFormulaMatrix;
+                dataRange.Font.Name = "宋体"; // --硬编码--
+                dataRange.Font.Size = 10;
+                dataRange.VerticalAlignment = -4108;
+                dataRange.WrapText = true;
+
+                // 设置数值列居中与文本列左对齐
+                exportSheet.Range[$"A{startDataRow}:A{endDataRow}"].HorizontalAlignment = -4108;
+                exportSheet.Range[$"F{startDataRow}:H{endDataRow}"].HorizontalAlignment = -4108;
+                exportSheet.Range[$"J{startDataRow}:J{endDataRow}"].HorizontalAlignment = -4108;
+
+                // 写入底部合计行 (totalRow = endDataRow + 1)
+                int totalRow = endDataRow + 1;
+                exportSheet.Cells[totalRow, 1].Value2 = "合计";
+                exportSheet.Cells[totalRow, 2].Value2 = $"共 {rowCount} 条分布记录";
+                exportSheet.Cells[totalRow, 6].Formula = $"=SUM(F{startDataRow}:F{endDataRow})";
+                exportSheet.Cells[totalRow, 8].Formula = $"=SUM(H{startDataRow}:H{endDataRow})";
+
+                // 渲染合计行加粗与浅青蓝背景样式
+                dynamic totalRange = exportSheet.Range[$"A{totalRow}:J{totalRow}"];
+                totalRange.Font.Name = "宋体"; // --硬编码--
+                totalRange.Font.Size = 10;
+                totalRange.Font.Bold = true;
+                totalRange.Interior.Color = System.Drawing.ColorTranslator.ToOle(System.Drawing.ColorTranslator.FromHtml("#E0F2F1"));
+                totalRange.VerticalAlignment = -4108;
+                exportSheet.Cells[totalRow, 1].HorizontalAlignment = -4108;
+                exportSheet.Cells[totalRow, 6].HorizontalAlignment = -4108;
+                exportSheet.Cells[totalRow, 8].HorizontalAlignment = -4108;
+                totalRange.RowHeight = 22;
+
+                // 统一绘制表头至合计行全框线边框 (xlContinuous = 1, xlThin = 2) --硬编码--
+                dynamic tableRange = exportSheet.Range[$"A3:J{totalRow}"];
+                tableRange.Borders.LineStyle = 1;
+                tableRange.Borders.Weight = 2;
+
+                // 设定合理固定列宽 --硬编码: 导出明细列宽--
+                exportSheet.Columns["A"].ColumnWidth = 8;
+                exportSheet.Columns["B"].ColumnWidth = 16;
+                exportSheet.Columns["C"].ColumnWidth = 18;
+                exportSheet.Columns["D"].ColumnWidth = 26;
+                exportSheet.Columns["E"].ColumnWidth = 24;
+                exportSheet.Columns["F"].ColumnWidth = 12;
+                exportSheet.Columns["G"].ColumnWidth = 10;
+                exportSheet.Columns["H"].ColumnWidth = 12;
+                exportSheet.Columns["I"].ColumnWidth = 24;
+                exportSheet.Columns["J"].ColumnWidth = 10;
+
+                // 自动激活新建/覆盖的工作表并将光标停留在 A1
+                exportSheet.Activate();
+                try { exportSheet.Range["A1"].Select(); } catch { }
+
+                result.Success = true;
+                result.ExportedRowCount = rowCount;
+                result.Message = $"已成功导出 {rowCount} 条分布明细至工作表【{targetSheetName}】";
+                return result;
+            }
+            catch (Exception ex)
+            {
+                // 记录异常日志并回传前端提示
+                result.Success = false;
+                result.Message = $"导出分布明细至工作表失败: {ex.Message}";
+                LogHelper.WriteLog($"[查看分布] ExportComponentDistributionToSheet 异常: {ex}");
+                return result;
+            }
         }
     }
 }

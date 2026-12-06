@@ -1,3 +1,20 @@
+- **【修复聚光灯「已开启但界面不显示」的多场景静默失效问题】([`Forms/SpotlightOverlayForm.cs`](file:///e:/Ace/ExcelAddInCTtools/Forms/SpotlightOverlayForm.cs), [`Services/ExcelServices.Spotlight.cs`](file:///e:/Ace/ExcelAddInCTtools/Services/ExcelServices.Spotlight.cs), [`ExcelEventManager.cs`](file:///e:/Ace/ExcelAddInCTtools/ExcelEventManager.cs))**：
+  1. **动态 Owner 绑定与精准 Z 序控制 (`ExcelServices.Spotlight.cs`)**：每次渲染高亮前通过 `GetAncestor(excel7Hwnd, GA_ROOT)` 动态校准所属 `XLMAIN` 并重绑 Owner（兼容 SDI 多工作簿），同时在过渡隐匿时主动解绑 Owner（`SetWindowOwner(..., IntPtr.Zero)`）防止关闭原工作簿连带销毁浮窗句柄；在显窗后通过 `SetWindowPos` + `GW_HWNDPREV` 将浮窗精准抬升至目标 `XLMAIN` 正上方、且位于本插件非模态弹窗之下，并同步 `SyncLayeredAttributes()` 防止隐藏重显后 `LWA_ALPHA` 丢失。
+  2. **纯 Win32 过渡期守望与全场景自愈 (`ExcelServices.Spotlight.cs`, `ExcelEventManager.cs`)**：`TemporarilyHideSpotlightForTransition` 改用 400ms 低频纯 Win32 守望（含 450ms 冷却期，0 COM 竞争防关闭卡顿），解决“关闭提示框点取消后永久熄灭”及“空 Excel 启动后打开表格不自愈”问题；`ForegroundGuardTimer_Tick` 移除 `_spotlightForm == null` 早退限制，利用纯 Win32 检测 Owner 失配、视口失效、主窗口拖动偏移与 Z 序沉底并在有可见 `EXCEL7` 时自动重建/恢复；统一 `HideSpotlightOverlay()` 同步托管 `Visible` 与 `ShowWindow(SW_HIDE)`；在 `OnWorkbookActivate` 改用单例防抖 `ScheduleSpotlightResumeAfterTransition(150)`。
+  3. **多 Pane 冻结窗格换算与高 DPI 禁用缩放 (`ExcelServices.Spotlight.cs`, `SpotlightOverlayForm.cs`)**：`CalculateCellScreenRect` 在 `Panes.Count > 1` 时优先定位与选区有交集的 Pane 换算屏幕坐标并使用 `Math.Round`；`SpotlightOverlayForm` 显式设置 `AutoScaleMode = AutoScaleMode.None`。
+  4. **编译与同步**：检测到 `EXCEL.EXE`（PID `4992`）运行中，执行 `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，575 条既有警告）；已同步 `XingRenQuote.dll`（SHA256：`380A88F6B1C928F81BC4A8F61CDF4C71488A8E74E7BC22A11CBE34604B0BA596`）与 `XingRenQuote.pdb`（SHA256：`FD5000270C78DD28FF578195A751395C8834923264B9507CA21E6AEF1AA663E3`）至 `publish\` 并校对一致。
+
+- **【默认名称排序表新增可拖拽「【未收录元件】」占位分隔项】([`Services/ExcelServices.DistributedAdjustPrice.cs`](file:///e:/Ace/ExcelAddInCTtools/Services/ExcelServices.DistributedAdjustPrice.cs), [`Controllers/DistributedAdjustPriceController.cs`](file:///e:/Ace/ExcelAddInCTtools/Controllers/DistributedAdjustPriceController.cs), [`Resources/distributed_adjust_price.html`](file:///e:/Ace/ExcelAddInCTtools/Resources/distributed_adjust_price.html))**：
+  1. **占位分隔项与排序规则 (`ExcelServices.DistributedAdjustPrice.cs`)**：新增常量 `UnlistedPlaceholderToken`（`"【未收录元件】"`），内置表默认将其置于「端子」与「铜排」之间；`NormalizeDistributionSortKeywords` 在 `ensurePlaceholder: true` 时自动兼容补全该占位项；`MatchDistributionSortKeyword` 跳过占位项；`GenerateComponentDistributionSheet` 将未命中任何关键词的元件归入 `GetUnlistedPlaceholderIndex` 所在权重位，使排在占位项后的「排」「辅材」等稳居表底；`MergeSortKeywordsIncremental` 在全是新词时将其插在占位项之前。
+  2. **控制器与前端交互 (`DistributedAdjustPriceController.cs`, `distributed_adjust_price.html`)**：`GetNameSortTableJson` 下发 `placeholderToken`；默认排序表弹窗中将占位项渲染为琥珀色虚线不可删除条（支持拖拽与置顶/上移/下移/置底）；拖动排序弹窗「按默认排序表一键排布」同步按占位下标排布未收录项。
+  3. **审计、编译与同步**：`distributed_adjust_price.html` 自闭合 `<el-*/>` 标签审计为 `0`；检测到 `EXCEL.EXE`（PID `16348,18748`）运行中，执行 `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，573 条既有可空警告）；已同步 `XingRenQuote.dll`、`XingRenQuote.pdb` 至 `publish\`（SHA256：`4FC58B1B69013596A1C9EFC5D83399540CA66ECA92352CC47C9DC18E50ABC815`）及 `distributed_adjust_price.html` 至 `publish\Resources\`、`bin\Debug\net48\Resources\`（SHA256：`523FCCF78F2AAE66A5806E921722B4D00F66CF5E9AC3C24377DB1E8C95F36D46`）。
+
+- **【新增分布排序、默认名称排序表设置与分布表拖动名称排序增量保存功能】([`Controllers/DistributedAdjustPriceController.cs`](file:///e:/Ace/ExcelAddInCTtools/Controllers/DistributedAdjustPriceController.cs), [`Services/ExcelServices.DistributedAdjustPrice.cs`](file:///e:/Ace/ExcelAddInCTtools/Services/ExcelServices.DistributedAdjustPrice.cs), [`Forms/DistributedAdjustPriceForm.cs`](file:///e:/Ace/ExcelAddInCTtools/Forms/DistributedAdjustPriceForm.cs), [`Resources/distributed_adjust_price.html`](file:///e:/Ace/ExcelAddInCTtools/Resources/distributed_adjust_price.html))**：
+  1. **默认名称排序表与纯关键词匹配 (`ExcelServices.DistributedAdjustPrice.cs`)**：新增内置成套电气常用初始关键词表，持久化至共享数据目录 `distribution_name_sort.json`；提供读取/保存/恢复默认、规范化去重与从上到下首次包含命中匹配（`MatchDistributionSortKeyword`）；将 `GenerateComponentDistributionSheet` 默认排序改为 `default_name_table`（按关键词首次命中下标升序，未收录置底并按名称+型号+厂家排布）。
+  2. **分布表分组读取、物理重排与智能增量合并 (`ExcelServices.DistributedAdjustPrice.cs`)**：新增 `GetCurrentDistributionSortGroups`、`ApplyDistributionDragSort` 与 `MergeSortKeywordsIncremental`；拦截筛选状态（`FilterMode == true` 直接报错）；重排时一次性批量读写数据矩阵并重建 A 列 `=ROW()-ROW(A$8)`、K 列 `SUMPRODUCT` 新行号公式与右侧纯文本「合并主键」列；支持智能增量合并（保留未出现关键词原位，重排已出现关键词并精准插入勾选写入的新关键词）；`UpdateFromComponentDistributionSheet` 勾选 `记住当前顺序` 时联动执行增量保存。
+  3. **控制器、宿主路由与双弹窗前端 (`DistributedAdjustPriceController.cs`, `DistributedAdjustPriceForm.cs`, `distributed_adjust_price.html`)**：新增 5 个控制器接口与 WebMessage 路由；前端阶段一默认选中按默认名称排序表排布，阶段二新增「↕️ 拖动名称排序」「⚙️ 默认排序表」按钮及两个零水平滚动条 `#009688` 主题拖拽弹窗（支持新增/编辑/批量粘贴/恢复默认、置顶/上移/下移/置底，以及未收录项逐项取消写入或改短为关键词）。
+  4. **审计、编译与同步**：`distributed_adjust_price.html` 自闭合 `<el-*/>` 标签审计为 `0`；检测到 `EXCEL.EXE`（PID `16348,21192`）运行中，执行 `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，573 条既有可空警告）；已同步 `XingRenQuote.dll`、`XingRenQuote.pdb` 至 `publish\`（SHA256：`EA24377C1941A51CF363CA0064F8A5DED305F1287633948C5B21D4701F5D62E1`）及 `distributed_adjust_price.html` 至 `publish\Resources\`、`bin\Debug\net48\Resources\`（SHA256：`38BB66A03A3D61908F98EF982AC27B33AEE698BF6BBC43DD1DF01322F2696D10`）。
+
 - **【修复 SQLite 读取 `only_once` 整型列恒返回 `false` 导致「只调一次」未生效 Bug】([`Services/PersonalComponentDbService.SecondaryCircuit.cs`](file:///e:/Ace/excel-ct-tools/Services/PersonalComponentDbService.SecondaryCircuit.cs#L661-L945))**：
   1. **根因定位与修复**：`secondary_circuit_schemes.only_once` 在 SQLite 中为 `INTEGER` 列（`0`/`1`），原 `ReadSchemeFromReader` 调用 `SafeGetColumnString(reader, "only_once")` 时内部 `reader.GetString(ord)` 对整型列抛出 `InvalidCastException` 并被 `catch` 吞掉返回空串，导致 `OnlyOnce` 恒为 `false`。现改为调用新增的 `SafeGetColumnBool(reader, "only_once")`（基于 `reader.GetValue(ord)` 兼容 `bool`/`long`/`int`/`short`/`byte`/`decimal`/字符串 `"1"`/`"true"`），同时将 `SafeGetColumnString` 改为 `Convert.ToString(reader.GetValue(ord))` 以兼容非文本列。
   2. **编译与同步**：检测到 `EXCEL.EXE`（PID `15664`）运行中，执行 `dotnet build "e:\Ace\excel-ct-tools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:RunExcelDnaPack=false /p:CopySQLiteInteropFiles=false --no-restore -v:q` 编译通过（**0 错误**，569 条既有警告）；已同步 `XingRenQuote.dll` 与 `XingRenQuote.pdb` 至 `publish\`（`XingRenQuote.dll` SHA256：`79FCF2A19423DF9CC4501AA11BDC1E22003EAA7870330951134C5FB1EB06A126`）。
@@ -3968,3 +3985,49 @@
 - [PluginTelemetryClient.cs](file:///e:/Ace/excel-ct-tools/Auth/PluginTelemetryClient.cs)：新增轻量异步批量埋点与崩溃上报客户端（自动读取 Excel COM 宿主版本号）。
 - [PluginAuthService.cs](file:///e:/Ace/excel-ct-tools/Auth/PluginAuthService.cs)：`EnsureAuthorized` 引入 `[CallerMemberName]` 自动捕获 Ribbon 功能调用频次；`VerifyLogin`/`Heartbeat` 补全版本信息；`Logout`/`Dispose`（由 `AddInMain.AutoClose` 触发）刷出埋点并通知服务端下线。
 - **验证状态**：隔离编译 `ExcelAddInDemo.csproj` 通过（0 错误）。
+
+---
+
+## 修复“元件汇总表查看分布定位不到” + 看板新增箱柜备注/修复表头错位/导出到 Sheet (2026-12-06)
+
+- **问题根因与修复要点**：
+  1. **分布查询口径对齐 (`Models/ComponentDistributionModels.cs`, `Services/ExcelServices.ComponentDistribution.cs`)**：
+     - 原 `ScanComponentDistribution` 强绑定 `B` 列名称相等且错读空的 `R` 列去比对明细 `U` 列，亦未跳过台数 `≤ 0` 的箱柜；
+     - 改造 `ExtractComponentQueryFromSummarySheet` 读取汇总行 `A:AA`（提取隐藏列 `AA` 合并主键）并从 `AB1` 反序列化 `SummaryBuildConfig`（`SelectedSheets` + `MergeConditions`）；
+     - 改造 `ScanComponentDistribution` 按规则 9 强校验 `MergeKey` 与 `MergeConditions`，结合 `UsedRange` 与箱柜最大锚点行计算读取边界，跳过台数 `≤ 0` 的箱柜，复用同分部类 `ParseListPriceM` 与 `BuildSummaryMergeKey` 生成明细主键进行精确比对（与汇总生成、一键更新 100% 同口径）。
+  2. **反向同步闭环维护 (`Services/ExcelServices.ComponentDistribution.cs`, `Forms/ComponentDistributionForm.cs`)**：
+     - 在 `UpdateSummaryComponentFromDetailRow` 中同步将修改后的新型号写入分类明细表 `U` 列（文本格式 `@`），按 `AB1` 合并条件重新计算 `newMergeKey` 写入汇总行 `AA` 列（就地更新或分流插行），分流查重改为按 `AA` 列主键精确匹配；并在 `ComponentDistributionForm` 中同步刷新当前查询入参 `Model`/`OriginalModel`/`MergeKey`。
+  3. **箱柜备注、表头错位修复与导出 Sheet (`Models/ComponentDistributionModels.cs`, `Services/ExcelServices.ComponentDistribution.cs`, `Forms/ComponentDistributionForm.cs`, `Resources/component_distribution.html`, `Tool.cs`)**：
+     - 提取箱柜汇总行 `I` 列（空时回退 `Cab_Det` 行 `I` 列）作为 `CabinetRemark` 在看板展示与支持搜索；
+     - 修复 `component_distribution.html` 中 `<el-table-column ... />` 自闭合导致多级表头错位的 Bug，窗体尺寸微调为 `940x620` 保持弹性无水平滚动条；
+     - 新增【导出到Sheet】按钮与 `ExportComponentDistributionToSheet`，将当前筛选结果批量写入工作簿末尾固定工作表 `元件分布明细`（含顶部概览、明细列表、总数量动态公式与底部合计行，重复导出清空覆盖并自动激活），并将 `"元件分布明细"` 加入 `Tool.IsReservedOrReportSheet` 黑名单。
+- **验证状态**：执行 `dotnet build ExcelAddInDemo.csproj /p:RunExcelDnaBuild=false /p:DebugType=none` 构建成功，**0 个错误**。
+
+
+---
+
+## 新增 Ribbon 辅助项【跨表查找】工作台 (2026-12-06)
+
+- **入口与保留表配置 (`RibbonController.cs`, `Tool.cs`, `ExcelAddInDemo.csproj`)**：
+  - 在【辅助项】分组→【项目工具】下拉菜单 (`menuProjectTools`) 中新增 `btnCrossSheetFind`（`跨表查找`），并在 `ResolveMenuLabel` 登记中文功能名；
+  - 将固定导出表名 `"跨表查找结果"` 登记至 `Tool.IsReservedOrReportSheet`；
+  - 在 `ExcelAddInDemo.csproj` 中补充 `System.IO.Compression`、`System.IO.Compression.FileSystem`、`System.Xml` 引用及 `Resources\cross_sheet_find.html` 输出复制规则。
+- **模型、宿主窗口与前端页面 (`Models/CrossSheetFindModels.cs`, `Forms/CrossSheetFindForm.cs`, `Resources/cross_sheet_find.html`)**：
+  - 遵循规则 2/3，窗体类仅负责 WebView2 生命周期、无边框四边缩放、STA 线程解耦的文件/文件夹选择及前后端 JSON 调度；
+  - 前端采用绿蓝相间 `#009688` 弹性布局（无水平滚动条），支持三类工作簿来源（已打开工作簿 / 本地文件 / 本地文件夹含子目录）、工作簿→工作表树形勾选与表名筛选、含隐藏工作表开关（始终排除极深隐藏及 `_CabinetTemplate_`）、三模式范围指定（全表 / 列行 / 自定义区域与拾取选区）、值/公式与多词 AND/OR/通配符/正则匹配；
+  - 查找结果按命中行合并去重展示，支持可点击命中坐标标签、关键词高亮、二次过滤、动态【选择显示列】面板（持久化用户偏好）、双击/键盘快捷键穿透跳转（未打开文件自动正常读写打开并联动聚光灯）以及一键【导出到工作表】。
+- **核心业务服务 (`Services/ExcelServices.CrossSheetFind.cs`)**：
+  - 实现双引擎扫描：已打开工作簿与 `.xls` 在 Excel 主线程通过 `UsedRange` 二维数组一次性内存快照读取（规则 7）后脱离 COM；未打开 `.xlsx`/`.xlsm` 使用 `ZipArchive` + `XmlReader` 纯托管流式扫描（零 COM 占用、支持共享字符串/内联串/公式、忽略 `<rPh>` 注音）。
+- **验证状态**：
+  - 执行 `dotnet build "e:\Ace\ExcelAddInCTtools\ExcelAddInDemo.csproj" /p:RunExcelDnaBuild=false /p:DebugType=none --no-restore` 构建成功，**0 个错误**，新增文件 **0 个警告**（当前有 `EXCEL` PID `4992` 运行中，待关闭 Excel 后执行全量 Release 构建打包并在 Excel 中端到端实测）。
+
+
+---
+
+## 修复【跨表查找】打开白板问题 (2026-12-06)
+
+- **问题根因**：`Resources/cross_sheet_find.html` 为 Vue 3 浏览器端 in-DOM 模板，模板中的 `<el-input ... />`、`<el-empty ... />`、`<el-checkbox ... />`、`<el-option ... />`、`<el-input-number ... />`、`<el-progress ... />`、`<el-table-column ... />` 等使用了自闭合 `/>` 语法，被 HTML5 解析器视为未闭合标签而吞并后续相邻节点（特别是 `<el-input v-if>` 吞并 `<el-input v-else>`），导致 Vue 运行期编译报错、挂载失败且 `[v-cloak]` 未被移除从而呈现白板。
+- **修复措施 (`Resources/cross_sheet_find.html`)**：
+  - 将模板内全部自定义 Element Plus 组件标签改为严格双闭合 `<el-xxx ...></el-xxx>`；
+  - 将 `createApp` 实例绑定至 `const app` 并保留 `ElementPlusIconsVue` 全局图标注册，同时增加 `try/catch` 与 `app.config.errorHandler` 挂载异常显式渲染（移除 `v-cloak` 展示错误堆栈，遵循规则 9 不静默白板）；
+  - 使用本地 `Resources/lib/vue.global.prod.js` 验证零自闭合 `<el-*>` 标签且 `Vue.compile` 零错误通过，并同步复制至各已构建输出目录 `Resources\`。

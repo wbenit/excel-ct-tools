@@ -38,6 +38,8 @@ namespace ExcelAddInDemo.Forms
         {
             // 设置无边框外观样式
             this.FormBorderStyle = FormBorderStyle.None;
+            // 禁用 WinForms 高 DPI 自动缩放，保障物理像素坐标严丝合缝
+            this.AutoScaleMode = AutoScaleMode.None;
             // 设置手动绝对屏幕坐标定位
             this.StartPosition = FormStartPosition.Manual;
             // 窗体不在任务栏展示图标

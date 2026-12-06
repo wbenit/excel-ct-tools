@@ -33,6 +33,12 @@ namespace ExcelAddInDemo.Models
         // 右键触发时所在的汇总表行号
         public int SummaryRowIndex { get; set; } = 0;
 
+        // 汇总表当前行隐藏 AA 列合并主键
+        public string MergeKey { get; set; } = string.Empty;
+
+        // 汇总表 AB1 单元格持久化的合并条件配置
+        public Controllers.MergeConditionsDto? MergeConditions { get; set; }
+
         // 参与本次汇总的源分类表名称列表 (从元件汇总表 AB1 单元格读取，只扫描此列表中的分类表)
         public List<string> SourceSheets { get; set; } = new List<string>();
     }
@@ -68,6 +74,9 @@ namespace ExcelAddInDemo.Models
 
         // 该元件在明细表中的物理列号 (默认 2，即 B 列元件名称)
         public int ColumnIndex { get; set; } = 2; // --硬编码: 默认定位列为 B 列--
+
+        // 箱柜备注 (优先读取汇总行 I 列，为空时回退明细 Cab_Det 行 I 列)
+        public string CabinetRemark { get; set; } = string.Empty;
 
         // 所属箱柜 Cab_Det 信息行物理行号 (用于穿透定位时将 det 行置于视口首行)
         public int DetRow { get; set; }
@@ -146,6 +155,42 @@ namespace ExcelAddInDemo.Models
 
         // 差量转移用量
         public decimal DeltaQuantity { get; set; }
+
+        // 反向同步后新计算出的 AA 列合并主键
+        public string NewMergeKey { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// 导出元器件分布明细到工作表请求 DTO
+    /// </summary>
+    public class ExportComponentDistributionRequest
+    {
+        // 目标元器件基础信息 (名称、型号、厂家、单位、汇总数量等)
+        public ComponentDistributionQuery? ComponentInfo { get; set; }
+
+        // 当前看板筛选后的分布明细行列表
+        public List<ComponentDistributionRowDto> Rows { get; set; } = new List<ComponentDistributionRowDto>();
+
+        // 看板当前搜索关键词 (用于标题附注提示)
+        public string SearchKeyword { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// 导出元器件分布明细到工作表响应 DTO
+    /// </summary>
+    public class ExportComponentDistributionResultDto
+    {
+        // 是否导出成功
+        public bool Success { get; set; } = false;
+
+        // 执行结果提示信息
+        public string Message { get; set; } = string.Empty;
+
+        // 导出的目标工作表名称
+        public string SheetName { get; set; } = string.Empty;
+
+        // 导出的明细行总条数
+        public int ExportedRowCount { get; set; }
     }
 }
 
