@@ -249,26 +249,46 @@ namespace ExcelAddInDemo.Controllers
         /// <returns>CabinetCalcResult 结果实体</returns>
         public CabinetCalcResult? AnalyzeSingleCabinet(string sheetName, string detName, QuotationRules rules)
         {
+            // 委托给带 scanData 输出的重载方法
+            return AnalyzeSingleCabinetWithScanData(sheetName, detName, rules, out _);
+        }
+
+        /// <summary>
+        /// 分析单个箱柜并返回计算结果及扫描上下文（供写入时复用）
+        /// </summary>
+        public CabinetCalcResult? AnalyzeSingleCabinetWithScanData(
+            string sheetName,
+            string detName,
+            QuotationRules rules,
+            out CabinetScanData? scanData)
+        {
+            // 初始化输出参数
+            scanData = null;
             try
             {
+                // 获取 Excel 实例与当前工作簿
                 var app = ExcelDnaSafeAccessor.GetApplication();
                 if (app == null) return null;
                 Workbook wb = app.ActiveWorkbook;
                 if (wb == null) return null;
 
+                // 定位目标工作表
                 Worksheet ws = wb.Worksheets[sheetName] as Worksheet;
                 if (ws == null) return null;
 
                 // 扫描箱柜数据并透传前端传入的最新计算规则 rules
-                var scanData = ExcelServices.ScanCabinetData(ws, detName, rules);
+                scanData = ExcelServices.ScanCabinetData(ws, detName, rules);
                 if (scanData == null) return null;
 
+                // 执行推导计算并返回结果
                 var result = ExcelServices.CalculateCabinetAuxAndShell(scanData, rules);
                 return result;
             }
             catch (Exception ex)
             {
+                // 记录异常并返回空
                 System.Diagnostics.Debug.WriteLine($"推导单个箱柜异常: {ex.Message}");
+                scanData = null;
                 return null;
             }
         }
@@ -280,11 +300,15 @@ namespace ExcelAddInDemo.Controllers
         /// <param name="sheetName">工作表名称</param>
         /// <param name="detName">箱柜 Det 名称 (如 Cab_Det_1)</param>
         /// <param name="rules">定额与规则</param>
+        /// <param name="cachedScanData">可选的已缓存扫描数据</param>
+        /// <param name="cachedResult">可选的已缓存计算结果</param>
         /// <returns>操作结果元组</returns>
         public (bool Success, string CabinetName, string Message) WriteSingleCabinet(
             string sheetName,
             string detName,
-            QuotationRules rules)
+            QuotationRules rules,
+            CabinetScanData? cachedScanData = null,
+            CabinetCalcResult? cachedResult = null)
         {
             try
             {
@@ -300,8 +324,8 @@ namespace ExcelAddInDemo.Controllers
                 Worksheet ws = wb.Worksheets[sheetName] as Worksheet;
                 if (ws == null) return (false, string.Empty, $"未找到工作表【{sheetName}】。");
 
-                // 调用服务层写入单台箱柜方法
-                return ExcelServices.WriteSingleCabinetAuxAndShell(ws, detName, rules);
+                // 调用服务层写入单台箱柜方法（传入缓存时跳过重复计算）
+                return ExcelServices.WriteSingleCabinetAuxAndShell(ws, detName, rules, cachedScanData, cachedResult);
             }
             catch (Exception ex)
             {

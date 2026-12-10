@@ -1275,7 +1275,33 @@
               "
             >
               <span>🎯 箱柜范围选择与实时参数</span>
-              <div style="display: flex; align-items: center; gap: 14px">
+              <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+                <!-- 导线直接到辅材开关 -->
+                <el-tooltip
+                  content="勾选后：一次与二次导线不再单独生成电线行，直接并入辅材行 M 列（按配置名称定位），同时在元件行 T 列写入对应导线价格"
+                  placement="bottom"
+                >
+                  <el-checkbox
+                    v-model="rules.general.wireDirectToAux"
+                    @change="onQuickOptionChange"
+                    style="color: #009688; font-weight: 600; margin-right: 0"
+                  >
+                    导线直接到辅材
+                  </el-checkbox>
+                </el-tooltip>
+                <!-- 铜排合并开关 -->
+                <el-tooltip
+                  content="勾选后：所有铜排分项合并为一行写入元器件区，型号为 TMY，单位为 kg"
+                  placement="bottom"
+                >
+                  <el-checkbox
+                    v-model="rules.general.mergeCopperBusbar"
+                    @change="onQuickOptionChange"
+                    style="color: #009688; font-weight: 600; margin-right: 0"
+                  >
+                    铜排合并
+                  </el-checkbox>
+                </el-tooltip>
                 <el-tooltip
                   content="开启后：当箱柜内元器件全为微断等约定模数型元件时，自动读取CAD图纸真实宽度计算模数，叠加最小预留模数后向上靠拢最近的标准PZ30模数箱"
                   placement="bottom"
@@ -1959,6 +1985,14 @@
                     <span style="font-weight: 600; color: #0f766e"
                       >{{ scope.row.schemeName }}</span
                     >
+                    <!-- 标注“只调一次”方案（辅材二次导线按 1 计） -->
+                    <el-tag
+                      v-if="scope.row.onlyOnce"
+                      size="small"
+                      type="warning"
+                      effect="plain"
+                      style="margin-left: 4px"
+                    >只调一次</el-tag>
                   </template>
                 </el-table-column>
                 <el-table-column
@@ -7236,6 +7270,8 @@
           const isUpdatingCurrentCategory = ref(false);
           const isUpdatingAllCategories = ref(false);
           const isSavingRules = ref(false);
+          // 静默保存规则标志（用于顶部快捷开关即时同步小窗而不刷屏弹窗）
+          let isSilentSavingRules = false;
           // 获取大盘当日铜价 loading 状态
           const isCopperPriceLoading = ref(false);
           // 获取铜价超时看门狗定时器句柄
@@ -8385,6 +8421,10 @@
               elementMarkupRatio: 1.0,
               taxAndManageRatio: 1.13,
               copperPricePerKg: 76.0,
+              // 是否勾选「导线直接到辅材」
+              wireDirectToAux: false,
+              // 是否勾选「铜排合并」
+              mergeCopperBusbar: false,
               primaryCalcComponents: [
                 "塑壳断路器",
                 "塑壳",
@@ -8788,6 +8828,9 @@
                   // 1. 通用与费率合并
                   if (data.rules.general) {
                     Object.assign(rules.general, data.rules.general);
+                    // 规范化「导线直接到辅材」与「铜排合并」布尔状态
+                    rules.general.wireDirectToAux = Boolean(rules.general.wireDirectToAux);
+                    rules.general.mergeCopperBusbar = Boolean(rules.general.mergeCopperBusbar);
                     if (
                       !Array.isArray(rules.general.primaryCalcComponents) ||
                       rules.general.primaryCalcComponents.length === 0
@@ -9202,7 +9245,10 @@
                 }
               } else if (msg.action === "saveRulesResult") {
                 isSavingRules.value = false;
-                if (msg.success) {
+                // 若为静默自动保存，复位标志且不弹出提示框
+                if (isSilentSavingRules) {
+                  isSilentSavingRules = false;
+                } else if (msg.success) {
                   ElementPlus.ElMessage.success("规则与定额配置已成功保存！");
                 } else {
                   ElementPlus.ElMessage.error("保存配置失败");
@@ -9754,8 +9800,23 @@
           };
 
           const onSaveRules = () => {
+            // 手动保存时重置静默标志并进入保存态
+            isSilentSavingRules = false;
             isSavingRules.value = true;
             if (window.chrome && window.chrome.webview) {
+              window.chrome.webview.postMessage({
+                action: "saveRules",
+                rules: rules,
+              });
+            }
+          };
+
+          // 顶部快捷复选框变更：触发重新分析并静默保存以同步伴随小窗
+          const onQuickOptionChange = () => {
+            onAnalyze();
+            if (window.chrome && window.chrome.webview) {
+              // 开启静默保存，避免频繁弹出“已保存”提示
+              isSilentSavingRules = true;
               window.chrome.webview.postMessage({
                 action: "saveRules",
                 rules: rules,
@@ -11077,6 +11138,7 @@
             onRefreshContext,
             triggerAutoAnalyze,
             onAnalyze,
+            onQuickOptionChange,
             onWriteCurrentCabinet,
             onUpdateCurrentCategory,
             onUpdateAllCategories,

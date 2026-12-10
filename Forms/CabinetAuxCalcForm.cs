@@ -971,6 +971,20 @@ namespace ExcelAddInDemo.Forms
                         data = compList
                     }, JsonOptions));
                 }
+                // 11.2 全量加载本地物料库元器件 (供编辑二次方案 BOM 行内型号规格智能联想与参数回填)
+                else if (action == "loadAllMaterialComponents")
+                {
+                    // 一次性从本地 SQLite 物料库读取全量候选元件（上限 2000 条）
+                    var allMaterials = Services.PersonalComponentDbService.SearchComponents(
+                        searchKeyword: null,
+                        name: null, current: null, pole: null, tripMode: null, brand: null, mustContainRules: null, maxResults: 2000);
+                    // 异步回发全量物料列表至前端缓存
+                    PostWebMessageSafe(JsonSerializer.Serialize(new
+                    {
+                        action = "loadAllMaterialComponentsResult",
+                        data = allMaterials
+                    }, JsonOptions));
+                }
                 // 12. 获取全部二次回路方案列表 (供“复制其他方案”选择使用)
                 else if (action == "getSecondarySchemesForCopy")
                 {

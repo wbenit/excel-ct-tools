@@ -1,0 +1,368 @@
+﻿<mxfile host="65bd71144e">
+    <diagram id="WiringLogicFlow01" name="接线生成逻辑与Bug定位">
+        <mxGraphModel dx="890" dy="406" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="1920" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="grp_stage1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;strokeWidth=1.2;" parent="1" vertex="1">
+                    <mxGeometry x="40" y="20" width="1160" height="210" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_stage1" value="&lt;b&gt;阶段一：接线生成入口与拓扑 / 权威端子数据准备（CadServices.StampConnectLine.cs）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="26" width="760" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_entry" value="&lt;b&gt;1. 命令入口区分&lt;/b&gt;&lt;br&gt;• 立即生成 / ECAD_GENERATE_WIRING / 一键修复：&lt;br&gt;UseCloudDerivationAndQuota = true&lt;br&gt;• 路径预览 / 只读预演 / 本地诊断：false" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="60" width="265" height="145" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_topo" value="&lt;b&gt;2. 拓扑扫描与端子权威源合并&lt;/b&gt;&lt;br&gt;图面已绘端子表（ECAD_TERMINAL_ROW）优先提供线号、内外侧去向与坐标；&lt;br&gt;NOD 补充未绘端子排、层数、JumperGroup 与 JumpFromTerminal" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="345" y="60" width="265" height="145" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_assign" value="&lt;b&gt;3. 端子唯一归网与占端判定&lt;/b&gt;&lt;br&gt;AssignTerminalRowsToBestNets 为每颗端子匹配唯一子网并注入 VIRTUAL_TERM_ 节点；&lt;br&gt;计算 IsExternalEndOccupied（外侧小母线/柜外/接地占端标志）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="635" y="60" width="260" height="145" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_filter" value="&lt;b&gt;4. 过滤与图章路径序注入&lt;/b&gt;&lt;br&gt;剔除柜外设备、内部元件、未布图章过桥接插件、虚母线/接地、无标号幽灵端子；&lt;br&gt;注入图章坐标、BoardNo、AllowTwoWires；未改路径且非「最短」时按顶部锚点生成统一 PathOrder 并置 UseExplicitPinPathOrder=true" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="920" y="60" width="265" height="145" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_1" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s1_entry" target="s1_topo" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_2" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s1_topo" target="s1_assign" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_3" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s1_assign" target="s1_filter" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="grp_stage2" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;strokeWidth=1.2;" parent="1" vertex="1">
+                    <mxGeometry x="40" y="250" width="1160" height="175" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_stage2" value="&lt;b&gt;阶段二：云端 / 本地双路径分发（CadServices.StampConnectLine.cs:1409-1425）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="256" width="680" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="s2_cloud_chk" value="useCloudWiring =&lt;br&gt;!dryRunOnly &amp;&amp; UseCloudDerivationAndQuota ?" style="rhombus;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="435" y="290" width="330" height="74" as="geometry"/>
+                </mxCell>
+                <mxCell id="s2_cloud" value="&lt;b&gt;【BUG-0】云端推导路径（UI 主生成实际执行此路）&lt;/b&gt;&lt;br&gt;CloudWiringClient → POST /api/api/PluginWiring/Derive&lt;br&gt;执行 draw-mall CloudCabinetWiringEngine.cs（无本地回退）&lt;br&gt;⚠ 云端引擎未同步本地最新修复，仍按旧版分板与无门禁规则推导！" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="294" width="335" height="114" as="geometry"/>
+                </mxCell>
+                <mxCell id="s2_local" value="&lt;b&gt;本地推导路径（预演 / 单元测试 / accoreconsole）&lt;/b&gt;&lt;br&gt;执行 ElecCad.Core/Topology/CabinetWiringEngine.cs&lt;br&gt;• 含 Stage 2 跨板合并开关支持&lt;br&gt;• 含 CanAutoAttachToTerminal 门禁（本次本地测试 0 报错）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="815" y="294" width="370" height="114" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_to_s2" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s1_filter" target="s2_cloud_chk" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1052" y="238"/>
+                            <mxPoint x="600" y="238"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s2_true" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s2_cloud_chk" target="s2_cloud" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_s2_true" value="true（实际点击立即生成）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=10;" parent="e_s2_true" connectable="0" vertex="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint y="-12" as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s2_false" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s2_cloud_chk" target="s2_local" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_s2_false" value="false（预览/本地）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=10;" parent="e_s2_false" connectable="0" vertex="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint y="-12" as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="grp_stage3" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;strokeWidth=1.2;" parent="1" vertex="1">
+                    <mxGeometry x="40" y="445" width="1160" height="225" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_stage3" value="&lt;b&gt;阶段三：等电位网络拆簇与 5 路路由分发（DeriveCabinetWiringTable）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="451" width="640" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3_cluster" value="&lt;b&gt;遍历 Net → 物理导线拆簇（SplitPinsByPhysicalWireClusters）&lt;/b&gt;&lt;br&gt;存在接插件公母对插冲突时，按物理导线几何相连拆分为同侧子簇（严禁跨对插面自连）" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="340" y="482" width="520" height="52" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3_r1" value="&lt;b&gt;路由 1：Count == 2&lt;/b&gt;&lt;br&gt;无接插件冲突且非跨板禁令时直接成对连接" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="562" width="205" height="90" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3_r2" value="&lt;b&gt;路由 2：WirePathEdgeOverrides&lt;/b&gt;&lt;br&gt;按自定义树形边生成连线，孤立新增端点择近补连" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="280" y="562" width="215" height="90" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3_r3" value="&lt;b&gt;路由 3：WirePathOverrides&lt;/b&gt;&lt;br&gt;按自定义单链顺序串联，新增端点追加链尾" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="515" y="562" width="210" height="90" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3_r4" value="&lt;b&gt;路由 4：clusterTerminals.Count &amp;gt; 0&lt;/b&gt;&lt;br&gt;簇内含端子（如 101 含 CD:1..5）→ 进入核心引擎阶段四" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;strokeWidth=1.5;" parent="1" vertex="1">
+                    <mxGeometry x="745" y="562" width="220" height="90" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3_r5" value="&lt;b&gt;路由 5：纯器件无端子&lt;/b&gt;&lt;br&gt;开启跨板禁令且分板&gt;1则分板独立走线（跨板断开报错）；否则全簇 MST/路径链" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="985" y="562" width="200" height="90" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_cloud_to_s3" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s2_cloud" target="s3_cluster" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="222" y="432"/>
+                            <mxPoint x="600" y="432"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_local_to_s3" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s2_local" target="s3_cluster" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1000" y="432"/>
+                            <mxPoint x="600" y="432"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s3_r1" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_cluster" target="s3_r1" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="600" y="546"/>
+                            <mxPoint x="157" y="546"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s3_r2" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_cluster" target="s3_r2" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="600" y="546"/>
+                            <mxPoint x="387" y="546"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s3_r3" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_cluster" target="s3_r3" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="600" y="546"/>
+                            <mxPoint x="620" y="546"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s3_r4" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_cluster" target="s3_r4" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="600" y="546"/>
+                            <mxPoint x="855" y="546"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s3_r5" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_cluster" target="s3_r5" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="600" y="546"/>
+                            <mxPoint x="1085" y="546"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="grp_stage4" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;strokeWidth=1.2;" parent="1" vertex="1">
+                    <mxGeometry x="40" y="690" width="1160" height="965" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_stage4" value="&lt;b&gt;阶段四：核心端子 + 元件接线引擎（GenerateExplicitTerminalAndBoardWires 6 阶段）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="696" width="760" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p0" value="&lt;b&gt;阶段 0：短接连片并查集合并&lt;/b&gt;&lt;br&gt;同 JumperGroup 端子预先设为内部导通（例：CD:1..5 同属 J_CD_101_1，共享同一连通根 Root_T）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="65" y="730" width="520" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p05" value="&lt;b&gt;阶段 0.5：跨端子并线跳线（JumpFromTerminal）&lt;/b&gt;&lt;br&gt;显式填写源端子时，直接建立 srcTerm — term 跳线并合并并查集分量" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="625" y="730" width="555" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p1" value="&lt;b&gt;阶段 1：按端子表显式指定的内/外侧目标端号接入（PreferredInnerTarget / PreferredOuterTarget）&lt;/b&gt;&lt;br&gt;• 若 IsExternalEndOccupied 且单侧未命中柜内实体器件：单层限接 1 根，双层限 2~3 根&lt;br&gt;（例：101 回路中 CD:1..4 内侧各接 1 根，此时均为 termAttached=1, cap=1；CD:5 内侧空 → 接 0 根、termAttached=0, cap=1）&lt;br&gt;• 若两侧均命中柜内器件：单层左右各 1 根（共 2），双层左右各 2 根（共 4）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="130" y="810" width="980" height="84" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p2_split" value="&lt;b&gt;阶段 2 分组判定（板组构造）&lt;/b&gt;&lt;br&gt;• 本地版：按 ForbidCrossBoardDirectWiring（不同板上端子）决定分板独立分组，或取消勾选时合并全柜器件为 1 组&lt;br&gt;• 【BUG-1 云端未同步】：CloudCabinetWiringEngine.cs:863 无视该开关，无条件按 BoardNo 强制分板，造成跨板双线主干在阶段 2 断裂！" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="130" y="914" width="980" height="72" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p2_rule" value="组内走线规则：&lt;br&gt;!useExplicitOrder &amp;&amp; normalizedRule == &quot;最短&quot; ?" style="rhombus;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="435" y="1006" width="370" height="64" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_mst" value="&lt;b&gt;分支 2A：板内最短生成树（MST）&lt;/b&gt;&lt;br&gt;按曼哈顿距离 Kruskal 建树（先限最大压线数，再补连未连通分量）&lt;br&gt;⚠ 【BUG-4 本地+云端隐患】：&lt;br&gt;未区分双线与单线，相邻两单线脚会优先互连成 1/1 死孤岛导致无法再接入主网" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="1096" width="335" height="145" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_trunk" value="&lt;b&gt;分支 2B-1：顺序路径（反S / 正S / 顺逆时针 / 自定义）— 双线主干串联&lt;/b&gt;&lt;br&gt;筛选 GetPinMaxWires &amp;gt;= 2 的主干节点 trunkPins，按顺序两两串联；&lt;br&gt;若主干某端已在阶段 1 接端子并占满，则从同一连通分量内挑选空闲主干脚择近顺延串联" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="430" y="1096" width="750" height="76" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_single_cloud" value="&lt;b&gt;分支 2B-2：单线挂接（云端实际执行路径）&lt;/b&gt;&lt;br&gt;⚠ 【BUG-2 致命根因 — 直接导致 CZ:26 -&amp;gt; CD:5】：&lt;br&gt;CloudCabinetWiringEngine.cs:930-938 在 allPins（器件+端子）中为每个单线脚找宿主：&lt;br&gt;1) 缺少 CanAutoAttachToTerminal 门禁：CD:5 因 Deg=0 &amp;lt; 2 被视为可挂载！&lt;br&gt;2) 排序只有 同板 → 双线优先 → 距离，未把「非端子器件」排在「端子」前！&lt;br&gt;→ 若单线脚 CZ:26 与 CD:5 距离更近或跨板分板使主干分离，CD:5 直接吸走 CZ:26！" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="430" y="1196" width="370" height="162" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_single_local" value="&lt;b&gt;分支 2B-2：单线挂接（本地最新源码路径）&lt;/b&gt;&lt;br&gt;已补充 CanAutoAttachToTerminal 门禁（拦住 CD:5）并增加 IsTerminal ? 1 : 0；&lt;br&gt;⚠ 【BUG-3 本地排序隐患】：&lt;br&gt;CabinetWiringEngine.cs:1150-1154 排序权重为：&lt;br&gt;同板优先 → 非端子优先 → 双线优先 → 距离&lt;br&gt;「同板」排在「非端子/双线」之前，且未优先接主干链尾端（同板仅剩单线脚或实体端子时仍有误挂风险）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="815" y="1196" width="365" height="162" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p3a" value="&lt;b&gt;阶段 3A：端子空余侧兜底桥接&lt;/b&gt;&lt;br&gt;逐颗检查端子，经过 3 道门禁拦截后才允许向未连通器件分量桥接：&lt;br&gt;• 门禁 A：禁止空端子 / 备用端子（IsEmptyTerminal）&lt;br&gt;• 门禁 B：禁止纯柜内虚拟端子（IsVirtualTerminal &amp;&amp; !IsExternalEndOccupied）&lt;br&gt;• 门禁 C：禁止已有接线或已有显式目标的虚拟端子（拦住 CD:5）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="1388" width="545" height="118" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_p3b" value="&lt;b&gt;阶段 3B：同网分支强连通兜底&lt;/b&gt;&lt;br&gt;若簇内仍存在多个彼此孤立的「端子-器件」分量，在器件脚间寻找最近联络边补连不断网：&lt;br&gt;• 绝对禁止突破单线脚 1 根上限（!AllowTwoWires &amp;&amp; Deg &amp;gt;= 1）；&lt;br&gt;• 仅在不违背跨板禁令时连接，但 allowFullDev: true 兜底时双线脚可能出现 3/2" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="625" y="1388" width="555" height="118" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4_note_loop" value="注：每块安装板组（或全柜合并组）均执行阶段 2 后，再统一进入阶段 3A → 阶段 3B 完成全簇连通推导。" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="1530" width="1125" height="38" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_r4_to_p0" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_r4" target="s4_p0" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="855" y="676"/>
+                            <mxPoint x="325" y="676"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_p0_to_p05" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p0" target="s4_p05" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_p05_to_p1" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p05" target="s4_p1" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="902" y="800"/>
+                            <mxPoint x="620" y="800"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_p1_to_p2s" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p1" target="s4_p2_split" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_p2s_to_rule" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p2_split" target="s4_p2_rule" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_rule_mst" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p2_rule" target="s4_mst" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="435" y="1038"/>
+                            <mxPoint x="222" y="1038"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="lbl_rule_mst" value="是（最短）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=10;" parent="e_rule_mst" connectable="0" vertex="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint y="-10" as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_rule_chain" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p2_rule" target="s4_trunk" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="805" y="1038"/>
+                            <mxPoint x="805" y="1076"/>
+                            <mxPoint x="805" y="1076"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="lbl_rule_chain" value="否（顺序规则/反S）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=10;" parent="e_rule_chain" connectable="0" vertex="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="45" y="-10" as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_trunk_cloud" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_trunk" target="s4_single_cloud" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="615" y="1184"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_trunk_local" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_trunk" target="s4_single_local" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="997" y="1184"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_mst_p3a" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_mst" target="s4_p3a" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="222" y="1370"/>
+                            <mxPoint x="327" y="1370"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_sc_p3a" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_single_cloud" target="s4_p3a" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="615" y="1372"/>
+                            <mxPoint x="327" y="1372"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_sl_p3a" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_single_local" target="s4_p3a" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="997" y="1372"/>
+                            <mxPoint x="327" y="1372"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_p3a_p3b" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p3a" target="s4_p3b" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_p3b_note" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_p3b" target="s4_note_loop" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="902" y="1518"/>
+                            <mxPoint x="617" y="1518"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="grp_stage5" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;strokeWidth=1.2;" parent="1" vertex="1">
+                    <mxGeometry x="40" y="1675" width="1160" height="185" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_stage5" value="&lt;b&gt;阶段五：结果后处理、图面绘制与接线检查（CadServices.StampConnectLine.cs / CadServices.WiringCheck.cs）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="1681" width="840" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="s5_tags" value="&lt;b&gt;1. 汇总 DestinationTags 与接地补挂&lt;/b&gt;&lt;br&gt;按路径规则排序 WirePairs；未上接地端子的多端共网接地网选取未满载端头挂接接地支线" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="55" y="1716" width="280" height="124" as="geometry"/>
+                </mxCell>
+                <mxCell id="s5_draw" value="&lt;b&gt;2. 图面绘制引线与去向标注&lt;/b&gt;&lt;br&gt;DrawStampPinWiringEntities&lt;br&gt;按系统设置格式在图面逐引脚绘制引线、线号、线色与相对标号去向" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="365" y="1716" width="280" height="124" as="geometry"/>
+                </mxCell>
+                <mxCell id="s5_check" value="&lt;b&gt;3. 接线检查（InspectStampWiringErrors）→ 触发用户截图报错&lt;/b&gt;&lt;br&gt;比对图面引脚引线去向与端子表 ECAD_TERMINAL_ROW 两侧去向：&lt;br&gt;图章 [CZ:26] 引线被云端画成指向 [CD:5]，但图面端子表 [CD:5] 两侧为 [ | ZWS:1]（未含 CZ:26）&lt;br&gt;→ 报错：引线/端子去向不一致 线号: 101 [CZ:26 -&amp;gt; CD:5]" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="675" y="1716" width="505" height="124" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s4_to_s5" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s4_note_loop" target="s5_tags" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="617" y="1628"/>
+                            <mxPoint x="195" y="1628"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_r1_to_s5" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s3_r1" target="s5_tags" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="20" y="607"/>
+                            <mxPoint x="20" y="1778"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="lbl_bypass" value="其余路由汇入" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=10;" parent="e_r1_to_s5" connectable="0" vertex="1">
+                    <mxGeometry x="-0.1" relative="1" as="geometry">
+                        <mxPoint x="14" as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_tags_draw" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s5_tags" target="s5_draw" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_draw_check" style="edgeStyle=orthogonalEdgeStyle;html=1;" parent="1" source="s5_draw" target="s5_check" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="grp_bug_panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#d9d9d9;strokeWidth=1.5;" parent="1" vertex="1">
+                    <mxGeometry x="1235" y="20" width="420" height="1840" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_bug_panel" value="&lt;b&gt;现场还原（线号 101）与 Bug 精确位置索引&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=13;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="30" width="390" height="28" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_scene_101" value="&lt;b&gt;一、线号 101 现场还原（为何报 CZ:26 -&amp;gt; CD:5）&lt;/b&gt;&lt;br&gt;1. 端子表配置（5 颗端子通过连片 J_CD_101_1 短接）：&lt;br&gt;• CD:1（内 IN:X2.9 | 外 CW:1）&lt;br&gt;• CD:2（内 CZ:52 | 外 GW:1）&lt;br&gt;• CD:3（内 CZ:8 | 外 MK:1）&lt;br&gt;• CD:4（内 CZ:9 | 外 QWS:1）&lt;br&gt;• CD:5（内空 (空) | 外 ZWS:1，IsExternalEndOccupied=true）&lt;br&gt;&lt;br&gt;2. 预期走线（本地测试已实现 0 报错）：&lt;br&gt;• 阶段 1：IN:X2.9→CD:1，CZ:52→CD:2，CZ:8→CD:3，CZ:9→CD:4&lt;br&gt;• 阶段 2（不勾选不同板上端子）：全柜双线主干合并串联，主干尾端尚余 1 个压线槽位，直接消化单线脚 CZ:26！CD:5 内侧空、靠连片与 CD:1..4 等电位。&lt;br&gt;&lt;br&gt;3. 实际 AutoCAD 报错链路：&lt;br&gt;点击【立即生成】走云端引擎，云端把 CZ:26 连到 CD:5 空内侧，导致主干尾没分线过来且接线检查报 CZ:26 -&amp;gt; CD:5。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=10;fontSize=11;fillColor=none;strokeColor=#8c8c8c;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="68" width="390" height="310" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_0" value="&lt;b&gt;BUG-0：主生成走云端，云端引擎未同步本地修复&lt;/b&gt;&lt;br&gt;• 触发位置：CadBridgeCommands.StampLayout.cs:193 / 1155 / 2770（设置 UseCloudDerivationAndQuota = true）&lt;br&gt;• 分发位置：CadServices.StampConnectLine.cs:1409-1421&lt;br&gt;• 云端位置：draw-mall/.../CloudCabinetWiringEngine.cs&lt;br&gt;• 说明：本地 accoreconsole 测试默认 UseCloudDerivationAndQuota=false 跑本地引擎（0 报错），而在 AutoCAD 点 UI【立即生成】走云端接口，云端仍跑旧代码。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=10;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="398" width="390" height="190" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_1" value="&lt;b&gt;BUG-1（云端未同步）：无视「不同板上端子」开关强制分板&lt;/b&gt;&lt;br&gt;• 位置：CloudCabinetWiringEngine.cs:863&lt;br&gt;• 现状：直接执行 devicePins.GroupBy(p =&amp;gt; p.BoardNo)，完全忽略 options.ForbidCrossBoardDirectWiring；&lt;br&gt;• 后果：取消勾选「不同板上端子」后，不同安装板上的双线主干仍被拆断，跨板端 CZ:26 无法在主干链尾被消化。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=10;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="608" width="390" height="195" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_2" value="&lt;b&gt;BUG-2（云端致命根因）：单线挂接缺端子门禁与非端子优先&lt;/b&gt;&lt;br&gt;• 位置：CloudCabinetWiringEngine.cs:930-938&lt;br&gt;• 现状：&lt;br&gt;1) 无 CanAutoAttachToTerminal(p) 门禁，直接拿 allPins 匹配 GetPinDeg(p) &amp;lt; GetPinMaxWires(p)；对于 CD:5（Deg=0 &amp;lt; maxWiresPerPin=2），直接判为合法空闲宿主！&lt;br&gt;2) .OrderBy(同板).ThenBy(双线优先).ThenBy(距离) 把端子和双线器件视为同等优先级（因端子 GetPinMaxWires 也返回 2）。&lt;br&gt;• 后果：只要 CD:5 距 CZ:26 比目标主干脚近，云端必把 CZ:26 挂给 CD:5，造出 [CZ:26 -&amp;gt; CD:5]！" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=10;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="823" width="390" height="270" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_3" value="&lt;b&gt;BUG-3（本地排序隐患）：同板优先权高于非端子/双线，且未优先链尾&lt;/b&gt;&lt;br&gt;• 位置：CabinetWiringEngine.cs:1150-1155（本地）；另 ConnectOrderedChain:1907-1910 同样缺 CanAutoAttachToTerminal 与 IsTerminal 排序&lt;br&gt;• 现状：本地单线挂接排序为 同板 → 非端子 → 双线 → 距离；&lt;br&gt;• 隐患：&lt;br&gt;1) 当主干某并线元件在另一块板、本板仅剩单线脚或实体端子时，因「同板优先」会优先拉向本板节点而非跨板主干尾端；&lt;br&gt;2) 未显式优先主干链尾（Deg==1 的端点）而是全主干按距离抢占。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=10;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="1113" width="390" height="260" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_4" value="&lt;b&gt;BUG-4（本地+云端 MST 隐患）：最短树未先连主干后挂单线&lt;/b&gt;&lt;br&gt;• 位置：CabinetWiringEngine.cs:1091-1107 &amp;amp; CloudCabinetWiringEngine.cs:882-896&lt;br&gt;• 现状：走线规则选「最短」时，阶段 2 退回全集边按曼哈顿距离 Kruskal 建树，且补连循环未检查 GetPinDeg &amp;lt; GetPinMaxWires；&lt;br&gt;• 后果：若两个单线端口相邻最近，会优先互连形成 1/1 满载死孤岛，主干链路进不去。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=8;fontSize=11;fillColor=none;strokeColor=#cf1322;strokeWidth=1.5;dashed=1;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="1393" width="390" height="215" as="geometry"/>
+                </mxCell>
+                <mxCell id="bug_note" value="&lt;b&gt;核对与改造建议&lt;/b&gt;&lt;br&gt;1. 请对照左图阶段 1~4 检查您期望的接线逻辑是否完全一致（特别是「阶段 2 主干串联与单线挂链尾」及「阶段 3A/3B 兜底规则」）；&lt;br&gt;2. 核对确认后，必须同步改造本地 CabinetWiringEngine.cs 与云端 CloudCabinetWiringEngine.cs（并重新部署/重启云端服务或按您确认的方案对齐），才能在 AutoCAD 立即生成中彻底消除 CZ:26 -&amp;gt; CD:5。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=10;fontSize=11;fillColor=none;strokeColor=#009688;strokeWidth=1.5;" parent="1" vertex="1">
+                    <mxGeometry x="1250" y="1628" width="390" height="210" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

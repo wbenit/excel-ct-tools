@@ -18,6 +18,9 @@ namespace ExcelAddInDemo.Controllers
 
         // 新建工程项目时的默认保存路径（留空则回退至用户桌面）
         public string DefaultProjectDirectory { get; set; } = string.Empty;
+
+        // 外部插入软件路径（如电小二 .lnk 快捷方式或 .exe 可执行文件路径）
+        public string ExternalInsertToolPath { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -141,12 +144,16 @@ namespace ExcelAddInDemo.Controllers
                         defaultProjDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
                     }
 
+                    // 4. 读取当前生效的外部插入软件路径（由用户在系统设置中配置，不硬编码默认值）
+                    string externalInsertPath = ConfigManager.Instance.Current?.Excel?.ExternalInsertToolPath?.Trim() ?? string.Empty;
+
                     // 封装并返回设置实体
                     return new AppSettingsData
                     {
                         CustomDataDirectory = customDataDir,
                         DwgLibraryDirectory = dwgLibDir,
-                        DefaultProjectDirectory = defaultProjDir
+                        DefaultProjectDirectory = defaultProjDir,
+                        ExternalInsertToolPath = externalInsertPath
                     };
                 }
                 catch (Exception ex)
@@ -176,10 +183,11 @@ namespace ExcelAddInDemo.Controllers
                 {
                     // 记录保存前的旧共享数据目录，用于判断共享目录是否切换
                     string oldDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
-                    // 提取并清洗数据目录、新库目录与项目保存目录路径
+                    // 提取并清洗数据目录、新库目录、项目保存目录与外部插入软件路径
                     string dataDir = settings.CustomDataDirectory?.Trim() ?? string.Empty;
                     string dwgLibDir = settings.DwgLibraryDirectory?.Trim() ?? string.Empty;
                     string projDir = settings.DefaultProjectDirectory?.Trim() ?? string.Empty;
+                    string externalInsertPath = settings.ExternalInsertToolPath?.Trim() ?? string.Empty;
 
                     // 先保存全局共享引导配置（customDataDirectory 与 defaultProjectDirectory）
                     bool ok = Tool.SaveGlobalSettings(dataDir, projDir);
@@ -198,6 +206,10 @@ namespace ExcelAddInDemo.Controllers
                     {
                         ConfigManager.Instance.UpdateComponentParamMatchBaseDirectory(dwgLibDir);
                     }
+
+                    // 同步持久化外部插入软件路径，并立即刷新目标进程名缓存
+                    ConfigManager.Instance.UpdateExternalInsertToolPath(externalInsertPath);
+                    ExcelServices.RefreshExternalInsertTargetProcessCache();
 
                     return true;
                 }

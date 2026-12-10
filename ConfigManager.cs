@@ -296,5 +296,26 @@ namespace ExcelAddInDemo
             // 持久化保存至磁盘配置文件
             SaveConfig(cfg);
         }
+
+        /// <summary>
+        /// 更新并持久化外部插入软件路径（支持 .lnk 快捷方式或 .exe 主程序路径）
+        /// </summary>
+        /// <param name="toolPath">外部插入软件路径</param>
+        public void UpdateExternalInsertToolPath(string toolPath)
+        {
+            // 读取当前全局配置
+            var cfg = Current ?? new AppConfig();
+            // 确保 Excel 配置节已被安全初始化
+            if (cfg.Excel == null)
+            {
+                cfg.Excel = new ExcelSettings();
+            }
+
+            // 更新外部插入软件路径
+            cfg.Excel.ExternalInsertToolPath = toolPath?.Trim() ?? string.Empty;
+
+            // 持久化保存至磁盘配置文件
+            SaveConfig(cfg);
+        }
     }
 }

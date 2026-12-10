@@ -164,6 +164,9 @@ namespace ExcelAddInDemo
 
         // 是否启用基于 WebView2 + Vue 3 的自定义业务右键菜单 (默认: true，若为 false 则完全使用 Excel 原生右键菜单)
         public bool UseCustomContextMenu { get; set; } = true;
+
+        // 外部插入软件路径（支持 .lnk 快捷方式或 .exe 程序路径，由 Ribbon 系统设置界面配置，留空则不启用）
+        public string ExternalInsertToolPath { get; set; } = string.Empty;
     }
 
     /// <summary>

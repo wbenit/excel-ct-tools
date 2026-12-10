@@ -1090,6 +1090,10 @@ namespace ExcelAddInDemo.Models
         // 是否启用“只调一次”（辅材二次导线强制按 1 计，不乘 F 列数量）
         [JsonPropertyName("onlyOnce")]
         public bool OnlyOnce { get; set; } = false;
+
+        // 单套元器件材料总价格（元，与写入 M 列单价口径一致）
+        [JsonPropertyName("singleMaterialCost")]
+        public double SingleMaterialCost { get; set; } = 0;
     }
 
     /// <summary>

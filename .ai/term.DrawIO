@@ -1,0 +1,319 @@
+<mxfile host="65bd71144e">
+    <diagram id="znSfupJ7BdE-k6ZNlIY8" name="Page-1">
+        <mxGraphModel dx="1360" dy="660" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1250" pageHeight="1300" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="grp_left" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeWidth=1.5;" vertex="1" parent="1">
+                    <mxGeometry x="20" y="30" width="250" height="1060" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_left_title" value="&lt;b&gt;自动上端子列表与落排规则&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=13;" vertex="1" parent="1">
+                    <mxGeometry x="35" y="42" width="220" height="28" as="geometry"/>
+                </mxCell>
+                <mxCell id="grp_outside" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;" vertex="1" parent="1">
+                    <mxGeometry x="35" y="135" width="220" height="215" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_outside" value="&lt;b&gt;外侧池 outsideQueue（严禁倒灌内侧）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11;" vertex="1" parent="1">
+                    <mxGeometry x="45" y="140" width="205" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="out_bus" value="小母线标号" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="175" width="190" height="36" as="geometry"/>
+                </mxCell>
+                <mxCell id="out_ext" value="每个柜外元件 标号:端号【位置】" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="225" width="190" height="42" as="geometry"/>
+                </mxCell>
+                <mxCell id="out_custom" value="自定义上端子元件（SpeSymb2Def）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="282" width="190" height="42" as="geometry"/>
+                </mxCell>
+                <mxCell id="out_gnd" value="接地符号（E/PE/S_PWF4）→ 独立进待选列表（不自动上）" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;" vertex="1" parent="1">
+                    <mxGeometry x="35" y="368" width="220" height="48" as="geometry"/>
+                </mxCell>
+                <mxCell id="grp_inside" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;dashed=1;" vertex="1" parent="1">
+                    <mxGeometry x="35" y="445" width="220" height="485" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_inside" value="&lt;b&gt;内侧池 insideQueue（无外侧时可双侧紧凑配对）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11;" vertex="1" parent="1">
+                    <mxGeometry x="45" y="452" width="205" height="34" as="geometry"/>
+                </mxCell>
+                <mxCell id="in_single_wire" value="单根线回路（remainPins==1 且 bool3==true 或命中白名单）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="495" width="190" height="52" as="geometry"/>
+                </mxCell>
+                <mxCell id="in_multi" value="各板/全柜优选双线主代表（1个/组）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="795" width="190" height="48" as="geometry"/>
+                </mxCell>
+                <mxCell id="in_single" value="需上端子的单接线端口（dC-1 个 或 全部 dC 个）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="862" width="190" height="52" as="geometry"/>
+                </mxCell>
+                <mxCell id="box_layout_rule" value="&lt;b&gt;落排配对与短接连片规则：&lt;/b&gt;&lt;br&gt;1. 若 outsideQueue 非空：外侧槽固定放外侧池，内侧槽放内侧池；&lt;br&gt;2. 若 outsideQueue 为空：内侧池双侧紧凑配对省端子；&lt;br&gt;3. 单层每侧限1线(1+1)、双层每侧限2线(2+2)，超出则紧邻加短接连片（统一 JumperGroup）。" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=8;spacingRight=8;fontSize=11;" vertex="1" parent="1">
+                    <mxGeometry x="35" y="948" width="220" height="125" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_topo" value="查找线号拓扑" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="330" y="40" width="140" height="44" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_pins" value="过滤无端号内部元件 + 按接插件公母对插拆分为物理直连子簇 pins（每子簇独立运行）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="570" y="32" width="250" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_cfg" value="读取上端子配置：&lt;br&gt;bool1 = 不同板上端子&lt;br&gt;bool2 = 母线上端子&lt;br&gt;bool3 = 单根线上端子" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="880" y="28" width="180" height="68" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_topo_pins" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_topo" target="n_pins">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_topo_pins" value="遍历线号/子簇" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_topo_pins">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_pins_cfg" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_pins" target="n_cfg">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="grp_step1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;" vertex="1" parent="1">
+                    <mxGeometry x="330" y="135" width="380" height="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_step1" value="&lt;b&gt;第一步：外侧与强制条件判定（初始化只读 netNeedTerm = false）&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11;" vertex="1" parent="1">
+                    <mxGeometry x="342" y="140" width="360" height="24" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_bus" value="bool2==true &amp;&amp; 接母线 → netNeedTerm = true" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="350" y="172" width="340" height="36" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_ext" value="接柜外（位置≠图纸默认位置 或 在外部围框内）→ netNeedTerm = true" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="350" y="218" width="340" height="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_custom" value="接自定义上端子元件（SpeSymb2Def）→ netNeedTerm = true" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="350" y="268" width="340" height="38" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_term" value="接原理图端子 → netNeedTerm = true（有显式排号如XT1:1定排号；无排号如101仅作标记）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="350" y="316" width="340" height="44" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1_gnd" value="接接地符号（E/PE/S_PWF4）→ 剥离进待选（不置 netNeedTerm）" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;" vertex="1" parent="1">
+                    <mxGeometry x="350" y="368" width="340" height="36" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_cfg_step1" style="edgeStyle=orthogonalEdgeStyle;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="n_cfg" target="grp_step1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="970" y="112"/>
+                            <mxPoint x="520" y="112"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_pins_step1" style="edgeStyle=orthogonalEdgeStyle;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="n_pins" target="grp_step1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="695" y="112"/>
+                            <mxPoint x="520" y="112"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_s1_bus" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="s1_bus" target="out_bus">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_ext" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="s1_ext" target="out_ext">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_custom" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="s1_custom" target="out_custom">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1_gnd" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="s1_gnd" target="out_gnd">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_remain" value="扣除第一步外侧元件、母线、自定义元件、原理图端子符号自身与接地符号 → 得到柜内 remainPins（此时 netNeedTerm 只读锁定）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="770" y="210" width="260" height="82" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_step1_remain" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="grp_step1" target="n_remain">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_single_chk" value="!netNeedTerm &amp;&amp; remainPins.Count == 1 ?" style="rhombus;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="785" y="330" width="230" height="72" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_remain_schk" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_remain" target="n_single_chk">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_single_rule" value="bool3 == true 或命中白名单？" style="rhombus;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="1065" y="334" width="160" height="64" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_schk_yes" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_chk" target="n_single_rule">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_schk_yes" value="是" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_schk_yes">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_single_skip" value="单根线不上端子（结束）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="1075" y="435" width="140" height="44" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_srule_no" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_rule" target="n_single_skip">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_srule_no" value="否" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_srule_no">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_srule_yes" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_rule" target="in_single_wire">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1145" y="520"/>
+                            <mxPoint x="240" y="520"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="lbl_srule_yes" value="是（写入单根线端子）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_srule_yes">
+                    <mxGeometry x="-0.4" relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_bool1_chk" value="bool1（不同板上端子）？" style="rhombus;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="805" y="445" width="190" height="66" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_schk_no" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_chk" target="n_bool1_chk">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_schk_no" value="否" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_schk_no">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_board_split" value="remainPins 按安装板号分组；&lt;br&gt;板数 &amp;gt;= 2 则 boolK = true，否则 boolK = false" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="510" y="555" width="260" height="58" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_board_merge" value="remainPins 整组作为 banPins，boolK = false" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="860" y="555" width="240" height="58" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_b1_true" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_bool1_chk" target="n_board_split">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_b1_true" value="true（勾选）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_b1_true">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_b1_false" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_bool1_chk" target="n_board_merge">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_b1_false" value="false（取消勾选）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_b1_false">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_ban_split" value="banPins 拆为单接线端（数量 dC）与允许并线端（数量 mC）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="640" y="655" width="280" height="52" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_split_ban" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_board_split" target="n_ban_split">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_split_ban" value="遍历每个板号 -&gt; banPins" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_split_ban">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_merge_ban" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_board_merge" target="n_ban_split">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_board_need" value="每板/每组独立局部变量判定（严禁改写 netNeedTerm）：&lt;br&gt;boardNeedTerm = netNeedTerm || boolK || (dC &amp;gt;= 3)" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="615" y="732" width="330" height="52" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_ban_need" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_ban_split" target="n_board_need">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_need_chk" value="boardNeedTerm == true ?" style="rhombus;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="675" y="810" width="210" height="66" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_need_chk" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_board_need" target="n_need_chk">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_no_term" value="本板/本组不上端子&lt;br&gt;（板内并线 或 单1-双-单2 / 单1-单2 直接消化，结束）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="965" y="815" width="240" height="56" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_chk_false" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_need_chk" target="n_no_term">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_chk_false" value="false" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_chk_false">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_multi_chk" value="mC &amp;gt;= 1 ?" style="rhombus;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="455" y="905" width="130" height="56" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_single_pin_chk" value="dC &amp;gt;= 1 ?" style="rhombus;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="765" y="905" width="130" height="56" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_chk_multi" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_need_chk" target="n_multi_chk">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_chk_multi" value="true（双线处理）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_chk_multi">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_chk_single" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_need_chk" target="n_single_pin_chk">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_chk_single" value="true（单线处理）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_chk_single">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_multi_pick" value="按图章锚点路径序优选第 1 个代表上端子&lt;br&gt;（其余 mC-1 个双线端全部并线串联）" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="395" y="995" width="250" height="54" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_multi_yes" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_multi_chk" target="n_multi_pick">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_multi_yes" value="是（mC &amp;gt;= 1）" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_multi_yes">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_multi_to_in" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_multi_pick" target="in_multi">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="320" y="1022"/>
+                            <mxPoint x="320" y="819"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="n_single_with_m" value="优选 1 个单口留给双线链尾消化，&lt;br&gt;其余 max(0, dC - 1) 个上端子" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="665" y="995" width="210" height="54" as="geometry"/>
+                </mxCell>
+                <mxCell id="n_single_no_m" value="无双线链可挂，&lt;br&gt;全部 dC 个单口都要上端子" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+                    <mxGeometry x="910" y="995" width="190" height="54" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_single_with_m" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_pin_chk" target="n_single_with_m">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_single_with_m" value="mC &amp;gt;= 1" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_single_with_m">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_single_no_m" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_pin_chk" target="n_single_no_m">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="lbl_single_no_m" value="mC == 0" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" connectable="0" vertex="1" parent="e_single_no_m">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_swm_to_in" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_with_m" target="in_single">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="770" y="1075"/>
+                            <mxPoint x="295" y="1075"/>
+                            <mxPoint x="295" y="888"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_snm_to_in" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="n_single_no_m" target="in_single">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1005" y="1075"/>
+                            <mxPoint x="295" y="1075"/>
+                            <mxPoint x="295" y="888"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

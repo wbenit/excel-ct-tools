@@ -118,6 +118,8 @@ namespace ExcelAddInDemo
                 catch { }
 
                 // 启动后台空闲静默预热：提前加载 WebView2 内核与物料下拉界面，彻底消除用户首次点击冷启动延迟
+                // 同时启动外部插入软件（如电小二）焦点切换守卫
+                ExcelServices.StartExternalInsertFocusGuard();
                 try
                 {
                     ExcelDna.Integration.ExcelAsyncUtil.QueueAsMacro(() =>
@@ -188,6 +190,9 @@ namespace ExcelAddInDemo
 
                 // 释放聚光灯浮窗与视口消息钩子
                 ExcelServices.DisableSpotlight();
+
+                // 停止外部插入软件焦点切换守卫
+                ExcelServices.StopExternalInsertFocusGuard();
 
                 // 彻底清理注册的右键菜单控件
                 RemoveContextMenuControls();

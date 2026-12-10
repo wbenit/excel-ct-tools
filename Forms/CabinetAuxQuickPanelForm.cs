@@ -47,6 +47,13 @@ namespace ExcelAddInDemo.Forms
         private bool _isWritingSelf = false;
         private bool _isClosingOrDisposed = false;
 
+        // 单柜分析结果缓存（供“写入当前箱柜”直接复用，避免重复计算）
+        private string _cachedWorkbookName = string.Empty;
+        private string _cachedSheetName = string.Empty;
+        private string _cachedDetName = string.Empty;
+        private CabinetScanData? _cachedScanData = null;
+        private CabinetCalcResult? _cachedResult = null;
+
         // JSON 序列化选项 (驼峰命名与大小写不敏感)
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -216,8 +223,9 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         public void OnExcelSheetCellChanged(string sheetName, int row)
         {
-            // 自身执行写入期间屏蔽二次触发；人工修改后强制重算
+            // 自身执行写入期间屏蔽二次触发；人工修改后立即失效缓存并强制重算
             if (_isClosingOrDisposed || this.IsDisposed || _isWritingSelf) return;
+            ClearAnalysisCache();
             ScheduleSelectionRefresh(forceRefresh: true);
         }
 
@@ -228,12 +236,26 @@ namespace ExcelAddInDemo.Forms
         {
             if (_isClosingOrDisposed || this.IsDisposed) return;
 
-            // 先把最新快捷参数同步给前端，再触发强制重算
+            // 先失效旧缓存并把最新快捷参数同步给前端，再触发强制重算
             SafeInvoke(() =>
             {
+                ClearAnalysisCache();
                 PushQuickParamsSnapshot();
                 ScheduleSelectionRefresh(forceRefresh: true);
             });
+        }
+
+        /// <summary>
+        /// 清空当前单柜分析缓存，确保后续写入不会使用过期结果
+        /// </summary>
+        private void ClearAnalysisCache()
+        {
+            // 重置缓存上下文与计算对象引用
+            _cachedWorkbookName = string.Empty;
+            _cachedSheetName = string.Empty;
+            _cachedDetName = string.Empty;
+            _cachedScanData = null;
+            _cachedResult = null;
         }
 
         /// <summary>
@@ -283,6 +305,7 @@ namespace ExcelAddInDemo.Forms
                     // 清空缓存并向前端推送友好空状态提示
                     _lastSheetName = string.Empty;
                     _lastDetName = string.Empty;
+                    ClearAnalysisCache();
                     PostWebMessageSafe(JsonSerializer.Serialize(new
                     {
                         action = "selectionState",
@@ -309,9 +332,27 @@ namespace ExcelAddInDemo.Forms
                     context = ctx
                 }, JsonOptions));
 
-                // 4. 加载最新规则并执行单柜全量计算推导
+                // 4. 加载最新规则并执行单柜全量计算推导（同时保留扫描数据供写入复用）
                 var rules = ExcelServices.LoadQuotationRules();
-                var result = _controller.AnalyzeSingleCabinet(ctx.SheetName, ctx.DetName, rules);
+                var result = _controller.AnalyzeSingleCabinetWithScanData(ctx.SheetName, ctx.DetName, rules, out var scanData);
+
+                // 写入或清空分析缓存（绑定当前工作簿、工作表与 DetName）
+                string activeWbName = string.Empty;
+                try { activeWbName = ExcelDnaSafeAccessor.GetApplication()?.ActiveWorkbook?.Name ?? string.Empty; } catch { }
+                if (result != null && scanData != null)
+                {
+                    // 缓存本次扫描与推导结果
+                    _cachedWorkbookName = activeWbName;
+                    _cachedSheetName = ctx.SheetName;
+                    _cachedDetName = ctx.DetName;
+                    _cachedScanData = scanData;
+                    _cachedResult = result;
+                }
+                else
+                {
+                    // 分析失败时清空缓存
+                    ClearAnalysisCache();
+                }
 
                 // 5. 将上下文、全量计算结果与快捷参数一并推送前端瀑布流渲染
                 PostWebMessageSafe(JsonSerializer.Serialize(new
@@ -425,6 +466,8 @@ namespace ExcelAddInDemo.Forms
                     rules.General.WireDirectToAux = wireDirectToAux;
                     rules.General.MergeCopperBusbar = mergeCopperBusbar;
                     ExcelServices.SaveQuotationRules(rules, notifyQuickPanel: false);
+                    // 参数已变更，先失效旧分析缓存
+                    ClearAnalysisCache();
 
                     PostWebMessageSafe(JsonSerializer.Serialize(new
                     {
@@ -475,8 +518,21 @@ namespace ExcelAddInDemo.Forms
                         _isWritingSelf = true;
                         try
                         {
+                            // 加载规则并校验当前是否命中可复用的分析缓存
                             var rules = ExcelServices.LoadQuotationRules();
-                            var res = _controller.WriteSingleCabinet(sheetName, detName, rules);
+                            string activeWbName = string.Empty;
+                            try { activeWbName = ExcelDnaSafeAccessor.GetApplication()?.ActiveWorkbook?.Name ?? string.Empty; } catch { }
+                            bool canReuseCache = _cachedScanData != null &&
+                                                 _cachedResult != null &&
+                                                 string.Equals(_cachedWorkbookName, activeWbName, StringComparison.OrdinalIgnoreCase) &&
+                                                 string.Equals(_cachedSheetName, sheetName, StringComparison.OrdinalIgnoreCase) &&
+                                                 string.Equals(_cachedDetName, detName, StringComparison.OrdinalIgnoreCase);
+
+                            // 命中缓存时直接复用扫描与计算结果，否则回退正常重算写入
+                            var res = canReuseCache
+                                ? _controller.WriteSingleCabinet(sheetName, detName, rules, _cachedScanData, _cachedResult)
+                                : _controller.WriteSingleCabinet(sheetName, detName, rules);
+
                             PostWebMessageSafe(JsonSerializer.Serialize(new
                             {
                                 action = "writeResult",
@@ -485,10 +541,10 @@ namespace ExcelAddInDemo.Forms
                                 message = res.Message
                             }, JsonOptions));
 
-                            // 写入成功后立即刷新一次最新计算结果与回写位置
+                            // 写入成功后清空行号缓存（防止增删行导致旧行号失效），且不再重复执行全量分析
                             if (res.Success)
                             {
-                                ExecuteResolveAndAnalyze(force: true);
+                                ClearAnalysisCache();
                             }
                         }
                         catch (Exception exWrite)

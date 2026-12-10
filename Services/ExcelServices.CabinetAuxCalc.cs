@@ -2038,7 +2038,9 @@ namespace ExcelAddInDemo
                         UnitLaborCost = matchedScheme.LaborCost,
                         LaborCost = circuitLaborCost,
                         // 传递“只调一次”标记供前端展示与跨门根数汇总口径统一
-                        OnlyOnce = matchedScheme.OnlyOnce
+                        OnlyOnce = matchedScheme.OnlyOnce,
+                        // 传递方案单套元器件总价格供前端卡片与明细表展示
+                        SingleMaterialCost = Math.Round(matchedScheme.TotalMaterialCost, 2)
                     });
 
                     // 记录二次元件组 Excel 回填参数 (仅对通过 AF 列第 32 列绑定了图号的行执行精准回写)
@@ -3361,7 +3363,9 @@ namespace ExcelAddInDemo
         public static (bool Success, string CabinetName, string Message) WriteSingleCabinetAuxAndShell(
             Worksheet ws,
             string detName,
-            QuotationRules rules)
+            QuotationRules rules,
+            CabinetScanData? cachedScanData = null,
+            CabinetCalcResult? cachedResult = null)
         {
             // 基础空值防御校验
             if (ws == null || string.IsNullOrWhiteSpace(detName))
@@ -3372,16 +3376,16 @@ namespace ExcelAddInDemo
 
             try
             {
-                // 扫描目标箱柜的元器件区域与行号信息并透传规则配置
-                var scanData = ScanCabinetData(ws, detName, rules);
+                // 优先复用已缓存的扫描数据与计算结果，避免写入前重复计算
+                var scanData = cachedScanData ?? ScanCabinetData(ws, detName, rules);
                 if (scanData == null)
                 {
                     // 扫描失败返回明确提示信息
                     return (false, string.Empty, $"未找到箱柜【{detName}】的有效数据或锚点定义。");
                 }
 
-                // 执行壳体、铜排、辅材与装配人工费的智能推导
-                var result = CalculateCabinetAuxAndShell(scanData, rules);
+                // 若已有有效计算结果则直接复用，否则执行智能推导
+                var result = cachedResult ?? CalculateCabinetAuxAndShell(scanData, rules);
                 if (result == null)
                 {
                     // 推导失败提示

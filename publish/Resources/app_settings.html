@@ -236,6 +236,27 @@
         </div>
       </div>
 
+      <!-- 设置项 4: 外部插入软件路径（如电小二） -->
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-badge">4</span>
+          <span class="section-title">外部插入软件路径（如电小二）</span>
+        </div>
+        <div class="input-row">
+          <el-input
+            v-model="form.externalInsertToolPath"
+            placeholder="请选择电小二快捷方式（.lnk）或主程序（.exe）路径，留空则不启用"
+            clearable
+          ></el-input>
+          <el-button type="primary" plain @click="selectExternalInsertTool">
+            📁 浏览...
+          </el-button>
+        </div>
+        <div class="section-hint">
+          配置后，在【元件汇总表】单行数据区切换至该软件时自动将光标对齐至 A 列，防止插入列错位（选中多行时不触发）。
+        </div>
+      </div>
+
       <!-- 底部操作按钮栏 -->
       <div class="footer-bar">
         <el-button @click="cancel">取消</el-button>
@@ -257,7 +278,8 @@
         const form = reactive({
           customDataDirectory: '',
           dwgLibraryDirectory: '',
-          defaultProjectDirectory: ''
+          defaultProjectDirectory: '',
+          externalInsertToolPath: ''
         });
 
         // 提交保存 loading 状态
@@ -289,6 +311,7 @@
                   form.customDataDirectory = d.customDataDirectory || '';
                   form.dwgLibraryDirectory = d.dwgLibraryDirectory || '';
                   form.defaultProjectDirectory = d.defaultProjectDirectory || '';
+                  form.externalInsertToolPath = d.externalInsertToolPath || '';
                   reportActualHeight();
                 }
                 // 数据目录选定回调
@@ -306,6 +329,10 @@
                 // 项目保存目录选定回调
                 else if (res.action === 'setProjectDirectory') {
                   form.defaultProjectDirectory = res.path || '';
+                }
+                // 外部插入软件路径选定回调
+                else if (res.action === 'setExternalInsertTool') {
+                  form.externalInsertToolPath = res.path || '';
                 }
                 // 保存结果处理
                 else if (res.action === 'saveSettingsResult') {
@@ -365,6 +392,11 @@
           postToCSharp({ action: 'resetProjectDirectoryToDesktop' });
         };
 
+        // 浏览选择外部插入软件路径
+        const selectExternalInsertTool = () => {
+          postToCSharp({ action: 'selectExternalInsertTool' });
+        };
+
         // 提交保存设置
         const saveSettings = () => {
           saving.value = true;
@@ -373,7 +405,8 @@
             data: {
               customDataDirectory: form.customDataDirectory,
               dwgLibraryDirectory: form.dwgLibraryDirectory,
-              defaultProjectDirectory: form.defaultProjectDirectory
+              defaultProjectDirectory: form.defaultProjectDirectory,
+              externalInsertToolPath: form.externalInsertToolPath
             }
           });
         };
@@ -390,6 +423,7 @@
           selectDwgLibraryDirectory,
           selectProjectDirectory,
           resetProjectDirectoryToDesktop,
+          selectExternalInsertTool,
           saveSettings,
           cancel
         };

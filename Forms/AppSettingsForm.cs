@@ -259,6 +259,11 @@ namespace ExcelAddInDemo.Forms
                             SelectDirectoryFolder("选择新建项目默认保存目录", "setProjectDirectory");
                             break;
 
+                        // 浏览选择外部插入软件路径（支持 .lnk 快捷方式与 .exe 可执行文件）
+                        case "selectExternalInsertTool":
+                            SelectExternalInsertToolFile();
+                            break;
+
                         // 快捷重置新建项目目录为桌面
                         case "resetProjectDirectoryToDesktop":
                             // 提取系统桌面物理路径
@@ -385,6 +390,48 @@ namespace ExcelAddInDemo.Forms
                 }
             });
             // 标记单线程单元
+            dialogThread.SetApartmentState(System.Threading.ApartmentState.STA);
+            dialogThread.IsBackground = true;
+            dialogThread.Start();
+        }
+
+        /// <summary>
+        /// 在独立的后台 STA 线程中弹出文件选择器，选择外部插入软件（.lnk 或 .exe）
+        /// </summary>
+        private void SelectExternalInsertToolFile()
+        {
+            // 启动独立的 STA 线程，避免阻塞 WebView2 IPC 线程
+            var dialogThread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    // 实例化 OpenFileDialog，关闭自动解引用以保留用户选择的 .lnk 快捷方式路径
+                    using var dialog = new OpenFileDialog
+                    {
+                        Title = "选择外部插入软件快捷方式或程序（如电小二）",
+                        Filter = "快捷方式或可执行程序 (*.lnk;*.exe)|*.lnk;*.exe|所有文件 (*.*)|*.*",
+                        DereferenceLinks = false,
+                        CheckFileExists = true
+                    };
+
+                    // 弹出模态文件选择框并回传选中路径
+                    if (dialog.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.FileName))
+                    {
+                        string chosenFile = dialog.FileName;
+                        var msg = new { action = "setExternalInsertTool", path = chosenFile };
+                        SafeInvoke(() =>
+                        {
+                            PostWebMessageSafe(JsonSerializer.Serialize(msg, JsonOptions));
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // 静默记录异常日志
+                    LogHelper.WriteLog($"[AppSettingsForm] 选择外部插入软件异常: {ex.Message}");
+                }
+            });
+            // 必须设置为 STA 模式
             dialogThread.SetApartmentState(System.Threading.ApartmentState.STA);
             dialogThread.IsBackground = true;
             dialogThread.Start();

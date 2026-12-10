@@ -721,7 +721,9 @@
                 <span>套数: <b>{{ sec.quantity }}</b> | 跨门: <b>{{ sec.crossDoorCount }}</b> 根</span>
                 <span>总长: <b style="color: #009688">{{ sec.totalWireLength }} 米</b></span>
               </div>
-              <div class="compact-row-bottom">
+              <!-- 金额汇总行：展示单套元件、线费与工费（支持窄屏自动换行） -->
+              <div class="compact-row-bottom" style="flex-wrap: wrap; gap: 4px 10px">
+                <span>单套元件: <b style="color: #0f766e">¥ {{ sec.singleMaterialCost ?? 0 }}</b></span>
                 <span>线费: <b style="color: #d97706">¥ {{ sec.wireCost }}</b></span>
                 <span>工费: <b style="color: #0284c7">¥ {{ sec.laborCost }}</b></span>
               </div>

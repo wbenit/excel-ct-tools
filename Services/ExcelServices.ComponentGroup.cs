@@ -167,6 +167,13 @@ namespace ExcelAddInDemo
                         continue;
                     }
 
+                    // 跳过已生成的二次元件组行，避免混入沙盒一次元件列表
+                    if (config != null && !string.IsNullOrWhiteSpace(config.DefaultCategoryText) &&
+                        string.Equals(eleName, config.DefaultCategoryText, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
                     int.TryParse(rawQty, out int eleNums);
                     if (eleNums <= 0) eleNums = 1;
 
@@ -605,8 +612,8 @@ namespace ExcelAddInDemo
             int colEnd = Math.Max(31, Math.Max(map.CurrentCol, Math.Max(map.PolesCol, map.AppendixCol)));
             int totalCols = colEnd - colStart + 1;
 
-            // 记录本分类表累计物理插入的新行数
-            int totalInsertedRowsInSheet = 0;
+            // 记录本分类表是否发生过物理删行或插行
+            bool hasRowStructureChanged = false;
             int totalCabinetsToProcess = targetCabinets.Count;
 
             // 倒序遍历箱柜 (自底向上处理箱柜，下方箱柜插行绝对不影响上方箱柜的物理行号)
@@ -635,10 +642,10 @@ namespace ExcelAddInDemo
                 dynamic range = sheet.Range[sheet.Cells[compStartRow, colStart], sheet.Cells[compEndRow, colEnd]];
                 object[,] data = ConvertTo2DArray(range.Value2, totalRows, totalCols);
 
-                // 1. 内存中提取该箱柜的一次元件列表
+                // 1. 内存中提取该箱柜的一次元件列表，并分离出已有二次元件组行号
                 var components = new List<EleComponentDto>();
-                var existingGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                int lastUsedIndex = 0;
+                var existingGroupRowIndices = new List<int>();
+                int lastPrimaryRowIndex = 0;
 
                 // 计算各属性列在二维数组中的相对索引
                 int nameRel = map.NameCol - colStart + 1;
@@ -660,16 +667,25 @@ namespace ExcelAddInDemo
                     string eleTripping = data[r, tripRel]?.ToString()?.Trim() ?? "";
                     string eleAppendix = data[r, appRel]?.ToString()?.Trim() ?? "";
 
-                    // 收集已有型号用于二次元件组查重
-                    if (!string.IsNullOrEmpty(eleNorms))
-                    {
-                        existingGroupNames.Add(eleNorms);
-                    }
-
                     // 跳过空白行
                     if (string.IsNullOrEmpty(eleName) && string.IsNullOrEmpty(eleNorms)) continue;
 
-                    lastUsedIndex = r;
+                    // 识别已有二次元件组行（B列等于默认类别标识“元件组”）
+                    if (!string.IsNullOrWhiteSpace(config.DefaultCategoryText) &&
+                        string.Equals(eleName, config.DefaultCategoryText, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 记录该旧二次元件组行的物理行号，不将其混入一次元件列表
+                        existingGroupRowIndices.Add(compStartRow + r - 1);
+                        // 若未开启去重覆盖，旧行不会被删除，需保留其行尾占位避免后续写入覆盖
+                        if (!config.EnableDeduplication)
+                        {
+                            lastPrimaryRowIndex = compStartRow + r - 1;
+                        }
+                        continue;
+                    }
+
+                    // 更新最后一个一次元件的物理行号
+                    lastPrimaryRowIndex = compStartRow + r - 1;
                     int.TryParse(rawQty, out int eleNums);
                     if (eleNums <= 0) eleNums = 1;
 
@@ -686,36 +702,47 @@ namespace ExcelAddInDemo
                     });
                 }
 
-                // 2. 评估规则管道并按开关执行名称查重
-                var poolResults = PipelineEvaluator.EvaluateRulesWithResourcePool(
+                // 2. 评估规则管道：开启去重更新模式时，先清理旧二次元件组再写入最新结果，确保错误数量或旧组可被正确替换
+                var matchedList = PipelineEvaluator.EvaluateRulesWithResourcePool(
                     activeRules,
                     components,
                     out _,
                     out _,
                     config.SmartMatchGroups);
-                var matchedList = new List<RuleMatchResult>();
 
-                foreach (var match in poolResults)
+                // 开启去重更新模式且箱柜内存在旧二次元件组行时，先自底向上删除旧行
+                if (config.EnableDeduplication && existingGroupRowIndices.Count > 0)
                 {
-                    if (config.EnableDeduplication && existingGroupNames.Contains(match.TargetGroup))
+                    // 倒序整行删除旧二次元件组，防止上方行号偏移影响下方待删行
+                    for (int gIdx = existingGroupRowIndices.Count - 1; gIdx >= 0; gIdx--)
                     {
-                        result.SkippedDuplicateCount++;
-                        result.Details.Add($"[{sheetName}] 箱柜 [{k}] 已存在元件组 [{match.TargetGroup}]，已自动跳过重复插入。");
-                        continue;
+                        int delRow = existingGroupRowIndices[gIdx];
+                        // 执行上移删行 (-4162: xlUp)
+                        sheet.Rows[delRow].Delete(-4162); // --硬编码: xlUp--
+                        // 同步更新小计行与终止行边界
+                        subsumRow--;
+                        compEndRow--;
+                        // 若被删旧行位于最后一个一次元件上方，同步下调一次元件末尾行号
+                        if (lastPrimaryRowIndex > delRow)
+                        {
+                            lastPrimaryRowIndex--;
+                        }
                     }
-                    matchedList.Add(match);
+                    // 标记本工作表行结构已变更，需刷新定义名称与缓存
+                    hasRowStructureChanged = true;
+                    result.Details.Add($"[{sheetName}] 箱柜 [{k}] 已清理 {existingGroupRowIndices.Count} 条旧二次元件组记录，准备写入最新匹配结果。");
                 }
 
                 // 若未命中任何新规则则计入已处理箱柜并继续下一台
                 if (matchedList.Count == 0)
                 {
-                    result.Details.Add($"[{sheetName}] 箱柜 [{k}] 未匹配到任何新的二次元件组规则。");
+                    result.Details.Add($"[{sheetName}] 箱柜 [{k}] 未匹配到任何二次元件组规则。");
                     result.ProcessedCabinets++;
                     continue;
                 }
 
                 // 3. 规则 6: 元件组放在元器件最下方，优先复用现有空行，仅空行不足时按差额插行
-                int lastUsedRow = lastUsedIndex > 0 ? (compStartRow + lastUsedIndex - 1) : (compStartRow - 1);
+                int lastUsedRow = lastPrimaryRowIndex > 0 ? lastPrimaryRowIndex : (compStartRow - 1);
                 int availableEmptyRows = Math.Max(0, compEndRow - lastUsedRow);
                 int reqCount = matchedList.Count;
 
@@ -727,7 +754,8 @@ namespace ExcelAddInDemo
                     insertRange.EntireRow.Insert(-4121); // --硬编码: xlShiftDown--
                     subsumRow += rowsToInsert;
                     compEndRow = subsumRow - 1;
-                    totalInsertedRowsInSheet += rowsToInsert;
+                    // 标记本工作表行结构已变更
+                    hasRowStructureChanged = true;
                 }
 
                 // 4. 规则 7: 二维数组矩阵一次性批量写入二次元件组
@@ -790,8 +818,8 @@ namespace ExcelAddInDemo
                 result.ProcessedCabinets++;
             }
 
-            // 5. 仅当本表实际产生过物理插行时，刷新本表定义名称并失效缓存
-            if (totalInsertedRowsInSheet > 0)
+            // 5. 仅当本表实际产生过物理删行或插行时，刷新本表定义名称并失效缓存
+            if (hasRowStructureChanged)
             {
                 progressCallback?.Invoke(Math.Min(98, progressStart + progressSpan), $"[{sheetName}] 正在校准定义名称与公式自愈...");
                 Tool.FixAndFillCabinetNamesForSheet(sheet);
