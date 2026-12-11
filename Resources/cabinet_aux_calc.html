@@ -11229,14 +11229,7 @@
                 editingSecScheme.value.groupName = layoutVal;
               }
 
-              // 3. 复制适用图名集合 (支持数组转换与字符串直接继承)
-              const rawCodes =
-                sourceScheme.applicableCodes || sourceScheme.ApplicableCodes;
-              if (Array.isArray(rawCodes) && rawCodes.length > 0) {
-                editingSecScheme.value.applicableCodes = rawCodes.join(",");
-              } else if (typeof rawCodes === "string" && rawCodes.trim()) {
-                editingSecScheme.value.applicableCodes = rawCodes.trim();
-              }
+              // 3. 保留当前编辑方案的适用图名集合 (applicableCodes)，复制时不覆盖修改
 
               // 4. 复制二次线跨门根数 (兼容数字与帕斯卡字段)
               const crossCount =
