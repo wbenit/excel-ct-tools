@@ -196,6 +196,9 @@ namespace ExcelAddInDemo
 
                 // 彻底清理注册的右键菜单控件
                 RemoveContextMenuControls();
+
+                // 清空箱柜行号快速索引缓存，彻底释放持有的 COM 探针引用
+                InvalidateCabinetRowLookupCache();
             }
             catch { }
         }
@@ -610,6 +613,13 @@ namespace ExcelAddInDemo
             {
                 // 工作簿关闭前立即取消选区防抖并释放挂起的 COM 引用
                 CancelSelectionDebounce();
+                // 清理即将关闭工作簿对应的箱柜行号索引缓存，释放 COM 探针引用
+                try
+                {
+                    string closingWbKey = Convert.ToString(wb?.FullName) ?? Convert.ToString(wb?.Name) ?? string.Empty;
+                    InvalidateCabinetRowLookupCacheByWorkbook(closingWbKey);
+                }
+                catch { }
                 // 核心防护：若开启了聚光灯，在工作簿关闭临界期立即执行安全隐匿避让，消除 COM 竞争与鼠标转圈卡顿
                 if (ExcelServices.IsSpotlightEnabled)
                 {
@@ -946,10 +956,100 @@ namespace ExcelAddInDemo
             public readonly Dictionary<int, CabinetRowAnchor> TolsumMap = new Dictionary<int, CabinetRowAnchor>();
             // 按箱柜序号 K 索引箱柜锚点 (供超链接兜底查询使用)
             public readonly Dictionary<int, CabinetRowAnchor> ByIndex = new Dictionary<int, CabinetRowAnchor>();
+            // 按箱柜序号 K 保留原始锚点模型 (仅在命中关键行准备写回时做单柜 O(1) 防漂移核验)
+            public readonly Dictionary<int, CabinetAnchorModel> AnchorModels = new Dictionary<int, CabinetAnchorModel>();
             // 当前工作表涉及箱柜锚点的最大物理行号 (用于整列选中时裁剪扫描边界)
             public int MaxRow;
             // 当前工作表首个底部明细信息行号 (用于判定超链接兜底是否位于顶部汇总区)
             public int MinDetRow = int.MaxValue;
+            // 标识本次索引是否来自缓存快照 (用于命中关键行时触发单柜实时复核)
+            public bool FromCache;
+        }
+
+        /// <summary>
+        /// 工作表箱柜行号索引缓存条目 (结合源引用比对与首尾金丝雀探针，以最多 2 次 COM 替代全表 3×N 次扫表)
+        /// </summary>
+        private sealed class CabinetLookupCacheEntry
+        {
+            // 缓存生成时间戳 (UTC)
+            public DateTime CacheTime;
+            // 构建时依赖的 Tool.GetSheetValidCabinets 列表引用 (用于 O(1) 感知外部刷新)
+            public List<KeyValuePair<int, CabinetAnchorModel>>? SourceCabinets;
+            // 构建时的源箱柜数量 (辅助防御列表内容变更)
+            public int SourceCount;
+            // 已构建完成的 O(1) 内存行号索引表
+            public SheetCabinetRowLookup Lookup = null!;
+            // 首部金丝雀探针 COM Range 与期望行号 (最小行号锚点)
+            public dynamic? FirstProbeRange;
+            public int FirstProbeRow;
+            // 尾部金丝雀探针 COM Range 与期望行号 (最大行号锚点，可即时捕获表内任意局部插删行平移)
+            public dynamic? LastProbeRange;
+            public int LastProbeRow;
+        }
+
+        // 工作表箱柜行号快速索引长效内存缓存 (按工作簿隔离复合键存储，消除大表编辑时的 3×N 扫表卡顿)
+        private static readonly Dictionary<string, CabinetLookupCacheEntry> _cabinetRowLookupCache =
+            new Dictionary<string, CabinetLookupCacheEntry>(StringComparer.OrdinalIgnoreCase);
+
+        // 箱柜行号索引缓存有效期 (与 Tool._sheetValidCabinetsCacheExpiry 保持 5 分钟一致) --硬编码: 缓存过期时间 5 分钟--
+        private static readonly TimeSpan CabinetRowLookupCacheExpiry = TimeSpan.FromMinutes(5);
+
+        /// <summary>
+        /// 主动失效箱柜行号快速索引缓存 (由 Tool.InvalidateSheetCabinetsCache 联动触发，保持多层缓存绝对一致)
+        /// </summary>
+        /// <param name="sheetName">指定工作表名称，为空则清空全簿缓存</param>
+        public static void InvalidateCabinetRowLookupCache(string? sheetName = null)
+        {
+            // 若未指定表名则清空全部工作表缓存
+            if (string.IsNullOrEmpty(sheetName))
+            {
+                _cabinetRowLookupCache.Clear();
+                return;
+            }
+
+            // 收集并移除匹配的纯表名键与工作簿隔离复合键
+            var keysToRemove = new List<string>();
+            foreach (var k in _cabinetRowLookupCache.Keys)
+            {
+                // 精准匹配纯表名或 "::表名" 后缀
+                if (string.Equals(k, sheetName, StringComparison.OrdinalIgnoreCase) ||
+                    k.EndsWith($"::{sheetName}", StringComparison.OrdinalIgnoreCase))
+                {
+                    keysToRemove.Add(k);
+                }
+            }
+
+            // 执行缓存键移除
+            foreach (var k in keysToRemove)
+            {
+                _cabinetRowLookupCache.Remove(k);
+            }
+        }
+
+        /// <summary>
+        /// 按工作簿标识精准清理箱柜行号快速索引缓存 (供工作簿关闭时及时释放 COM 探针引用)
+        /// </summary>
+        private static void InvalidateCabinetRowLookupCacheByWorkbook(string? wbKey)
+        {
+            // 校验工作簿标识非空
+            if (string.IsNullOrEmpty(wbKey)) return;
+
+            // 收集以 "wbKey::" 开头的所有工作表缓存键
+            string prefix = $"{wbKey}::";
+            var keysToRemove = new List<string>();
+            foreach (var k in _cabinetRowLookupCache.Keys)
+            {
+                if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    keysToRemove.Add(k);
+                }
+            }
+
+            // 逐一移除关闭工作簿对应的缓存条目
+            foreach (var k in keysToRemove)
+            {
+                _cabinetRowLookupCache.Remove(k);
+            }
         }
 
         /// <summary>
@@ -1013,76 +1113,123 @@ namespace ExcelAddInDemo
                 }
                 if (!hasSyncableColumn) return false;
 
-                // 2. 一次性构建当前工作表箱柜行号 O(1) 内存映射表，杜绝循环遍历 Names
+                // 2. 从高速内存缓存获取 (或按需重建) 当前工作表箱柜行号 O(1) 映射表，杜绝每次编辑全表 3×N 次扫 COM
                 var lookup = BuildSheetCabinetRowLookup(wb, sh);
                 if (lookup == null || lookup.MaxRow <= 0) return false;
 
-                // 3. 批量解析各区域内存数组并收集去重后的待同步写入队列
-                var pendingWrites = new Dictionary<(int Row, int Col), object?>();
-                var hyperlinkFallbackCache = new Dictionary<int, CabinetRowAnchor?>();
+                // 3. 批量解析各区域内存数组并收集去重后的待同步写入队列 (支持极端隐蔽漂移时自动重试 1 次)
                 var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
+                var pendingWrites = new Dictionary<(int Row, int Col), object?>();
                 bool hitCabinetSyncCell = false;
 
-                foreach (var info in areaInfos)
+                for (int attempt = 0; attempt < 2; attempt++)
                 {
-                    // 裁剪行列至当前工作表箱柜有效边界，防止整行/整列操作读取海量空单元格
-                    int effStartRow = Math.Max(1, info.StartRow);
-                    int effEndRow = Math.Min(lookup.MaxRow, info.EndRow);
-                    int effStartCol = Math.Max(2, info.StartCol);
-                    int effEndCol = Math.Min(CabinetSyncMaxColIndex, info.EndCol);
-                    if (effStartRow > effEndRow || effStartCol > effEndCol) continue;
+                    // 清空本轮待写入队列与命中状态
+                    pendingWrites.Clear();
+                    hitCabinetSyncCell = false;
+                    var hyperlinkFallbackCache = new Dictionary<int, CabinetRowAnchor?>();
+                    var verifiedCabinetIds = new HashSet<int>();
+                    bool detectedMidRowDrift = false;
 
-                    // 一次性批量读取当前有效矩形区域的 Value 到内存 (单格为标量，多格为 1-based 二维数组)
-                    object? rawBlock = ReadAreaValueBlock(
-                        sh, info.Area, info.StartRow, info.EndRow, info.StartCol, info.EndCol,
-                        effStartRow, effEndRow, effStartCol, effEndCol);
-
-                    // 逐行匹配 Sum / Det / Tolsum 锚点并收集待写入映射
-                    for (int r = effStartRow; r <= effEndRow; r++)
+                    foreach (var info in areaInfos)
                     {
-                        int rowOffset = r - effStartRow;
+                        // 裁剪行列至当前工作表箱柜有效边界，防止整行/整列操作读取海量空单元格
+                        int effStartRow = Math.Max(1, info.StartRow);
+                        int effEndRow = Math.Min(lookup.MaxRow, info.EndRow);
+                        int effStartCol = Math.Max(2, info.StartCol);
+                        int effEndCol = Math.Min(CabinetSyncMaxColIndex, info.EndCol);
+                        if (effStartRow > effEndRow || effStartCol > effEndCol) continue;
 
-                        // 优先命中顶部汇总行 (Sum -> Det / Tolsum)
-                        if (lookup.SumMap.TryGetValue(r, out var sumAnchor) ||
-                            (r < lookup.MinDetRow && TryResolveSumAnchorByHyperlink(
-                                sh, r, lookup, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix,
-                                hyperlinkFallbackCache, out sumAnchor)))
+                        // 纯内存行命中快筛：底部明细区普通元器件行 0ms 直接跳过，连 ReadAreaValueBlock COM 调用一并省去
+                        if (!HasAnyPotentialCabinetRowInRange(lookup, effStartRow, effEndRow))
                         {
-                            // 收集当前汇总行修改列对应的底部同步写入项
-                            if (CollectSumRowWrites(sumAnchor, effStartCol, effEndCol, rawBlock, rowOffset, pendingWrites))
-                            {
-                                hitCabinetSyncCell = true;
-                            }
                             continue;
                         }
 
-                        // 次选命中底部明细信息行 (Det -> Sum)
-                        if (lookup.DetMap.TryGetValue(r, out var detAnchor))
-                        {
-                            // 收集当前明细行修改列对应的顶部同步写入项
-                            if (CollectDetRowWrites(sh, r, detAnchor, effStartCol, effEndCol, rawBlock, rowOffset, pendingWrites))
-                            {
-                                hitCabinetSyncCell = true;
-                            }
-                            continue;
-                        }
+                        // 一次性批量读取当前有效矩形区域的 Value 到内存 (单格为标量，多格为 1-based 二维数组)
+                        object? rawBlock = ReadAreaValueBlock(
+                            sh, info.Area, info.StartRow, info.EndRow, info.StartCol, info.EndCol,
+                            effStartRow, effEndRow, effStartCol, effEndCol);
 
-                        // 最后命中底部总计行 F 列 (Tolsum F -> Sum F)
-                        if (lookup.TolsumMap.TryGetValue(r, out var tolsumAnchor))
+                        // 逐行匹配 Sum / Det / Tolsum 锚点并收集待写入映射
+                        for (int r = effStartRow; r <= effEndRow; r++)
                         {
-                            // 检查数量 F 列是否落在修改列区间内
-                            if (CabinetQtyColIndex >= effStartCol && CabinetQtyColIndex <= effEndCol)
+                            int rowOffset = r - effStartRow;
+
+                            // 优先命中顶部汇总行 (Sum -> Det / Tolsum)
+                            if (lookup.SumMap.TryGetValue(r, out var sumAnchor) ||
+                                (r < lookup.MinDetRow && TryResolveSumAnchorByHyperlink(
+                                    sh, r, lookup, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix,
+                                    hyperlinkFallbackCache, out sumAnchor)))
                             {
-                                hitCabinetSyncCell = true;
-                                if (tolsumAnchor.SumRow > 0)
+                                // 缓存快照命中关键行时，仅对该台箱柜做 1 次实时行号复核，杜绝极端隐蔽偏移写错行
+                                if (lookup.FromCache && !VerifySingleCabinetAnchorLive(lookup, sumAnchor, verifiedCabinetIds))
                                 {
-                                    // 提取 F 列修改值并加入写入队列
-                                    object? qtyVal = ExtractBlockCellValue(rawBlock, rowOffset, CabinetQtyColIndex - effStartCol);
-                                    pendingWrites[(tolsumAnchor.SumRow, CabinetQtyColIndex)] = qtyVal;
+                                    detectedMidRowDrift = true;
+                                    break;
+                                }
+
+                                // 收集当前汇总行修改列对应的底部同步写入项
+                                if (CollectSumRowWrites(sumAnchor, effStartCol, effEndCol, rawBlock, rowOffset, pendingWrites))
+                                {
+                                    hitCabinetSyncCell = true;
+                                }
+                                continue;
+                            }
+
+                            // 次选命中底部明细信息行 (Det -> Sum)
+                            if (lookup.DetMap.TryGetValue(r, out var detAnchor))
+                            {
+                                // 缓存快照命中关键行时，仅对该台箱柜做 1 次实时行号复核
+                                if (lookup.FromCache && !VerifySingleCabinetAnchorLive(lookup, detAnchor, verifiedCabinetIds))
+                                {
+                                    detectedMidRowDrift = true;
+                                    break;
+                                }
+
+                                // 收集当前明细行修改列对应的顶部同步写入项
+                                if (CollectDetRowWrites(sh, r, detAnchor, effStartCol, effEndCol, rawBlock, rowOffset, pendingWrites))
+                                {
+                                    hitCabinetSyncCell = true;
+                                }
+                                continue;
+                            }
+
+                            // 最后命中底部总计行 F 列 (Tolsum F -> Sum F)
+                            if (lookup.TolsumMap.TryGetValue(r, out var tolsumAnchor))
+                            {
+                                // 检查数量 F 列是否落在修改列区间内
+                                if (CabinetQtyColIndex >= effStartCol && CabinetQtyColIndex <= effEndCol)
+                                {
+                                    // 缓存快照命中关键行时，仅对该台箱柜做 1 次实时行号复核
+                                    if (lookup.FromCache && !VerifySingleCabinetAnchorLive(lookup, tolsumAnchor, verifiedCabinetIds))
+                                    {
+                                        detectedMidRowDrift = true;
+                                        break;
+                                    }
+
+                                    hitCabinetSyncCell = true;
+                                    if (tolsumAnchor.SumRow > 0)
+                                    {
+                                        // 提取 F 列修改值并加入写入队列
+                                        object? qtyVal = ExtractBlockCellValue(rawBlock, rowOffset, CabinetQtyColIndex - effStartCol);
+                                        pendingWrites[(tolsumAnchor.SumRow, CabinetQtyColIndex)] = qtyVal;
+                                    }
                                 }
                             }
                         }
+
+                        // 若本区域检测到隐藏漂移，跳出外层区域循环并立即失效重建
+                        if (detectedMidRowDrift) break;
                     }
+
+                    // 未发生漂移或已重试完毕，正常退出循环
+                    if (!detectedMidRowDrift || attempt == 1) break;
+
+                    // 失效两层缓存并强制实时重建索引后重算本轮同步
+                    Tool.InvalidateSheetCabinetsCache(sheetName);
+                    lookup = BuildSheetCabinetRowLookup(wb, sh, forceRefresh: true);
+                    if (lookup == null || lookup.MaxRow <= 0) return false;
                 }
 
                 // 4. 在外层统一关闭事件与屏幕刷新后，一次性批量写回所有目标单元格
@@ -1133,18 +1280,123 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 一次性构建当前工作表箱柜关键物理行号的 O(1) 内存索引表
+        /// 纯内存快速预判指定行区间是否可能包含任意箱柜同步关键行 (顶部汇总区、Det 明细行或 Tolsum 总计行)
+        /// </summary>
+        private static bool HasAnyPotentialCabinetRowInRange(SheetCabinetRowLookup lookup, int effStartRow, int effEndRow)
+        {
+            // 若区间触及顶部汇总区 (< MinDetRow)，可能命中 SumMap 或 A 列超链接兜底，直接放行
+            if (effStartRow < lookup.MinDetRow) return true;
+
+            // 单行编辑走 O(1) 哈希瞬查，覆盖 99% 普通元器件单元格编辑场景
+            if (effStartRow == effEndRow)
+            {
+                return lookup.DetMap.ContainsKey(effStartRow) ||
+                       lookup.TolsumMap.ContainsKey(effStartRow) ||
+                       lookup.SumMap.ContainsKey(effStartRow);
+            }
+
+            // 多行区域仅扫描区间行集合与箱柜关键行字典的较小一方
+            for (int r = effStartRow; r <= effEndRow; r++)
+            {
+                if (lookup.DetMap.ContainsKey(r) || lookup.TolsumMap.ContainsKey(r) || lookup.SumMap.ContainsKey(r))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 仅对单台命中的箱柜核验其实时 COM 行号是否仍与缓存快照一致 (最多 3 次 COM，杜绝极端隐蔽漂移写错行)
+        /// </summary>
+        private static bool VerifySingleCabinetAnchorLive(
+            SheetCabinetRowLookup lookup,
+            CabinetRowAnchor anchor,
+            HashSet<int> verifiedCabinetIds)
+        {
+            // 同批次已核验过的箱柜直接放行
+            if (!verifiedCabinetIds.Add(anchor.CabinetK)) return true;
+
+            // 查找对应的原始锚点模型 (纯整数缓存无 COM Range 时无需额外校验)
+            if (!lookup.AnchorModels.TryGetValue(anchor.CabinetK, out var model) || model == null) return true;
+
+            // 分别比对 Sum / Det / Tolsum 的实时行号是否发生偏移或失效
+            if (model.Sum != null && ResolveAnchorLiveRow(model.Sum, anchor.SumRow) != anchor.SumRow) return false;
+            if (model.Det != null && ResolveAnchorLiveRow(model.Det, anchor.DetRow) != anchor.DetRow) return false;
+            if (model.Tolsum != null && ResolveAnchorLiveRow(model.Tolsum, anchor.TolsumRow) != anchor.TolsumRow) return false;
+
+            return true;
+        }
+
+        /// <summary>
+        /// 校验缓存条目的首尾金丝雀探针是否依然有效且未发生行号平移 (最多 2 次 COM 调用)
+        /// </summary>
+        private static bool IsCacheEntryProbesHealthy(CabinetLookupCacheEntry entry)
+        {
+            // 校验首部探针 (最小行号锚点)
+            if (entry.FirstProbeRange != null)
+            {
+                int liveFirstRow = ResolveAnchorLiveRow(entry.FirstProbeRange, -1);
+                if (liveFirstRow != entry.FirstProbeRow) return false;
+            }
+
+            // 校验尾部探针 (最大行号锚点，可即时捕获表内任意局部插删行平移)
+            if (entry.LastProbeRange != null)
+            {
+                int liveLastRow = ResolveAnchorLiveRow(entry.LastProbeRange, -1);
+                if (liveLastRow != entry.LastProbeRow) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 一次性构建 (或从高速内存缓存复用) 当前工作表箱柜关键物理行号的 O(1) 内存索引表
+        /// 缓存命中时仅做 O(1) 源引用比对与最多 2 次首尾探针核验，彻底消除大表 3×N 次 COM 扫表开销
         /// </summary>
         private static SheetCabinetRowLookup? BuildSheetCabinetRowLookup(
             Microsoft.Office.Interop.Excel.Workbook wb,
-            Microsoft.Office.Interop.Excel.Worksheet sh)
+            Microsoft.Office.Interop.Excel.Worksheet sh,
+            bool forceRefresh = false)
         {
             // 校验工作表名并跳过系统保留表与报表
             string sheetName = Convert.ToString(sh.Name) ?? string.Empty;
             if (Tool.IsReservedOrReportSheet(sheetName)) return null;
 
-            // 优先使用已纳管分类表缓存高速获取箱柜锚点
+            // 构造工作簿隔离缓存键，杜绝多工作簿同名表串读
+            string wbKey = string.Empty;
+            try { wbKey = Convert.ToString(wb.FullName) ?? Convert.ToString(wb.Name) ?? string.Empty; } catch { }
+            string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
+
+            // 优先使用已纳管分类表缓存高速获取箱柜锚点 (已缓存时 0 COM)
             var validCabinets = Tool.GetSheetValidCabinets((object)sh, (object)wb);
+            bool usedFallbackNames = false;
+            var now = DateTime.UtcNow;
+
+            // 快速路径：优先校验并复用内存行号索引缓存 (0~2 次 COM 替代原先 3×N 次扫表)
+            if (!forceRefresh && _cabinetRowLookupCache.TryGetValue(cacheKey, out var cachedEntry) &&
+                (now - cachedEntry.CacheTime) < CabinetRowLookupCacheExpiry &&
+                cachedEntry.Lookup != null)
+            {
+                // 判定源箱柜集合引用与数量是否保持一致 (兜底未纳管表允许双方均为非受管空列表)
+                bool sourceMatches = validCabinets != null && validCabinets.Count > 0
+                    ? (ReferenceEquals(cachedEntry.SourceCabinets, validCabinets) && cachedEntry.SourceCount == validCabinets.Count)
+                    : (cachedEntry.SourceCabinets == null);
+
+                // 源集合一致且首尾金丝雀探针无漂移时，直接返回缓存索引表
+                if (sourceMatches)
+                {
+                    if (IsCacheEntryProbesHealthy(cachedEntry))
+                    {
+                        cachedEntry.Lookup.FromCache = true;
+                        return cachedEntry.Lookup;
+                    }
+
+                    // 检测到首尾探针漂移：立即失效两层缓存并重新拉取最新定义名称
+                    Tool.InvalidateSheetCabinetsCache(sheetName);
+                    validCabinets = Tool.GetSheetValidCabinets((object)sh, (object)wb);
+                }
+            }
 
             // 若尚未在【项目信息】登记但表内仍带有定义名称，则按单表兜底解析
             if (validCabinets == null || validCabinets.Count == 0)
@@ -1159,6 +1411,7 @@ namespace ExcelAddInDemo
                 if (!hasAnyNames) return null;
 
                 // 收集并构建当前表箱柜映射
+                usedFallbackNames = true;
                 var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
                 var rawNames = Tool.CollectAllDefinedNames(wb, sh, autoRebuildIfEmpty: false);
                 validCabinets = Tool.BuildCabinetMap(rawNames, sheetName, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix);
@@ -1167,8 +1420,32 @@ namespace ExcelAddInDemo
             // 无有效箱柜时直接返回 null
             if (validCabinets == null || validCabinets.Count == 0) return null;
 
-            var lookup = new SheetCabinetRowLookup();
+            var lookup = new SheetCabinetRowLookup { FromCache = false };
             bool cacheDrifted = false;
+
+            // 记录用于首尾金丝雀探针的最小/最大行号 COM Range 锚点
+            dynamic? firstProbeRange = null;
+            int firstProbeRow = int.MaxValue;
+            dynamic? lastProbeRange = null;
+            int lastProbeRow = 0;
+
+            // 局部辅助函数：更新首尾金丝雀探针候选锚点
+            void TrackProbe(dynamic? rangeObj, int liveRow)
+            {
+                if (rangeObj == null || liveRow <= 0) return;
+                // 捕获最小行号锚点作为首部探针
+                if (liveRow < firstProbeRow)
+                {
+                    firstProbeRow = liveRow;
+                    firstProbeRange = rangeObj;
+                }
+                // 捕获最大行号锚点作为尾部探针
+                if (liveRow > lastProbeRow)
+                {
+                    lastProbeRow = liveRow;
+                    lastProbeRange = rangeObj;
+                }
+            }
 
             foreach (var kvp in validCabinets)
             {
@@ -1178,6 +1455,11 @@ namespace ExcelAddInDemo
                 int detR = ResolveAnchorLiveRow(cab.Det, cab.DetRow);
                 int tolsumR = ResolveAnchorLiveRow(cab.Tolsum, cab.TolsumRow);
 
+                // 追踪首尾 COM 锚点作为后续 O(1) 金丝雀探针
+                TrackProbe(cab.Sum, sumR);
+                TrackProbe(cab.Det, detR);
+                TrackProbe(cab.Tolsum, tolsumR);
+
                 // 任意行号偏移即标记需要刷新缓存
                 if ((cab.SumRow > 0 && sumR > 0 && sumR != cab.SumRow) ||
                     (cab.DetRow > 0 && detR > 0 && detR != cab.DetRow) ||
@@ -1186,9 +1468,10 @@ namespace ExcelAddInDemo
                     cacheDrifted = true;
                 }
 
-                // 生成只读快照并写入序号索引
+                // 生成只读快照并写入序号索引与原始模型索引
                 var rowAnchor = new CabinetRowAnchor(kvp.Key, sumR, detR, tolsumR);
                 lookup.ByIndex[kvp.Key] = rowAnchor;
+                lookup.AnchorModels[kvp.Key] = cab;
 
                 // 注册顶部汇总行映射
                 if (sumR > 0)
@@ -1213,10 +1496,32 @@ namespace ExcelAddInDemo
                 }
             }
 
-            // 若检测到缓存行号漂移则立即失效，保证下次查询自愈对齐
+            // 若检测到缓存行号漂移则立即失效旧缓存；仅在锚点健康时写入内存复用缓存
             if (cacheDrifted)
             {
                 Tool.InvalidateSheetCabinetsCache(sheetName);
+            }
+            else
+            {
+                // 避免首尾探针指向同一对象导致重复校验
+                if (ReferenceEquals(firstProbeRange, lastProbeRange))
+                {
+                    lastProbeRange = null;
+                    lastProbeRow = 0;
+                }
+
+                // 写入工作簿隔离的 O(1) 行号索引缓存
+                _cabinetRowLookupCache[cacheKey] = new CabinetLookupCacheEntry
+                {
+                    CacheTime = now,
+                    SourceCabinets = usedFallbackNames ? null : validCabinets,
+                    SourceCount = validCabinets.Count,
+                    Lookup = lookup,
+                    FirstProbeRange = firstProbeRange,
+                    FirstProbeRow = firstProbeRange != null ? firstProbeRow : 0,
+                    LastProbeRange = lastProbeRange,
+                    LastProbeRow = lastProbeRange != null ? lastProbeRow : 0
+                };
             }
 
             return lookup;

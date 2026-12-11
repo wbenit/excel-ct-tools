@@ -866,25 +866,30 @@ namespace ExcelAddInDemo
         /// <summary>
         /// 将选中的标准物料项自动回填至当前活动行
         /// 在“元件汇总表”中：汇总表自身已内嵌所有公式，仅将本体价格填在 L 列 (本体表价)，M 列折扣补 1，绝不重写公式
+        /// 回填期间统一挂起屏幕刷新、事件广播与自动重算，并采用内存数组批量读写消除筛选状态下的卡顿
         /// </summary>
         /// <param name="item">用户选中的标准元器件物料 DTO</param>
         /// <param name="targetCell">目标单元格 COM 句柄 (为空则使用当前活动单元格)</param>
         public static bool FillSelectedComponentToActiveRow(ComponentApiDto item, dynamic? targetCell = null)
         {
+            // 校验物料实体非空
             if (item == null) return false;
 
             try
             {
+                // 获取 Excel 宿主应用程序句柄
                 dynamic? app = ExcelDna.Integration.ExcelDnaUtil.Application;
                 if (app == null) return false;
 
-                // 确定目标单元格
+                // 确定目标单元格 COM 对象
                 dynamic cell = targetCell ?? app.ActiveCell;
                 if (cell == null) return false;
 
+                // 获取目标单元格所在工作表
                 dynamic sheet = cell.Worksheet;
                 if (sheet == null) return false;
 
+                // 提取目标行物理行号并校验合法性
                 int row = Convert.ToInt32(cell.Row);
                 if (row <= 0) return false;
 
@@ -892,137 +897,246 @@ namespace ExcelAddInDemo
                 string sheetName = Convert.ToString(sheet.Name) ?? string.Empty;
                 bool isSummarySheet = string.Equals(sheetName.Trim(), ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase);
 
-                // 定义当前操作将涉及的所有列字段及是否捕获底色的映射配置
-                var targetColumns = isSummarySheet
-                    ? new (string Col, bool HasColor)[]
-                    {
-                        ("B", false), ("D", true), ("I", false), ("L", false), ("M", false),
-                        ("P", false), ("T", false), ("U", false), ("V", false), ("W", false),
-                        ("X", false), ("Y", false)
-                    }
-                    : new (string Col, bool HasColor)[]
-                    {
-                        ("B", false), ("C", true), ("D", true), ("M", false), ("W", false),
-                        ("X", false), ("Y", false), ("Z", false), ("AA", false), ("AB", false)
-                    };
+                // 记录原始宿主渲染、事件与公式重算状态，用于 finally 无损恢复
+                bool prevUpdating = true;
+                bool prevEnableEvents = true;
+                int prevCalculation = XlCalcAutomatic;
 
-                // 在修改前集中捕获涉及字段的原值与底色切片
-                var singleRowSlices = new List<RangeDeltaSlice>();
-                foreach (var itemCol in targetColumns)
+                // 挂起屏幕重绘、事件通知与自动重算，彻底消除多次写入引发的事件风暴与筛选重排卡顿
+                try { prevUpdating = app.ScreenUpdating; app.ScreenUpdating = false; } catch { }
+                try { prevEnableEvents = app.EnableEvents; app.EnableEvents = false; } catch { }
+                try { prevCalculation = (int)app.Calculation; app.Calculation = (dynamic)XlCalcManual; } catch { }
+
+                try
                 {
-                    singleRowSlices.Add(CaptureSingleCellSlice(sheet, sheetName, itemCol.Col, row, itemCol.HasColor));
-                }
+                    // 规则 7：一次性将目标行 B~Y (汇总表) 或 B~AB (分类表) 旧值整行读入内存数组 --硬编码: 模板固定列范围--
+                    string readEndCol = isSummarySheet ? "Y" : "AB";
+                    object[,]? oldRowMatrix = sheet.Range[$"B{row}:{readEndCol}{row}"].Value2 as object[,];
 
-                // 1. 回填 B 列 (标准名称)
-                if (!string.IsNullOrEmpty(item.Name))
-                {
-                    // 将标准名称写入 B 列
-                    sheet.Range[$"B{row}"].Value2 = item.Name;
-                }
-
-                // 2. 根据工作表类型执行差异化回填
-                if (isSummarySheet)
-                {
-                    // 在“元件汇总表”中：
-                    // D 列 (第 4 列) = 标准型号 (覆盖原有提示)
-                    sheet.Range[$"D{row}"].Value2 = item.Model ?? string.Empty;
-
-                    // I 列 (第 9 列) = 品牌/生产厂家
-                    sheet.Range[$"I{row}"].Value2 = item.Brand ?? string.Empty;
-
-                    // L 列 (第 12 列) = 本体表价 (汇总表自带公式计算销售单价与总价)
-                    sheet.Range[$"L{row}"].Value2 = item.Price > 0 ? (object)(double)item.Price : string.Empty;
-
-                    // 若 M 列 (本体折扣) 当前为空或 0，则默认补 1 保障公式有效
-                    string curM = Convert.ToString(sheet.Range[$"M{row}"].Value2)?.Trim() ?? string.Empty;
-                    if (string.IsNullOrEmpty(curM) || curM == "0")
+                    // 局部辅助函数：从 B 列起算的 1-based 内存行数组中安全读取指定绝对列号的旧值
+                    object? GetOldVal(int absCol)
                     {
-                        // 补齐本体折扣为 1
-                        sheet.Range[$"M{row}"].Value2 = 1;
+                        // B 列为第 2 列，在 B~endCol 数组中的列索引为 absCol - 1
+                        int idx = absCol - 1;
+                        if (oldRowMatrix != null && idx >= 1 && idx <= oldRowMatrix.GetLength(1))
+                        {
+                            // 返回内存中缓存的原始单元格值
+                            return oldRowMatrix[1, idx];
+                        }
+                        return null;
                     }
 
-                    // P 列 (第 16 列) = 备注
-                    if (!string.IsNullOrEmpty(item.Remark))
+                    // 预先计算各公共写入字段值，避免分支内重复构造
+                    object modelVal = item.Model ?? string.Empty;
+                    object brandVal = item.Brand ?? string.Empty;
+                    object priceVal = item.Price > 0 ? (object)(double)item.Price : string.Empty;
+                    object currentVal = item.Current.HasValue && item.Current.Value > 0 ? (object)item.Current.Value : string.Empty;
+                    object polesVal = item.Poles ?? string.Empty;
+                    object tripVal = item.Tripping ?? string.Empty;
+                    object param1Val = item.Param1 ?? string.Empty;
+                    object param2Val = item.Param2 ?? string.Empty;
+
+                    // 准备撤销命令切片列表 (纯内存构建，彻底省去写后再逐格回读 COM)
+                    var singleRowSlices = new List<RangeDeltaSlice>();
+
+                    // 根据工作表类型执行差异化批量回填
+                    if (isSummarySheet)
                     {
-                        // 写入备注信息至 P 列
-                        sheet.Range[$"P{row}"].Value2 = item.Remark;
+                        // 1. 回填 B 列 (标准名称，仅当物料名称非空时写入)
+                        if (!string.IsNullOrEmpty(item.Name))
+                        {
+                            // 写入标准名称并记录 B 列差量切片
+                            sheet.Range[$"B{row}"].Value2 = item.Name;
+                            singleRowSlices.Add(CreateSingleCellSlice(sheetName, $"B{row}", GetOldVal(2), item.Name));
+                        }
+
+                        // 2. 捕获 D 列原始底色，随后写入标准型号并清除底色
+                        dynamic cellD = sheet.Range[$"D{row}"];
+                        int oldColorIdxD = ComponentMatchDefaults.XlNoneColorIndex;
+                        int oldColorD = 0;
+                        try
+                        {
+                            // 读取 D 列原有底色索引与 RGB 值
+                            oldColorIdxD = (int)cellD.Interior.ColorIndex;
+                            oldColorD = (int)cellD.Interior.Color;
+                        }
+                        catch { }
+
+                        // 写入 D 列标准型号并清除淡黄底色 (xlNone)
+                        cellD.Value2 = modelVal;
+                        bool clearedDColor = false;
+                        try
+                        {
+                            // 重置 D 列背景为无填充
+                            cellD.Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
+                            clearedDColor = true;
+                        }
+                        catch { }
+
+                        // 记录 D 列值与底色差量切片
+                        singleRowSlices.Add(new RangeDeltaSlice
+                        {
+                            SheetName = sheetName,
+                            RangeAddress = $"D{row}",
+                            OldValues = new object[,] { { GetOldVal(4)! } },
+                            NewValues = new object[,] { { modelVal } },
+                            OldColorIndexes = new int[,] { { oldColorIdxD } },
+                            OldColors = new int[,] { { oldColorD } },
+                            NewColorIndexes = new int[,] { { clearedDColor ? ComponentMatchDefaults.XlNoneColorIndex : oldColorIdxD } },
+                            NewColors = new int[,] { { clearedDColor ? 0 : oldColorD } }
+                        });
+
+                        // 3. 回填 I 列 (品牌/生产厂家)
+                        sheet.Range[$"I{row}"].Value2 = brandVal;
+                        singleRowSlices.Add(CreateSingleCellSlice(sheetName, $"I{row}", GetOldVal(9), brandVal));
+
+                        // 4. 回填 L 列 (本体表价) 及条件补齐 M 列 (本体折扣为 1)
+                        object? oldMVal = GetOldVal(13);
+                        string curM = Convert.ToString(oldMVal)?.Trim() ?? string.Empty;
+                        if (string.IsNullOrEmpty(curM) || curM == "0")
+                        {
+                            // 规则 7：L/M 两列合并为单次数组写入，绝不触碰其他公式列
+                            object[,] lmNew = new object[1, 2] { { priceVal, 1 } };
+                            sheet.Range[$"L{row}:M{row}"].Value2 = lmNew;
+                            singleRowSlices.Add(new RangeDeltaSlice
+                            {
+                                SheetName = sheetName,
+                                RangeAddress = $"L{row}:M{row}",
+                                OldValues = new object[1, 2] { { GetOldVal(12)!, oldMVal! } },
+                                NewValues = lmNew
+                            });
+                        }
+                        else
+                        {
+                            // M 列已有有效折扣，仅写入 L 列本体表价，保护 M 列原值或公式
+                            sheet.Range[$"L{row}"].Value2 = priceVal;
+                            singleRowSlices.Add(CreateSingleCellSlice(sheetName, $"L{row}", GetOldVal(12), priceVal));
+                        }
+
+                        // 5. 回填 P 列 (备注，仅当非空时写入)
+                        if (!string.IsNullOrEmpty(item.Remark))
+                        {
+                            // 写入备注并记录 P 列切片
+                            sheet.Range[$"P{row}"].Value2 = item.Remark;
+                            singleRowSlices.Add(CreateSingleCellSlice(sheetName, $"P{row}", GetOldVal(16), item.Remark));
+                        }
+
+                        // 6. 规则 7：一次性批量写入 T~Y 连续 6 列参数 (电流/极数/脱扣/附件置空/参数1/参数2)
+                        object[,] tyNew = new object[1, 6] { { currentVal, polesVal, tripVal, string.Empty, param1Val, param2Val } };
+                        object[,] tyOld = new object[1, 6] { { GetOldVal(20)!, GetOldVal(21)!, GetOldVal(22)!, GetOldVal(23)!, GetOldVal(24)!, GetOldVal(25)! } };
+                        sheet.Range[$"T{row}:Y{row}"].Value2 = tyNew;
+
+                        // 记录 T~Y 整块差量切片
+                        singleRowSlices.Add(new RangeDeltaSlice
+                        {
+                            SheetName = sheetName,
+                            RangeAddress = $"T{row}:Y{row}",
+                            OldValues = tyOld,
+                            NewValues = tyNew
+                        });
+                    }
+                    else
+                    {
+                        // 在【常规分类明细表】中执行连续区间批量回填：
+                        // 1. 捕获 C 列与 D 列原始底色快照 (供撤销精准还原)
+                        int oldColorIdxC = ComponentMatchDefaults.XlNoneColorIndex;
+                        int oldColorC = 0;
+                        int oldColorIdxD = ComponentMatchDefaults.XlNoneColorIndex;
+                        int oldColorD = 0;
+                        try
+                        {
+                            // 读取 C 列原始底色
+                            dynamic cellC = sheet.Range[$"C{row}"];
+                            oldColorIdxC = (int)cellC.Interior.ColorIndex;
+                            oldColorC = (int)cellC.Interior.Color;
+                            // 读取 D 列原始底色
+                            dynamic cellD = sheet.Range[$"D{row}"];
+                            oldColorIdxD = (int)cellD.Interior.ColorIndex;
+                            oldColorD = (int)cellD.Interior.Color;
+                        }
+                        catch { }
+
+                        // 2. 规则 7：合并写入 B~D (或 C~D) 连续列区间 (名称/型号/厂家)
+                        if (!string.IsNullOrEmpty(item.Name))
+                        {
+                            // 名称非空时，B/C/D 三列合并为单次数组写入
+                            sheet.Range[$"B{row}:D{row}"].Value2 = new object[1, 3] { { item.Name, modelVal, brandVal } };
+                            singleRowSlices.Add(CreateSingleCellSlice(sheetName, $"B{row}", GetOldVal(2), item.Name));
+                        }
+                        else
+                        {
+                            // 名称为空时保留 B 列原值，仅合并写入 C/D 两列
+                            sheet.Range[$"C{row}:D{row}"].Value2 = new object[1, 2] { { modelVal, brandVal } };
+                        }
+
+                        // 3. 批量清除 C~D 列可能残留的标记底色 (1 次 COM 替代 2 次)
+                        bool clearedCdColor = false;
+                        try
+                        {
+                            // 合并重置 C 列与 D 列背景为无填充
+                            sheet.Range[$"C{row}:D{row}"].Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
+                            clearedCdColor = true;
+                        }
+                        catch { }
+
+                        // 记录 C~D 区域值与底色差量切片
+                        singleRowSlices.Add(new RangeDeltaSlice
+                        {
+                            SheetName = sheetName,
+                            RangeAddress = $"C{row}:D{row}",
+                            OldValues = new object[1, 2] { { GetOldVal(3)!, GetOldVal(4)! } },
+                            NewValues = new object[1, 2] { { modelVal, brandVal } },
+                            OldColorIndexes = new int[1, 2] { { oldColorIdxC, oldColorIdxD } },
+                            OldColors = new int[1, 2] { { oldColorC, oldColorD } },
+                            NewColorIndexes = new int[1, 2]
+                            {
+                                {
+                                    clearedCdColor ? ComponentMatchDefaults.XlNoneColorIndex : oldColorIdxC,
+                                    clearedCdColor ? ComponentMatchDefaults.XlNoneColorIndex : oldColorIdxD
+                                }
+                            },
+                            NewColors = new int[1, 2]
+                            {
+                                {
+                                    clearedCdColor ? 0 : oldColorC,
+                                    clearedCdColor ? 0 : oldColorD
+                                }
+                            }
+                        });
+
+                        // 4. 回填 M 列 (表价/本体基准价)
+                        sheet.Range[$"M{row}"].Value2 = priceVal;
+                        singleRowSlices.Add(CreateSingleCellSlice(sheetName, $"M{row}", GetOldVal(13), priceVal));
+
+                        // 5. 规则 7：一次性批量写入 W~AB 连续 6 列参数 (电流/极数/脱扣/附件置空/参数1/参数2)
+                        object[,] wabNew = new object[1, 6] { { currentVal, polesVal, tripVal, string.Empty, param1Val, param2Val } };
+                        object[,] wabOld = new object[1, 6] { { GetOldVal(23)!, GetOldVal(24)!, GetOldVal(25)!, GetOldVal(26)!, GetOldVal(27)!, GetOldVal(28)! } };
+                        sheet.Range[$"W{row}:AB{row}"].Value2 = wabNew;
+
+                        // 记录 W~AB 整块差量切片
+                        singleRowSlices.Add(new RangeDeltaSlice
+                        {
+                            SheetName = sheetName,
+                            RangeAddress = $"W{row}:AB{row}",
+                            OldValues = wabOld,
+                            NewValues = wabNew
+                        });
                     }
 
-                    // T 列 (第 20 列) = 额定电流数值
-                    sheet.Range[$"T{row}"].Value2 = item.Current.HasValue && item.Current.Value > 0 ? (object)item.Current.Value : string.Empty;
+                    // 创建单行物料回填的撤销命令并推入撤销栈
+                    string modelDesc = !string.IsNullOrWhiteSpace(item.Model) ? item.Model : item.Name;
+                    var fillCommand = new RangeDeltaCommand($"物料回填: {modelDesc}", singleRowSlices);
+                    UndoRedoManager.Instance.PushCommand(fillCommand);
 
-                    // U 列 (第 21 列) = 极数 (如 "3", "4", "3P")
-                    sheet.Range[$"U{row}"].Value2 = item.Poles ?? string.Empty;
-
-                    // V 列 (第 22 列) = 脱扣方式 (如 "TM", "C", "D")
-                    sheet.Range[$"V{row}"].Value2 = item.Tripping ?? string.Empty;
-
-                    // W 列 (第 23 列) = 附件列 (重置清空，等待选附件时填入附件脱扣方式)
-                    sheet.Range[$"W{row}"].Value2 = string.Empty;
-
-                    // X 列 (第 24 列) = 扩展参数1 (如 "6kA", 结构尺寸等)
-                    sheet.Range[$"X{row}"].Value2 = item.Param1 ?? string.Empty;
-
-                    // Y 列 (第 25 列) = 扩展参数2 (如 "400V", 分类说明等)
-                    sheet.Range[$"Y{row}"].Value2 = item.Param2 ?? string.Empty;
-
-                    // 清除 D 列单元格的淡黄底色 (重置为无填充 xlNone)
-                    dynamic cellD = sheet.Range[$"D{row}"];
-                    cellD.Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
+                    return true;
                 }
-                else
+                finally
                 {
-                    // 在【常规分类明细表】中（按图片标准）：
-                    // C 列 (第 3 列) = 标准规格型号
-                    sheet.Range[$"C{row}"].Value2 = item.Model ?? string.Empty;
-
-                    // D 列 (第 4 列) = 生产厂家/品牌
-                    sheet.Range[$"D{row}"].Value2 = item.Brand ?? string.Empty;
-
-                    // M 列 (第 13 列) = 表价 (本体基准价)
-                    sheet.Range[$"M{row}"].Value2 = item.Price > 0 ? (object)(double)item.Price : string.Empty;
-
-                    // W 列 (第 23 列) = Current 额定电流
-                    sheet.Range[$"W{row}"].Value2 = item.Current.HasValue && item.Current.Value > 0 ? (object)item.Current.Value : string.Empty;
-
-                    // X 列 (第 24 列) = Poles 极数 (如 "3", "4", "1P")
-                    sheet.Range[$"X{row}"].Value2 = item.Poles ?? string.Empty;
-
-                    // Y 列 (第 25 列) = trip 脱扣方式 (如 "D", "C")
-                    sheet.Range[$"Y{row}"].Value2 = item.Tripping ?? string.Empty;
-
-                    // Z 列 (第 26 列) = Accessory 附件 (置空，等待选附件时填入)
-                    sheet.Range[$"Z{row}"].Value2 = string.Empty;
-
-                    // AA 列 (第 27 列) = BlockName 块名/扩展参数1
-                    sheet.Range[$"AA{row}"].Value2 = item.Param1 ?? string.Empty;
-
-                    // AB 列 (第 28 列) = BlockCategory 块类别/扩展参数2
-                    sheet.Range[$"AB{row}"].Value2 = item.Param2 ?? string.Empty;
-
-                    // 清除 C 列与 D 列的可能残留底色
-                    try
-                    {
-                        // 重置 C 列背景为无填充
-                        sheet.Range[$"C{row}"].Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
-                        // 重置 D 列背景为无填充
-                        sheet.Range[$"D{row}"].Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
-                    }
-                    catch { }
+                    // 无论是否发生异常，按序安全恢复公式计算、事件广播与屏幕刷新 (先重算再刷新屏幕，消除闪烁)
+                    try { app.Calculation = (dynamic)prevCalculation; } catch { }
+                    try { app.EnableEvents = prevEnableEvents; } catch { }
+                    try { app.ScreenUpdating = prevUpdating; } catch { }
                 }
-
-                // 统一补充并完成新值与新底色切片收集
-                for (int i = 0; i < targetColumns.Length; i++)
-                {
-                    FinalizeSingleCellSlice(sheet, singleRowSlices[i], targetColumns[i].HasColor);
-                }
-
-                // 创建单行物料回填的撤销命令并推入撤销栈
-                string modelDesc = !string.IsNullOrWhiteSpace(item.Model) ? item.Model : item.Name;
-                var fillCommand = new RangeDeltaCommand($"物料回填: {modelDesc}", singleRowSlices);
-                UndoRedoManager.Instance.PushCommand(fillCommand);
-
-                return true;
             }
             catch (Exception ex)
             {
@@ -1033,53 +1147,43 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 捕获单个单元格的原始差量切片数据包 (支持底色快照)
+        /// 基于内存旧值与新值快速构造单个单元格的差量切片数据包 (零额外 COM 往返)
         /// </summary>
-        private static RangeDeltaSlice CaptureSingleCellSlice(dynamic sheet, string sheetName, string col, int row, bool includeColor = false)
+        private static RangeDeltaSlice CreateSingleCellSlice(string sheetName, string rangeAddress, object? oldVal, object? newVal)
         {
-            // 获取目标单元格对象
-            dynamic cell = sheet.Range[$"{col}{row}"];
-            // 提取修改前的值
-            object oldVal = cell.Value2;
-            // 实例化切片数据对象
-            var slice = new RangeDeltaSlice
+            // 直接使用内存数组封装单格差量切片
+            return new RangeDeltaSlice
             {
                 SheetName = sheetName,
-                RangeAddress = $"{col}{row}",
-                OldValues = new object[,] { { oldVal } }
+                RangeAddress = rangeAddress,
+                OldValues = new object[,] { { oldVal! } },
+                NewValues = new object[,] { { newVal! } }
             };
-
-            // 若需捕获底色，记录原始 ColorIndex 与 Color
-            if (includeColor)
-            {
-                slice.OldColorIndexes = new int[,] { { (int)cell.Interior.ColorIndex } };
-                slice.OldColors = new int[,] { { (int)cell.Interior.Color } };
-            }
-
-            return slice;
         }
 
         /// <summary>
-        /// 封装并补充单个单元格的新值与新底色切片
+        /// 按 “+” 连接追加附件文本字段，自动消除首尾多余加号
         /// </summary>
-        private static void FinalizeSingleCellSlice(dynamic sheet, RangeDeltaSlice slice, bool includeColor = false)
+        private static string AppendWithPlusSeparator(string? existingValue, string appendValue)
         {
-            // 获取目标单元格对象
-            dynamic cell = sheet.Range[slice.RangeAddress];
-            // 写入最新的值
-            slice.NewValues = new object[,] { { cell.Value2 } };
-
-            // 若需捕获底色，记录最新 ColorIndex 与 Color
-            if (includeColor)
+            // 清洗既有文本首尾空白
+            string existingTrimmed = existingValue?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(existingTrimmed))
             {
-                slice.NewColorIndexes = new int[,] { { (int)cell.Interior.ColorIndex } };
-                slice.NewColors = new int[,] { { (int)cell.Interior.Color } };
+                // 原内容为空时直接返回追加内容
+                return appendValue;
             }
+
+            // 消除拼接处可能重复出现的半角/全角加号并返回拼接结果
+            string trimmedOld = existingTrimmed.TrimEnd('+', '＋');
+            string trimmedAppend = appendValue.TrimStart('+', '＋');
+            return $"{trimmedOld}+{trimmedAppend}";
         }
 
         /// <summary>
         /// 用户选中配套附件后：D 列追加“+附件型号”（若数量大于1则为“+附件型号*数量”）
         /// 汇总表中附件填 N 列（多附件加法公式），常规表中本体和附件在 M 列进行加法公式连加
+        /// 回填期间统一挂起屏幕刷新、事件广播与自动重算，并合并连续列读写消除卡顿
         /// </summary>
         /// <param name="attachment">选中的附件元器件物料 DTO</param>
         /// <param name="targetCell">目标单元格 COM 句柄</param>
@@ -1114,197 +1218,188 @@ namespace ExcelAddInDemo
                 string sheetName = Convert.ToString(sheet.Name) ?? string.Empty;
                 bool isSummarySheet = string.Equals(sheetName.Trim(), ComponentMatchDefaults.ComponentSummarySheetName, StringComparison.OrdinalIgnoreCase);
 
-                // 1. 获取型号所在列 (汇总表为 D 列，常规明细表为 C 列)
-                string modelCol = isSummarySheet ? "D" : "C";
-                string oldModel = Convert.ToString(sheet.Range[$"{modelCol}{row}"].Value2)?.Trim() ?? string.Empty;
-                // 若原单元格内容为初始提示词“点击查询”，则清空
-                if (string.Equals(oldModel, "点击查询", StringComparison.OrdinalIgnoreCase))
+                // 记录原始宿主渲染、事件与公式重算状态，用于 finally 无损恢复
+                bool prevUpdating = true;
+                bool prevEnableEvents = true;
+                int prevCalculation = XlCalcAutomatic;
+
+                // 挂起屏幕重绘、事件通知与自动重算，防止附件回填触发多次事件与筛选重排卡顿
+                try { prevUpdating = app.ScreenUpdating; app.ScreenUpdating = false; } catch { }
+                try { prevEnableEvents = app.EnableEvents; app.EnableEvents = false; } catch { }
+                try { prevCalculation = (int)app.Calculation; app.Calculation = (dynamic)XlCalcManual; } catch { }
+
+                try
                 {
-                    // 重置为空文本
-                    oldModel = string.Empty;
-                }
+                    // 规则 7：一次性将目标行 C~AB (分类表) 或 D~Y (汇总表) 的 Value2 整行读入内存 --硬编码: 模板固定列范围--
+                    int startAbsCol = isSummarySheet ? 4 : 3;
+                    string readAddr = isSummarySheet ? $"D{row}:Y{row}" : $"C{row}:AB{row}";
+                    object[,]? rowMatrix = sheet.Range[readAddr].Value2 as object[,];
 
-                // 附件基础型号
-                string attachModel = attachment.Model?.Trim() ?? string.Empty;
-                // 若数量大于 1，则格式化为 "附件型号*数量" (如 "MX*2")，否则保持 "附件型号"
-                string attachModelWithQty = quantity > 1 ? $"{attachModel}*{quantity}" : attachModel;
-
-                // 拼接新型号文本：“原内容+附件型号[*数量]”
-                string newModel;
-                if (string.IsNullOrEmpty(oldModel))
-                {
-                    // 原内容为空时直接作为新型号
-                    newModel = attachModelWithQty;
-                }
-                else
-                {
-                    // 消除首尾已有的加号字符，防止出现连续的 "++" 符号
-                    string trimmedOld = oldModel.TrimEnd('+', '＋');
-                    string trimmedAttach = attachModelWithQty.TrimStart('+', '＋');
-                    newModel = $"{trimmedOld}+{trimmedAttach}";
-                }
-
-                // 回填到对应型号列
-                sheet.Range[$"{modelCol}{row}"].Value2 = newModel;
-
-                // 2. 处理附件价格回填逻辑
-                decimal attachPrice = attachment.Price > 0 ? attachment.Price : 0m;
-                if (attachPrice > 0)
-                {
-                    // 格式化价格单项表达式：数量大于 1 时为 "单价*数量" (如 "336.2*2")，否则为纯单价 (如 "336.2")
-                    string priceTerm = quantity > 1 ? $"{attachPrice:0.##}*{quantity}" : $"{attachPrice:0.##}";
-
-                    if (isSummarySheet)
+                    // 局部辅助函数：从内存行数组中按绝对列号安全读取原值字符串
+                    string GetCellText(int absCol)
                     {
-                        // 在“元件汇总表”中：附件价格填入 N 列 (附件表价)，多个附件用加法公式连接
-                        string oldFormulaN = Convert.ToString(sheet.Range[$"N{row}"].Formula)?.Trim() ?? string.Empty;
-                        string oldValN = Convert.ToString(sheet.Range[$"N{row}"].Value2)?.Trim() ?? string.Empty;
-
-                        // 若此前 N 列没有任何价格数据
-                        if (string.IsNullOrEmpty(oldFormulaN) && string.IsNullOrEmpty(oldValN))
+                        // 计算相对于起始列的 1-based 索引
+                        int idx = absCol - startAbsCol + 1;
+                        if (rowMatrix != null && idx >= 1 && idx <= rowMatrix.GetLength(1))
                         {
-                            if (quantity > 1)
+                            // 转换为去首尾空白的字符串
+                            return Convert.ToString(rowMatrix[1, idx])?.Trim() ?? string.Empty;
+                        }
+                        return string.Empty;
+                    }
+
+                    // 1. 获取型号所在列 (汇总表为 D 列=4，常规明细表为 C 列=3) 并拼接新型号
+                    string modelCol = isSummarySheet ? "D" : "C";
+                    int modelAbsCol = isSummarySheet ? 4 : 3;
+                    string oldModel = GetCellText(modelAbsCol);
+
+                    // 若原单元格内容为初始提示词“点击查询”，则清空
+                    if (string.Equals(oldModel, "点击查询", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 重置为空文本
+                        oldModel = string.Empty;
+                    }
+
+                    // 格式化附件型号表达式：数量大于 1 时为 "附件型号*数量" (如 "MX*2")
+                    string attachModel = attachment.Model?.Trim() ?? string.Empty;
+                    string attachModelWithQty = quantity > 1 ? $"{attachModel}*{quantity}" : attachModel;
+                    string newModel = AppendWithPlusSeparator(oldModel, attachModelWithQty);
+
+                    // 回填到对应型号列
+                    sheet.Range[$"{modelCol}{row}"].Value2 = newModel;
+
+                    // 2. 处理附件价格回填逻辑 (仅当附件存在正单价时才读取原公式并更新)
+                    decimal attachPrice = attachment.Price > 0 ? attachment.Price : 0m;
+                    if (attachPrice > 0)
+                    {
+                        // 格式化价格单项表达式：数量大于 1 时为 "单价*数量" (如 "336.2*2")，否则为纯单价
+                        string priceTerm = quantity > 1 ? $"{attachPrice:0.##}*{quantity}" : $"{attachPrice:0.##}";
+
+                        if (isSummarySheet)
+                        {
+                            // 在“元件汇总表”中：附件价格填入 N 列 (列 14)，多个附件用加法公式连接
+                            dynamic cellN = sheet.Range[$"N{row}"];
+                            string oldFormulaN = Convert.ToString(cellN.Formula)?.Trim() ?? string.Empty;
+                            string oldValN = GetCellText(14);
+
+                            // 若此前 N 列没有任何价格数据
+                            if (string.IsNullOrEmpty(oldFormulaN) && string.IsNullOrEmpty(oldValN))
                             {
-                                // 数量大于 1 时以乘法公式写入，例如 "=336.2*2"
-                                sheet.Range[$"N{row}"].Formula = $"={priceTerm}";
+                                if (quantity > 1)
+                                {
+                                    // 数量大于 1 时以乘法公式写入，例如 "=336.2*2"
+                                    cellN.Formula = $"={priceTerm}";
+                                }
+                                else
+                                {
+                                    // 单件直接填入数值
+                                    cellN.Value2 = (double)attachPrice;
+                                }
+                            }
+                            // 若此前已有公式 (以 '=' 开头)，直接在原公式末尾累加 "+价格表达式"
+                            else if (!string.IsNullOrEmpty(oldFormulaN) && oldFormulaN.StartsWith("="))
+                            {
+                                // 拼接累加附件价格公式
+                                cellN.Formula = $"{oldFormulaN}+{priceTerm}";
+                            }
+                            // 若此前为纯数值 (例如 49)，升级为加法公式 (例如 =49+336.2*2)
+                            else
+                            {
+                                // 组合基础数值与附件价格表达式
+                                string baseNum = !string.IsNullOrEmpty(oldValN) ? oldValN : oldFormulaN;
+                                cellN.Formula = $"={baseNum}+{priceTerm}";
+                            }
+
+                            // 若 O 列 (附件折扣，列 15) 为空或 0，默认填入 1 保障内置公式有效
+                            string curO = GetCellText(15);
+                            if (string.IsNullOrEmpty(curO) || curO == "0")
+                            {
+                                // 补齐附件折扣为 1
+                                sheet.Range[$"O{row}"].Value2 = 1;
+                            }
+                        }
+                        else
+                        {
+                            // 常规分类明细表中：本体和附件在 M 列 (列 13) 连加 (如 =447.01+336.2*2)
+                            dynamic cellM = sheet.Range[$"M{row}"];
+                            string oldFormulaM = Convert.ToString(cellM.Formula)?.Trim() ?? string.Empty;
+                            string oldValM = GetCellText(13);
+
+                            // 按原有状态构造新的 M 列连加公式
+                            string newFormulaM;
+                            if (string.IsNullOrEmpty(oldFormulaM) && string.IsNullOrEmpty(oldValM))
+                            {
+                                // 原 M 列为空时直接写入 "=价格表达式"
+                                newFormulaM = $"={priceTerm}";
+                            }
+                            else if (!string.IsNullOrEmpty(oldFormulaM) && oldFormulaM.StartsWith("="))
+                            {
+                                // 已有公式时在末尾追加 "+价格表达式"
+                                newFormulaM = $"{oldFormulaM}+{priceTerm}";
                             }
                             else
                             {
-                                // 单件直接填入数值
-                                sheet.Range[$"N{row}"].Value2 = (double)attachPrice;
+                                // 原为本体纯数值时升级为连加公式
+                                string basePriceStr = !string.IsNullOrEmpty(oldValM) ? oldValM : oldFormulaM;
+                                newFormulaM = $"={basePriceStr}+{priceTerm}";
                             }
-                        }
-                        // 若此前已有公式 (以 '=' 开头)，直接在原公式末尾累加 "+价格表达式"
-                        else if (!string.IsNullOrEmpty(oldFormulaN) && oldFormulaN.StartsWith("="))
-                        {
-                            sheet.Range[$"N{row}"].Formula = $"{oldFormulaN}+{priceTerm}";
-                        }
-                        // 若此前为纯数值 (例如 49)，升级为加法公式 (例如 =49+336.2*2)
-                        else
-                        {
-                            string baseNum = !string.IsNullOrEmpty(oldValN) ? oldValN : oldFormulaN;
-                            sheet.Range[$"N{row}"].Formula = $"={baseNum}+{priceTerm}";
-                        }
 
-                        // 若 O 列 (附件折扣) 为空或 0，默认填入 1，保障表格自带内置公式计算有效
-                        string curO = Convert.ToString(sheet.Range[$"O{row}"].Value2)?.Trim() ?? string.Empty;
-                        if (string.IsNullOrEmpty(curO) || curO == "0")
-                        {
-                            sheet.Range[$"O{row}"].Value2 = 1;
+                            // 写入 M 列价格公式
+                            cellM.Formula = newFormulaM;
                         }
                     }
-                    else
+
+                    // 3. 规则 7：合并处理附件脱扣与扩展参数 1/2 连续 3 列 (汇总表 W:Y，分类明细表 Z:AB)
+                    string attachTripping = attachment.Tripping?.Trim() ?? string.Empty;
+                    string attachParam1 = attachment.Param1?.Trim() ?? string.Empty;
+                    string attachParam2 = attachment.Param2?.Trim() ?? string.Empty;
+
+                    // 仅当至少一个附件参数非空时，才执行 1 次连续 3 列数组写入
+                    if (!string.IsNullOrEmpty(attachTripping) || !string.IsNullOrEmpty(attachParam1) || !string.IsNullOrEmpty(attachParam2))
                     {
-                        // 常规分类明细表中：本体和附件在 M 列 (表价) 连加 (如 =447.01+336.2*2 或 =447.01+150+60*2)
-                        string oldFormulaM = Convert.ToString(sheet.Range[$"M{row}"].Formula)?.Trim() ?? string.Empty;
-                        string oldValM = Convert.ToString(sheet.Range[$"M{row}"].Value2)?.Trim() ?? string.Empty;
+                        // 确定三列起始绝对列号与 Range 地址 (汇总表 W=23/X=24/Y=25，分类表 Z=26/AA=27/AB=28) --硬编码: 参数列位--
+                        int baseParamCol = isSummarySheet ? 23 : 26;
+                        string paramRangeAddr = isSummarySheet ? $"W{row}:Y{row}" : $"Z{row}:AB{row}";
 
-                        string newFormulaM;
-                        // 若此前 M 列无任何数据，直接写公式 "=价格表达式"
-                        if (string.IsNullOrEmpty(oldFormulaM) && string.IsNullOrEmpty(oldValM))
-                        {
-                            newFormulaM = $"={priceTerm}";
-                        }
-                        // 若此前已有公式 (以 '=' 开头)，直接在原公式末尾连加 "+价格表达式"
-                        else if (!string.IsNullOrEmpty(oldFormulaM) && oldFormulaM.StartsWith("="))
-                        {
-                            newFormulaM = $"{oldFormulaM}+{priceTerm}";
-                        }
-                        // 若此前为本体纯数值 (如 447.01)，升级为连加公式 (如 =447.01+336.2*2)
-                        else
-                        {
-                            string basePriceStr = !string.IsNullOrEmpty(oldValM) ? oldValM : oldFormulaM;
-                            newFormulaM = $"={basePriceStr}+{priceTerm}";
-                        }
+                        // 在内存中读取旧值并按需以 “+” 拼接新值 (未变化列保留内存原值)
+                        string oldTrip = GetCellText(baseParamCol);
+                        string oldParam1 = GetCellText(baseParamCol + 1);
+                        string oldParam2 = GetCellText(baseParamCol + 2);
 
-                        // 写入 M 列公式
-                        sheet.Range[$"M{row}"].Formula = newFormulaM;
+                        // 构造 1×3 写入数组并一次性写回工作表
+                        object[,] paramNew = new object[1, 3]
+                        {
+                            {
+                                string.IsNullOrEmpty(attachTripping) ? oldTrip : AppendWithPlusSeparator(oldTrip, attachTripping),
+                                string.IsNullOrEmpty(attachParam1) ? oldParam1 : AppendWithPlusSeparator(oldParam1, attachParam1),
+                                string.IsNullOrEmpty(attachParam2) ? oldParam2 : AppendWithPlusSeparator(oldParam2, attachParam2)
+                            }
+                        };
+                        sheet.Range[paramRangeAddr].Value2 = paramNew;
                     }
-                }
 
-                // 3. 处理附件信息列回填 (汇总表填入 W 列，常规分类明细表填入 Z 列 Accessory)
-                string attachCol = isSummarySheet ? "W" : "Z";
-                // 提取当前选中附件的脱扣方式 (如 "MX", "OF", "MN" 等)
-                string attachTripping = attachment.Tripping?.Trim() ?? string.Empty;
-                if (!string.IsNullOrEmpty(attachTripping))
+                    // 4. 批量清除型号与厂家列残留底色 (汇总表仅 D 列，分类明细表合并清除 C:D 列)
+                    try
+                    {
+                        // 合并清底色范围，1 次 COM 完成重置
+                        string clearColorAddr = isSummarySheet ? $"D{row}" : $"C{row}:D{row}";
+                        sheet.Range[clearColorAddr].Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
+                    }
+                    catch { }
+
+                    return true;
+                }
+                finally
                 {
-                    // 获取当前行附件列原有内容
-                    string oldTrip = Convert.ToString(sheet.Range[$"{attachCol}{row}"].Value2)?.Trim() ?? string.Empty;
-                    if (string.IsNullOrEmpty(oldTrip))
-                    {
-                        // 若附件列为空则直接写入附件脱扣方式
-                        sheet.Range[$"{attachCol}{row}"].Value2 = attachTripping;
-                    }
-                    else
-                    {
-                        // 若已有内容则以“+”连接追加
-                        string trimmedOldTrip = oldTrip.TrimEnd('+', '＋');
-                        string trimmedAttachTrip = attachTripping.TrimStart('+', '＋');
-                        sheet.Range[$"{attachCol}{row}"].Value2 = $"{trimmedOldTrip}+{trimmedAttachTrip}";
-                    }
+                    // 无论是否发生异常，按序安全恢复公式计算、事件广播与屏幕刷新
+                    try { app.Calculation = (dynamic)prevCalculation; } catch { }
+                    try { app.EnableEvents = prevEnableEvents; } catch { }
+                    try { app.ScreenUpdating = prevUpdating; } catch { }
                 }
-
-                // 4. 处理扩展参数1与扩展参数2回填 (汇总表填入 X/Y 列，常规分类明细表填入 AA/AB 列)
-                // 确定参数1与参数2所在的目标列号 (汇总表 X/Y，分类明细表 AA/AB) --硬编码: 参数列位--
-                string colParam1 = isSummarySheet ? "X" : "AA";
-                string colParam2 = isSummarySheet ? "Y" : "AB";
-
-                // 处理扩展参数1: 若选中的附件具备 Param1，按“+”规则拼接写入参数1列
-                string attachParam1 = attachment.Param1?.Trim() ?? string.Empty;
-                if (!string.IsNullOrEmpty(attachParam1))
-                {
-                    // 获取当前行参数1列的原有单元格内容
-                    string oldParam1 = Convert.ToString(sheet.Range[$"{colParam1}{row}"].Value2)?.Trim() ?? string.Empty;
-                    if (string.IsNullOrEmpty(oldParam1))
-                    {
-                        // 原内容为空时直接写入附件扩展参数1
-                        sheet.Range[$"{colParam1}{row}"].Value2 = attachParam1;
-                    }
-                    else
-                    {
-                        // 原内容已有值时以“+”连接追加，并清洗两端多余加号
-                        string trimmedOldP1 = oldParam1.TrimEnd('+', '＋');
-                        string trimmedAttachP1 = attachParam1.TrimStart('+', '＋');
-                        // 组合写入拼接后的参数1文本
-                        sheet.Range[$"{colParam1}{row}"].Value2 = $"{trimmedOldP1}+{trimmedAttachP1}";
-                    }
-                }
-
-                // 处理扩展参数2: 若选中的附件具备 Param2，按“+”规则拼接写入参数2列
-                string attachParam2 = attachment.Param2?.Trim() ?? string.Empty;
-                if (!string.IsNullOrEmpty(attachParam2))
-                {
-                    // 获取当前行参数2列的原有单元格内容
-                    string oldParam2 = Convert.ToString(sheet.Range[$"{colParam2}{row}"].Value2)?.Trim() ?? string.Empty;
-                    if (string.IsNullOrEmpty(oldParam2))
-                    {
-                        // 原内容为空时直接写入附件扩展参数2
-                        sheet.Range[$"{colParam2}{row}"].Value2 = attachParam2;
-                    }
-                    else
-                    {
-                        // 原内容已有值时以“+”连接追加，并清洗两端多余加号
-                        string trimmedOldP2 = oldParam2.TrimEnd('+', '＋');
-                        string trimmedAttachP2 = attachParam2.TrimStart('+', '＋');
-                        // 组合写入拼接后的参数2文本
-                        sheet.Range[$"{colParam2}{row}"].Value2 = $"{trimmedOldP2}+{trimmedAttachP2}";
-                    }
-                }
-
-                // 5. 清除底色 (C 列与 D 列)
-                try
-                {
-                    // 清除型号列底色
-                    sheet.Range[$"{modelCol}{row}"].Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
-                    // 清除 D 列底色
-                    sheet.Range[$"D{row}"].Interior.ColorIndex = ComponentMatchDefaults.XlNoneColorIndex;
-                }
-                catch { }
-
-                return true;
             }
             catch (Exception ex)
             {
+                // 记录附件回填异常日志
                 LogHelper.WriteLog($"FillSelectedAttachmentToActiveRow 异常: {ex.Message}");
                 return false;
             }

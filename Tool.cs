@@ -1801,6 +1801,8 @@ namespace ExcelAddInDemo
 
             // 单向联动失效元器件行区间派生缓存，保持两层缓存一致
             ExcelServices.InvalidateCategoryRowCache(sheetName);
+            // 同步联动失效事件管理器的箱柜行号快速索引缓存，杜绝脏读
+            ExcelEventManager.InvalidateCabinetRowLookupCache(sheetName);
         }
 
         /// <summary>
@@ -1907,6 +1909,8 @@ namespace ExcelAddInDemo
 
             // 同步写入工作簿隔离缓存 (避免裸表名跨工作簿串读)
             _sheetValidCabinetsCache[cacheKey] = (now, list);
+            // 联动清理旧的事件行号索引缓存，触发下次按最新锚点重建
+            ExcelEventManager.InvalidateCabinetRowLookupCache(sheetName);
         }
 
         /// <summary>
@@ -1967,6 +1971,8 @@ namespace ExcelAddInDemo
             // 刷新缓存时间戳并仅写回工作簿隔离键
             var now = DateTime.UtcNow;
             _sheetValidCabinetsCache[cacheKey] = (now, list);
+            // 联动清理旧的事件行号索引缓存，保证新增箱柜即时生效
+            ExcelEventManager.InvalidateCabinetRowLookupCache(sheetName);
         }
 
 
