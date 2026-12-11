@@ -11287,6 +11287,16 @@
                 secBomList.value = sourceBom.map((item, idx) => {
                   const compName = item.name || item.Name || "元件";
                   const model = item.model || item.Model || "";
+                  // 提取图块分类、CAD 块名与门板标签（兼容驼峰与帕斯卡命名）
+                  const category = item.category || item.Category || "";
+                  const blockName = item.blockName || item.BlockName || "";
+                  const doorLabels = item.doorLabels || item.DoorLabels || "";
+                  // 提取门板槽位索引数组并浅拷贝防止引用共享
+                  const doorSlotIndices = Array.isArray(
+                    item.doorSlotIndices || item.DoorSlotIndices,
+                  )
+                    ? [...(item.doorSlotIndices || item.DoorSlotIndices)]
+                    : [];
                   const brand =
                     item.brand ||
                     item.Brand ||
@@ -11309,6 +11319,10 @@
                     id: Date.now() + idx,
                     name: compName,
                     model: model,
+                    category: category,
+                    blockName: blockName,
+                    doorLabels: doorLabels,
+                    doorSlotIndices: doorSlotIndices,
                     brand: brand,
                     unit: unit,
                     quantity: qty,

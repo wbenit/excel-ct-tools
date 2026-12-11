@@ -6609,6 +6609,14 @@
                 const compName = item.name || item.Name || "元件";
                 // 提取规格型号 (严格统一使用 model 字段)
                 const model = item.model || item.Model || "";
+                // 提取分类、块名与门板标签 (兼容驼峰与帕斯卡字段)
+                const category = item.category || item.Category || "";
+                const blockName = item.blockName || item.BlockName || "";
+                const doorLabels = item.doorLabels || item.DoorLabels || "";
+                // 提取门板槽位排序索引数组
+                const doorSlotIndices = Array.isArray(item.doorSlotIndices || item.DoorSlotIndices)
+                  ? [...(item.doorSlotIndices || item.DoorSlotIndices)]
+                  : [];
                 // 提取品牌
                 const brand = item.brand || item.Brand || sourceScheme.brand || sourceScheme.Brand || "";
                 // 提取单位
@@ -6622,6 +6630,10 @@
                   id: Date.now() + idx,
                   name: compName,
                   model: model,
+                  category: category,
+                  blockName: blockName,
+                  doorLabels: doorLabels,
+                  doorSlotIndices: doorSlotIndices,
                   brand: brand,
                   unit: unit,
                   quantity: qty,
