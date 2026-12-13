@@ -85,7 +85,7 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
-        /// 获取指定模块最近一次缓存的额度快照（已正式开通模块直接返回正式授权快照）
+        /// 获取指定模块最近一次缓存的额度快照（优先返回服务端最新结果，无缓存时回退本地租约）
         /// </summary>
         public PluginModuleQuotaDto? GetLatestQuota(string moduleCode)
         {
@@ -94,19 +94,23 @@ namespace ExcelAddInDemo.Auth
             if (string.IsNullOrEmpty(normalized))
                 return null;
 
-            // 若本地离线租约已明确包含该模块，直接返回正式授权状态（不消耗网络）
+            // 优先返回最近一次服务端同步的额度快照（确保后台取消授权/禁用试用立即生效）
+            if (_quotaCache.TryGetValue(normalized, out var cached))
+            {
+                return cached;
+            }
+
+            // 尚未拉取服务端状态时，回退检查本地离线租约
             if (PluginAuthService.Instance.HasFeatureModule(normalized))
             {
                 return BuildAuthorizedQuota(normalized);
             }
 
-            // 返回最近缓存的试用额度快照
-            _quotaCache.TryGetValue(normalized, out var cached);
-            return cached;
+            return null;
         }
 
         /// <summary>
-        /// 后台静默刷新指定模块的当日试用额度（不主动弹登录窗）
+        /// 后台静默刷新指定模块的当日试用额度（优先联网校验服务端实时权限，断网时回退本地离线租约）
         /// </summary>
         public async Task<PluginModuleQuotaDto?> RefreshQuotaStatusAsync(string moduleCode)
         {
@@ -114,14 +118,6 @@ namespace ExcelAddInDemo.Auth
             string normalized = NormalizeModuleCode(moduleCode);
             if (string.IsNullOrEmpty(normalized))
                 return null;
-
-            // 本地租约已正式开通该模块时直接广播正式状态并跳过网络请求
-            if (PluginAuthService.Instance.HasFeatureModule(normalized))
-            {
-                var authQuota = BuildAuthorizedQuota(normalized);
-                UpdateQuotaCache(normalized, authQuota);
-                return authQuota;
-            }
 
             // 后台静默获取登录上下文，未登录时直接返回 null 不打扰用户
             if (!PluginAuthService.Instance.TryGetAuthorizedContextNoPrompt(
@@ -162,13 +158,19 @@ namespace ExcelAddInDemo.Auth
             }
             catch
             {
-                // 后台静默查询异常不弹窗，回退展示最近一次缓存值
+                // 断网或服务不可达时，若本地离线租约仍在有效期内则回退正式状态，否则返回最近缓存
+                if (PluginAuthService.Instance.HasFeatureModule(normalized))
+                {
+                    var authQuota = BuildAuthorizedQuota(normalized);
+                    UpdateQuotaCache(normalized, authQuota);
+                    return authQuota;
+                }
                 return GetLatestQuota(normalized);
             }
         }
 
         /// <summary>
-        /// 执行前置权限与额度核验（同步调用；未登录弹登录窗，已正式授权离线放行）
+        /// 执行前置权限与额度核验（联网优先实时校验服务端权限；仅断网/超时且本地租约有效时离线降级放行）
         /// </summary>
         public PluginModuleQuotaDto GetQuotaStatusForCheck(string moduleCode)
         {
@@ -188,70 +190,76 @@ namespace ExcelAddInDemo.Auth
                 throw new UnauthorizedAccessException(string.IsNullOrWhiteSpace(authReason) ? "插件未登录或授权已失效" : authReason);
             }
 
-            // 2. 本地离线租约已正式开通该模块，直接零网络延迟放行
-            if (PluginAuthService.Instance.HasFeatureModule(normalized))
-            {
-                var authQuota = BuildAuthorizedQuota(normalized);
-                UpdateQuotaCache(normalized, authQuota);
-                return authQuota;
-            }
-
-            // 3. 试用用户同步联网拉取最新额度状态，防止本地篡改或跨机不同步
+            // 2. 始终优先联网拉取服务端实时权限与额度（确保后台修改到期时间/关闭试用立即生效，无需手动同步）
             var cfg = PluginAuthService.Instance.GetAuthConfig();
             string baseUrl = ResolveEndpointUrl(cfg, cfg.ModuleQuotaStatusPath, "/api/api/PluginQuota/Status");
             string separator = baseUrl.Contains("?") ? "&" : "?";
             string requestUrl = $"{baseUrl}{separator}moduleCode={Uri.EscapeDataString(normalized)}";
 
             // 使用独立线程池任务同步等待，杜绝 WinForms/Excel UI 线程死锁
-            return Task.Run(async () =>
+            try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-                AttachAuthHeaders(req, jwtToken, hwid, sessionId, pluginCode);
-                using var resp = await _http.SendAsync(req).ConfigureAwait(false);
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                int statusCode = (int)resp.StatusCode;
-
-                // 处理 401/403 登录失效，自动清理租约
-                if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+                return Task.Run(async () =>
                 {
-                    string msg = ExtractErrorMessage(body, "授权已过期或已在其他设备登录，请重新登录");
-                    PluginAuthService.Instance.HandleUnauthorizedResponse(msg);
-                    throw new UnauthorizedAccessException(msg);
-                }
+                    using var req = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+                    AttachAuthHeaders(req, jwtToken, hwid, sessionId, pluginCode);
+                    using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    int statusCode = (int)resp.StatusCode;
 
-                // 处理 402 试用禁用或超额状态（不吊销登录态）
-                if (statusCode == 402 || TryParseQuotaExceededError(body, out _, out _))
-                {
-                    TryParseQuotaExceededError(body, out var quotaErr, out string errMsg);
-                    if (quotaErr?.Quota != null)
+                    // 处理 401/403 登录失效，自动清理租约
+                    if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
                     {
-                        quotaErr.Quota.ModuleCode = normalized;
-                        UpdateQuotaCache(normalized, quotaErr.Quota);
-                        return quotaErr.Quota;
+                        string msg = ExtractErrorMessage(body, "授权已过期或已在其他设备登录，请重新登录");
+                        PluginAuthService.Instance.HandleUnauthorizedResponse(msg);
+                        throw new UnauthorizedAccessException(msg);
                     }
-                    throw new PluginModuleQuotaExceededException(normalized, errMsg, quotaErr?.Code ?? string.Empty, null);
-                }
 
-                // 校验常规 HTTP 成功状态
-                if (!resp.IsSuccessStatusCode)
+                    // 处理 402 试用禁用或超额状态（不吊销登录态）
+                    if (statusCode == 402 || TryParseQuotaExceededError(body, out _, out _))
+                    {
+                        TryParseQuotaExceededError(body, out var quotaErr, out string errMsg);
+                        if (quotaErr?.Quota != null)
+                        {
+                            quotaErr.Quota.ModuleCode = normalized;
+                            UpdateQuotaCache(normalized, quotaErr.Quota);
+                            return quotaErr.Quota;
+                        }
+                        throw new PluginModuleQuotaExceededException(normalized, errMsg, quotaErr?.Code ?? string.Empty, null);
+                    }
+
+                    // 校验常规 HTTP 成功状态
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        string errMsg = ExtractErrorMessage(body, $"额度查询服务异常（HTTP {statusCode}）");
+                        throw new InvalidOperationException(errMsg);
+                    }
+
+                    // 解析最新额度并更新本地缓存
+                    var dto = JsonSerializer.Deserialize<PluginModuleQuotaDto>(body, JsonOpts);
+                    if (dto == null)
+                        throw new InvalidOperationException("服务端返回的模块额度数据格式无效");
+
+                    dto.ModuleCode = string.IsNullOrWhiteSpace(dto.ModuleCode) ? normalized : dto.ModuleCode;
+                    UpdateQuotaCache(normalized, dto);
+                    return dto;
+                }).GetAwaiter().GetResult();
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
+            {
+                // 3. 仅在真正断网/超时时，若本地签名离线租约包含未过期模块则降级离线放行
+                if (PluginAuthService.Instance.HasFeatureModule(normalized))
                 {
-                    string errMsg = ExtractErrorMessage(body, $"额度查询服务异常（HTTP {statusCode}）");
-                    throw new InvalidOperationException(errMsg);
+                    var authQuota = BuildAuthorizedQuota(normalized);
+                    UpdateQuotaCache(normalized, authQuota);
+                    return authQuota;
                 }
-
-                // 解析最新额度并更新本地缓存
-                var dto = JsonSerializer.Deserialize<PluginModuleQuotaDto>(body, JsonOpts);
-                if (dto == null)
-                    throw new InvalidOperationException("服务端返回的模块额度数据格式无效");
-
-                dto.ModuleCode = string.IsNullOrWhiteSpace(dto.ModuleCode) ? normalized : dto.ModuleCode;
-                UpdateQuotaCache(normalized, dto);
-                return dto;
-            }).GetAwaiter().GetResult();
+                throw;
+            }
         }
 
         /// <summary>
-        /// 申请扣减指定功能模块的当日试用额度（已正式开通直接放行；402 抛出专用超限异常且不吊销登录态）
+        /// 申请扣减指定功能模块的当日试用额度（联网优先校验并审计；仅断网且本地租约有效时离线放行；402 不吊销登录态）
         /// </summary>
         public PluginModuleQuotaDto? Consume(string moduleCode, string actionName, int count)
         {
@@ -273,15 +281,7 @@ namespace ExcelAddInDemo.Auth
                 throw new UnauthorizedAccessException(string.IsNullOrWhiteSpace(authReason) ? "插件未登录或授权已失效" : authReason);
             }
 
-            // 2. 已正式开通该模块的用户直接放行，零网络开销且支持离线使用
-            if (PluginAuthService.Instance.HasFeatureModule(normalized))
-            {
-                var authQuota = BuildAuthorizedQuota(normalized);
-                UpdateQuotaCache(normalized, authQuota);
-                return authQuota;
-            }
-
-            // 3. 构造带幂等键的扣减请求体
+            // 2. 构造带幂等键的扣减请求体（联网优先走服务端实时校验与计次审计）
             var cfg = PluginAuthService.Instance.GetAuthConfig();
             string url = ResolveEndpointUrl(cfg, cfg.ModuleQuotaConsumePath, "/api/api/PluginQuota/Consume");
             var payload = new PluginModuleQuotaConsumeRequest
@@ -293,69 +293,83 @@ namespace ExcelAddInDemo.Auth
             };
             string jsonBody = JsonSerializer.Serialize(payload, JsonOpts);
 
-            // 4. 同步包装异步 POST 请求，避免 UI 线程死锁
-            return Task.Run(async () =>
+            // 3. 同步包装异步 POST 请求，避免 UI 线程死锁
+            try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Post, url);
-                AttachAuthHeaders(req, jwtToken, hwid, sessionId, pluginCode);
-                req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-
-                using var resp = await _http.SendAsync(req).ConfigureAwait(false);
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                int statusCode = (int)resp.StatusCode;
-
-                // HTTP 401/403 吊销本地会话并提示重新登录
-                if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+                return Task.Run(async () =>
                 {
-                    string msg = ExtractErrorMessage(body, "授权已过期或已在其他设备登录，请重新登录");
-                    PluginAuthService.Instance.HandleUnauthorizedResponse(msg);
-                    throw new UnauthorizedAccessException(msg);
-                }
+                    using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                    AttachAuthHeaders(req, jwtToken, hwid, sessionId, pluginCode);
+                    req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
 
-                // HTTP 402 或明确超限业务码：刷新缓存并抛出超限异常（绝不吊销登录态）
-                if (statusCode == 402 || TryParseQuotaExceededError(body, out _, out _))
-                {
-                    TryParseQuotaExceededError(body, out var quotaErr, out string errMsg);
-                    if (quotaErr?.Quota != null)
+                    using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    int statusCode = (int)resp.StatusCode;
+
+                    // HTTP 401/403 吊销本地会话并提示重新登录
+                    if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
                     {
-                        quotaErr.Quota.ModuleCode = normalized;
-                        UpdateQuotaCache(normalized, quotaErr.Quota);
+                        string msg = ExtractErrorMessage(body, "授权已过期或已在其他设备登录，请重新登录");
+                        PluginAuthService.Instance.HandleUnauthorizedResponse(msg);
+                        throw new UnauthorizedAccessException(msg);
                     }
-                    throw new PluginModuleQuotaExceededException(
-                        normalized,
-                        string.IsNullOrWhiteSpace(errMsg) ? "今日免费试用额度已用完，请开通正式模块。" : errMsg,
-                        quotaErr?.Code ?? "MODULE_TRIAL_EXHAUSTED",
-                        quotaErr?.Quota);
-                }
 
-                // 处理 429 并发限流提示
-                if (statusCode == 429)
-                {
-                    throw new InvalidOperationException("当前请求过于频繁，请稍候 1~2 秒后重试。");
-                }
+                    // HTTP 402 或明确超限业务码：刷新缓存并抛出超限异常（绝不吊销登录态）
+                    if (statusCode == 402 || TryParseQuotaExceededError(body, out _, out _))
+                    {
+                        TryParseQuotaExceededError(body, out var quotaErr, out string errMsg);
+                        if (quotaErr?.Quota != null)
+                        {
+                            quotaErr.Quota.ModuleCode = normalized;
+                            UpdateQuotaCache(normalized, quotaErr.Quota);
+                        }
+                        throw new PluginModuleQuotaExceededException(
+                            normalized,
+                            string.IsNullOrWhiteSpace(errMsg) ? "今日免费试用额度已用完，请开通正式模块。" : errMsg,
+                            quotaErr?.Code ?? "MODULE_TRIAL_EXHAUSTED",
+                            quotaErr?.Quota);
+                    }
 
-                // 处理其他服务端错误
-                if (!resp.IsSuccessStatusCode)
-                {
-                    string errMsg = ExtractErrorMessage(body, $"模块额度扣减失败（HTTP {statusCode}）");
-                    throw new InvalidOperationException(errMsg);
-                }
+                    // 处理 429 并发限流提示
+                    if (statusCode == 429)
+                    {
+                        throw new InvalidOperationException("当前请求过于频繁，请稍候 1~2 秒后重试。");
+                    }
 
-                // 反序列化扣减结果并更新缓存
-                var result = JsonSerializer.Deserialize<PluginModuleQuotaConsumeResponse>(body, JsonOpts);
-                if (result != null && !result.Success)
-                {
-                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Message) ? "额度扣减被服务端拒绝" : result.Message);
-                }
+                    // 处理其他服务端错误
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        string errMsg = ExtractErrorMessage(body, $"模块额度扣减失败（HTTP {statusCode}）");
+                        throw new InvalidOperationException(errMsg);
+                    }
 
-                var latestQuota = result?.Quota;
-                if (latestQuota != null)
+                    // 反序列化扣减结果并更新缓存
+                    var result = JsonSerializer.Deserialize<PluginModuleQuotaConsumeResponse>(body, JsonOpts);
+                    if (result != null && !result.Success)
+                    {
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Message) ? "额度扣减被服务端拒绝" : result.Message);
+                    }
+
+                    var latestQuota = result?.Quota;
+                    if (latestQuota != null)
+                    {
+                        latestQuota.ModuleCode = string.IsNullOrWhiteSpace(latestQuota.ModuleCode) ? normalized : latestQuota.ModuleCode;
+                        UpdateQuotaCache(normalized, latestQuota);
+                    }
+                    return latestQuota;
+                }).GetAwaiter().GetResult();
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
+            {
+                // 4. 仅断网/超时时回退校验本地离线租约
+                if (PluginAuthService.Instance.HasFeatureModule(normalized))
                 {
-                    latestQuota.ModuleCode = string.IsNullOrWhiteSpace(latestQuota.ModuleCode) ? normalized : latestQuota.ModuleCode;
-                    UpdateQuotaCache(normalized, latestQuota);
+                    var authQuota = BuildAuthorizedQuota(normalized);
+                    UpdateQuotaCache(normalized, authQuota);
+                    return authQuota;
                 }
-                return latestQuota;
-            }).GetAwaiter().GetResult();
+                throw;
+            }
         }
 
         /// <summary>

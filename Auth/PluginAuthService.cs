@@ -283,7 +283,7 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
-        /// 检查当前离线租约是否已正式开通指定细粒度功能模块（如 excel_auto_aux_box）
+        /// 检查当前离线租约是否已正式开通指定细粒度功能模块（严格校验 moduleExpires[featureCode] > DateTime.Now）
         /// </summary>
         public bool HasFeatureModule(string featureCode)
         {
@@ -302,45 +302,28 @@ namespace ExcelAddInDemo.Auth
 
             try
             {
-                // 兼容数组 ["excel_auto_aux_box"]、对象 {"excel_auto_aux_box":true} 与嵌套 {"modules":[...]}
+                // 严格校验 moduleExpires 字典中对应模块的独立到期时间
                 using var doc = JsonDocument.Parse(featuresJson);
                 var root = doc.RootElement;
-                if (root.ValueKind == JsonValueKind.Array)
-                {
-                    // 遍历字符串数组忽略大小写比对模块编码
-                    foreach (var item in root.EnumerateArray())
-                    {
-                        if (item.ValueKind == JsonValueKind.String &&
-                            string.Equals(item.GetString()?.Trim(), featureCode, StringComparison.OrdinalIgnoreCase))
-                            return true;
-                    }
-                    return false;
-                }
-
                 if (root.ValueKind == JsonValueKind.Object)
                 {
-                    // 优先检查对象直接以模块编码命名的布尔开关
                     foreach (var prop in root.EnumerateObject())
                     {
-                        if (string.Equals(prop.Name, featureCode, StringComparison.OrdinalIgnoreCase) &&
-                            (prop.Value.ValueKind == JsonValueKind.True || prop.Value.ValueKind == JsonValueKind.False))
+                        if (string.Equals(prop.Name, "moduleExpires", StringComparison.OrdinalIgnoreCase) &&
+                            prop.Value.ValueKind == JsonValueKind.Object)
                         {
-                            return prop.Value.GetBoolean();
-                        }
-                    }
-
-                    // 其次检查常见的 modules / features 嵌套数组字段
-                    foreach (var prop in root.EnumerateObject())
-                    {
-                        if ((string.Equals(prop.Name, "modules", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(prop.Name, "features", StringComparison.OrdinalIgnoreCase)) &&
-                            prop.Value.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var item in prop.Value.EnumerateArray())
+                            foreach (var modExp in prop.Value.EnumerateObject())
                             {
-                                if (item.ValueKind == JsonValueKind.String &&
-                                    string.Equals(item.GetString()?.Trim(), featureCode, StringComparison.OrdinalIgnoreCase))
-                                    return true;
+                                if (string.Equals(modExp.Name, featureCode, StringComparison.OrdinalIgnoreCase) &&
+                                    modExp.Value.ValueKind == JsonValueKind.String &&
+                                    DateTime.TryParse(
+                                        modExp.Value.GetString(),
+                                        System.Globalization.CultureInfo.InvariantCulture,
+                                        System.Globalization.DateTimeStyles.AssumeLocal,
+                                        out DateTime expireAt))
+                                {
+                                    return expireAt > DateTime.Now;
+                                }
                             }
                         }
                     }
@@ -533,6 +516,7 @@ namespace ExcelAddInDemo.Auth
                     if (sessionStillActive)
                     {
                         SecurityGuard.SaveEncryptedSessionCache(GetCacheFilePath(), snapshot);
+                        NotifyAuthSessionChanged();
                     }
                 }
                 else
@@ -549,6 +533,113 @@ namespace ExcelAddInDemo.Auth
             {
                 // 网络暂时不可用时允许在离线租约宽限期内继续使用
             }
+        }
+
+        /// <summary>
+        /// 获取插件扫码续费所需的登录态与服务端配置（仅要求已登录拿到 JWT，允许在授权到期状态下续费）
+        /// </summary>
+        public bool TryGetPaymentContext(
+            out string mallBaseUrl,
+            out string jwtToken,
+            out string pluginCode,
+            out string account)
+        {
+            mallBaseUrl = string.Empty;
+            jwtToken = string.Empty;
+            pluginCode = "EXCEL_CT";
+            account = string.Empty;
+
+            try
+            {
+                var cfg = LoadAuthConfig();
+                mallBaseUrl = (cfg.MallBaseUrl ?? string.Empty).TrimEnd('/');
+                pluginCode = string.IsNullOrWhiteSpace(cfg.PluginCode) ? "EXCEL_CT" : cfg.PluginCode.Trim().ToUpperInvariant();
+            }
+            catch
+            {
+                return false;
+            }
+
+            lock (_lockObj)
+            {
+                if (_currentSession == null || string.IsNullOrWhiteSpace(_currentSession.JwtToken))
+                {
+                    return false;
+                }
+                jwtToken = _currentSession.JwtToken;
+                account = _currentSession.Account ?? string.Empty;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 支付成功后立刻向服务端刷新最新 ECDSA 离线租约并通知额度缓存清空（无需重启 Excel）
+        /// </summary>
+        public async Task<bool> ForceRefreshLeaseAsync()
+        {
+            await HeartbeatOnceAsync().ConfigureAwait(false);
+            if (IsAuthorized)
+            {
+                NotifyAuthSessionChanged();
+                return true;
+            }
+
+            // 若之前主授权已过期导致心跳无有效会话，回退使用当前 JWT 重新调用 VerifyLogin 签发新租约
+            LocalAuthSessionCache? snapshot;
+            lock (_lockObj) { snapshot = _currentSession; }
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.JwtToken)) return false;
+
+            try
+            {
+                var cfg = LoadAuthConfig();
+                string verifyUrl = $"{cfg.MallBaseUrl.TrimEnd('/')}{cfg.VerifyLoginPath}";
+                string hwid = string.IsNullOrWhiteSpace(snapshot.DeviceHwid)
+                    ? HardwareFingerprint.GetDeviceHwid()
+                    : snapshot.DeviceHwid;
+                var body = new
+                {
+                    pluginCode = cfg.PluginCode,
+                    deviceHwid = hwid,
+                    deviceName = HardwareFingerprint.GetDeviceName(),
+                    clientVersion = typeof(PluginAuthService).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+                    hostVersion = PluginTelemetryClient.ResolveHostVersion()
+                };
+                var resp = await PostJsonWithJwtAsync<PluginAuthVerifyResponse>(verifyUrl, snapshot.JwtToken, body).ConfigureAwait(false);
+                if (resp == null || !resp.Authorized) return false;
+
+                string pubPem = !string.IsNullOrWhiteSpace(cfg.SigningPublicKeyPem) ? cfg.SigningPublicKeyPem : snapshot.PublicKeyPem;
+                long nowTicks = DateTime.UtcNow.Ticks;
+                if (SecurityGuard.TryVerifyOfflineLease(
+                    pubPem,
+                    resp.LeasePayloadBase64,
+                    resp.LeaseSignatureBase64,
+                    hwid,
+                    cfg.PluginCode,
+                    nowTicks,
+                    out var newLease,
+                    out _))
+                {
+                    lock (_lockObj)
+                    {
+                        snapshot.SessionId = resp.SessionId ?? snapshot.SessionId;
+                        snapshot.LeasePayloadBase64 = resp.LeasePayloadBase64;
+                        snapshot.LeaseSignatureBase64 = resp.LeaseSignatureBase64;
+                        snapshot.LastVerifiedUtcTicks = nowTicks;
+                        _currentSession = snapshot;
+                        _currentLease = newLease;
+                        _lastErrorMessage = "续费成功，授权已实时生效";
+                    }
+                    SecurityGuard.SaveEncryptedSessionCache(GetCacheFilePath(), snapshot);
+                    StartHeartbeatTimer(cfg.HeartbeatIntervalMinutes);
+                    NotifyAuthSessionChanged();
+                    return true;
+                }
+            }
+            catch
+            {
+                // 刷新失败时交由调用方提示重试
+            }
+            return IsAuthorized;
         }
 
         /// <summary>

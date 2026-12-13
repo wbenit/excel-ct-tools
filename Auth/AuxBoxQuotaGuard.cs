@@ -35,20 +35,32 @@ namespace ExcelAddInDemo.Auth
                 if (quota != null && quota.IsAuthorized)
                     return true;
 
-                // 后台禁用试用或当日剩余次数归零时提前弹出开通引导窗
+                // 后台禁用试用或当日剩余次数归零时提前弹出扫码付费解锁窗
                 if (quota != null && (quota.TrialDisabled || quota.RemainingToday <= 0))
                 {
                     blockMessage = ResolveExceedMessage(quota, string.Empty);
-                    ShowQuotaExceededDialog(quota, blockMessage);
+                    if (ShowQuotaExceededDialog(quota, blockMessage))
+                    {
+                        quota = PluginModuleQuotaClient.Instance.GetQuotaStatusForCheck(
+                            PluginModuleQuotaClient.ModuleCodeExcelAutoAuxBox);
+                        blockMessage = string.Empty;
+                        return true;
+                    }
                     return false;
                 }
                 return true;
             }
             catch (PluginModuleQuotaExceededException qex)
             {
-                // 收到 402 超限响应时弹出引导窗（不吊销本地登录态）
+                // 收到 402 超限响应时弹出扫码付费解锁窗（不吊销本地登录态）
                 blockMessage = ResolveExceedMessage(qex.Quota, qex.Message);
-                ShowQuotaExceededDialog(qex.Quota, blockMessage);
+                if (ShowQuotaExceededDialog(qex.Quota, blockMessage))
+                {
+                    quota = PluginModuleQuotaClient.Instance.GetQuotaStatusForCheck(
+                        PluginModuleQuotaClient.ModuleCodeExcelAutoAuxBox);
+                    blockMessage = string.Empty;
+                    return true;
+                }
                 return false;
             }
             catch (UnauthorizedAccessException uex)
@@ -89,9 +101,13 @@ namespace ExcelAddInDemo.Auth
             }
             catch (PluginModuleQuotaExceededException qex)
             {
-                // 额度已耗尽或禁用时弹出超额引导窗并保持工作表原样
+                // 额度已耗尽或禁用时弹出扫码付费解锁窗，支付成功后直接放行本次写入
                 blockMessage = ResolveExceedMessage(qex.Quota, qex.Message);
-                ShowQuotaExceededDialog(qex.Quota, blockMessage);
+                if (ShowQuotaExceededDialog(qex.Quota, blockMessage))
+                {
+                    blockMessage = string.Empty;
+                    return true;
+                }
                 return false;
             }
             catch (UnauthorizedAccessException uex)
@@ -122,9 +138,28 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
-        /// 弹出基于主色调 #009688 的试用额度超限或开通正式版引导窗
+        /// 弹出微信 Native 扫码续费弹窗（支持 1个月/1年/3年），支付成功后自动刷新租约解锁；返回 true 表示已解锁
         /// </summary>
-        public static void ShowQuotaExceededDialog(PluginModuleQuotaDto? quota, string customMessage = "")
+        public static bool ShowQuotaExceededDialog(PluginModuleQuotaDto? quota, string customMessage = "")
+        {
+            string mainTip = ResolveExceedMessage(quota, customMessage);
+            try
+            {
+                return PluginPayDialog.ShowAndAwaitUnlock(mainTip);
+            }
+            catch
+            {
+                // 弹窗构建异常时兜底使用原生 MessageBox 提示
+                MessageBox.Show(
+                    mainTip,
+                    "辅材壳体填写试用提示",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return false;
+            }
+        }
+
+        private static void _UnusedLegacyDialogPlaceholder(PluginModuleQuotaDto? quota, string customMessage = "")
         {
             try
             {
