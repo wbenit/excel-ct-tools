@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>DwgDimCore</RootNamespace>
+    <AssemblyName>DwgDimCore</AssemblyName>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- 动态探测本机 AutoCAD 核心程序集路径（仅引用 accoremgd + acdbmgd，零 UI 依赖） -->
+    <AutoCADPath Condition="Exists('C:\Program Files\Autodesk\AutoCAD 2022')">C:\Program Files\Autodesk\AutoCAD 2022</AutoCADPath>
+    <AutoCADPath Condition="'$(AutoCADPath)' == '' and Exists('C:\Program Files\Autodesk\AutoCAD 2021')">C:\Program Files\Autodesk\AutoCAD 2021</AutoCADPath>
+    <AutoCADPath Condition="'$(AutoCADPath)' == '' and Exists('C:\Program Files\Autodesk\AutoCAD 2024')">C:\Program Files\Autodesk\AutoCAD 2024</AutoCADPath>
+    <AutoCADPath Condition="'$(AutoCADPath)' == '' and Exists('C:\Program Files\Autodesk\AutoCAD 2023')">C:\Program Files\Autodesk\AutoCAD 2023</AutoCADPath>
+    <AutoCADPath Condition="'$(AutoCADPath)' == '' and Exists('C:\Program Files\Autodesk\AutoCAD 2020')">C:\Program Files\Autodesk\AutoCAD 2020</AutoCADPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="accoremgd">
+      <HintPath>$(AutoCADPath)\accoremgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="acdbmgd">
+      <HintPath>$(AutoCADPath)\acdbmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

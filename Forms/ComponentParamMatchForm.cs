@@ -394,8 +394,8 @@ namespace ExcelAddInDemo.Forms
                             {
                                 try
                                 {
-                                    // 异步请求 AutoCAD 管道服务端批量测算图纸尺寸并持久化至 SQLite
-                                    var extractedDims = await CadSyncClient.RequestExtractDwgDimensionsAsync(targetPaths);
+                                    // 异步请求 AutoCAD 管道服务端批量测算图纸尺寸并持久化至 SQLite（手动强制测算跳过冷却表）
+                                    var extractedDims = await CadSyncClient.RequestExtractDwgDimensionsAsync(targetPaths, bypassCooldown: true);
                                     // 构造响应结果回传前端 Vue 3 界面
                                     PostWebMessageSafe(JsonSerializer.Serialize(new
                                     {

@@ -927,6 +927,98 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 批量预热多个箱柜缺失的元器件 DWG 图纸尺寸：
+        /// 统一去重汇总所有未收录的物理图纸，单次调用运行中的 AutoCAD 管道或 accoreconsole.exe 静默测算并写入 SQLite，
+        /// 彻底避免逐柜循环时反复冷启动 accoreconsole.exe
+        /// </summary>
+        private static void PrewarmMissingDwgDimensionsForCabinets(
+            IEnumerable<CabinetScanData>? scanList,
+            Action<int, string>? onProgress = null)
+        {
+            if (scanList == null) return;
+
+            var validScans = scanList.Where(s => s?.Components != null && s.Components.Count > 0).ToList();
+            if (validScans.Count == 0) return;
+
+            string baseDwgDir = Tool.ResolveComponentDwgBaseDirectory();
+            if (string.IsNullOrWhiteSpace(baseDwgDir) || !Directory.Exists(baseDwgDir)) return;
+
+            // 1. 收集所有箱柜元器件的子图查询键
+            var dwgKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var allEntries = new List<(string Dir, string Name)>();
+            foreach (var scan in validScans)
+            {
+                foreach (var c in scan.Components)
+                {
+                    if (!TrySplitComponentDwgEntries(c.DwgName, c.DwgDir, out var entries, out _) || entries.Count == 0) continue;
+                    foreach (var entry in entries)
+                    {
+                        allEntries.Add((entry.Dir, entry.Name));
+                        string subWithExt = entry.Name.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? entry.Name : entry.Name + ".dwg";
+                        string subWithoutExt = Path.GetFileNameWithoutExtension(subWithExt);
+                        if (!string.IsNullOrWhiteSpace(entry.Dir))
+                        {
+                            dwgKeys.Add($"{entry.Dir}/{subWithExt}");
+                            dwgKeys.Add($"{entry.Dir}/{subWithoutExt}");
+                        }
+                        dwgKeys.Add(subWithExt);
+                        dwgKeys.Add(subWithoutExt);
+                    }
+                }
+            }
+
+            if (dwgKeys.Count == 0) return;
+
+            // 2. 一次性查 SQLite，筛选未收录且磁盘物理存在的唯一 DWG 绝对路径
+            var dwgDimMap = PersonalComponentDbService.BatchGetDwgDimensions(dwgKeys);
+            var missingDwgPaths = new List<string>();
+            var checkedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var entry in allEntries)
+            {
+                bool hasDim = TryGetDwgDimensionFromMap(entry.Dir, entry.Name, dwgDimMap, out var existingItem)
+                           && existingItem != null && existingItem.Width > 0 && existingItem.Height > 0;
+                if (hasDim) continue;
+
+                string fileName = entry.Name.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? entry.Name : entry.Name + ".dwg";
+                string normalizedSubDir = entry.Dir.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+                string fullPath = !string.IsNullOrWhiteSpace(normalizedSubDir)
+                    ? Path.Combine(baseDwgDir, normalizedSubDir, fileName)
+                    : Path.Combine(baseDwgDir, fileName);
+
+                bool isFileExists = _existingDwgFileCache.GetOrAdd(fullPath, p => File.Exists(p));
+                if (isFileExists && checkedPaths.Add(fullPath))
+                {
+                    missingDwgPaths.Add(fullPath);
+                }
+            }
+
+            if (missingDwgPaths.Count == 0) return;
+
+            // 3. 优先走运行中的 AutoCAD 管道；未启动 CAD 时自动通过 accoreconsole.exe 单进程一次性批量测算
+            bool isCadRunning = CadSyncClient.IsAutoCadRunning();
+            bool canUseAccore = !isCadRunning && CadSyncClient.IsAccoreConsoleAvailable();
+            if (!isCadRunning && !canUseAccore) return;
+
+            if (isCadRunning)
+            {
+                onProgress?.Invoke(3, $"正在通过 AutoCAD 批量测算 {missingDwgPaths.Count} 张元器件图纸尺寸...");
+                CadSyncClient.RequestExtractDwgDimensions(
+                    missingDwgPaths,
+                    timeoutMs: Math.Max(3000, missingDwgPaths.Count * 800),
+                    allowAccoreFallback: true);
+            }
+            else
+            {
+                onProgress?.Invoke(3, $"未检测到运行中的 AutoCAD，正在调用 accoreconsole.exe 静默测算 {missingDwgPaths.Count} 张元器件图纸尺寸...");
+                CadSyncClient.RequestExtractDwgDimensions(
+                    missingDwgPaths,
+                    timeoutMs: 0,
+                    allowAccoreFallback: true);
+            }
+        }
+
+        /// <summary>
         /// 执行箱柜智能推导计算：推导壳体选型、铜排用量、一次/二次辅材与装配人工费
         /// </summary>
         /// <param name="scanData">箱柜扫描数据</param>
@@ -1048,29 +1140,26 @@ namespace ExcelAddInDemo
                 }
             }
 
-            // 若存在未收录且物理存在的图纸，主动向 AutoCAD 命名管道发送极速静默测算请求
+            // 若存在未收录且物理存在的图纸，优先通过运行中的 AutoCAD 管道测算；若未启动 CAD 但已安装，则通过 accoreconsole.exe 静默测算
             if (missingDwgPaths.Count > 0)
             {
-                // 限制单次向 CAD 管道请求的最大图纸数量上限为 5 张，杜绝大规模排队导致界面等待
-                if (missingDwgPaths.Count > 5)
-                {
-                    // 仅提取前 5 项优先处理
-                    missingDwgPaths = missingDwgPaths.Take(5).ToList();
-                }
+                bool isCadRunning = CadSyncClient.IsAutoCadRunning();
+                bool canUseAccore = !isCadRunning && CadSyncClient.IsAccoreConsoleAvailable();
 
-                // 快速检测本地是否存在 AutoCAD 运行进程，若未运行则 0 毫秒跳过跨进程管道连接 --硬编码: AutoCAD主进程名--
-                bool isCadRunning = false;
-                try
+                if (isCadRunning || canUseAccore)
                 {
-                    isCadRunning = System.Diagnostics.Process.GetProcessesByName("acad").Length > 0;
-                }
-                catch { }
+                    // 管道实时探测仍按 5 张上限避免单次卡顿；accoreconsole.exe 单次冷启动成本固定，允许单柜一次性带走最多 30 张
+                    int maxBatch = isCadRunning ? 5 : 30;
+                    if (missingDwgPaths.Count > maxBatch)
+                    {
+                        missingDwgPaths = missingDwgPaths.Take(maxBatch).ToList();
+                    }
 
-                // 仅当 AutoCAD 正在运行时才发起管道跨进程提取 (采用 80ms 极速探测，绝不卡死主线程)
-                if (isCadRunning)
-                {
-                    // 跨进程调用 CAD 端静默 Database 测算并接收直接回传的尺寸列表（CAD 端同时自动持久化至 SQLite）
-                    var extractedCadDims = CadSyncClient.RequestExtractDwgDimensions(missingDwgPaths, 80);
+                    // 跨进程调用 CAD 端或 accoreconsole.exe 静默 Database 测算并接收回传尺寸（同时自动持久化至 SQLite）
+                    var extractedCadDims = CadSyncClient.RequestExtractDwgDimensions(
+                        missingDwgPaths,
+                        timeoutMs: isCadRunning ? 80 : 0,
+                        allowAccoreFallback: true);
                     if (extractedCadDims != null && extractedCadDims.Count > 0)
                     {
                         // 将 CAD 实时回传的尺寸直接注入内存字典 dwgDimMap，使当前箱柜计算直接享用真实尺寸
@@ -3740,23 +3829,36 @@ namespace ExcelAddInDemo
                 int warnCabCount = 0;
                 int totalWarnings = 0;
 
-                // 遍历倒序箱柜集合执行推导与回写
+                // 前置扫描当前分类表所有箱柜，统一去重汇总缺失尺寸的 DWG 并一次性预热（避免在多柜循环内反复冷启动 accoreconsole.exe）
+                var preScannedCabinets = new List<(string DetName, CabinetScanData ScanData)>(totalCount);
                 for (int i = 0; i < totalCount; i++)
                 {
                     var kvp = targetCabinets[i];
-                    // 拼接当前箱柜的 Det 定义名称
                     string detName = $"Cab_Det_{kvp.Key}";
+                    var scanData = ScanCabinetData(ws, kvp.Key, kvp.Value, rules);
+                    if (scanData != null)
+                    {
+                        preScannedCabinets.Add((detName, scanData));
+                    }
+                }
+
+                // 一次性批量预热全部缺失的元器件 DWG 尺寸并写入 SQLite（CAD 未开时自动走单次 accoreconsole.exe）
+                PrewarmMissingDwgDimensionsForCabinets(preScannedCabinets.Select(x => x.ScanData), onProgress);
+
+                int validScanCount = preScannedCabinets.Count;
+                // 遍历倒序箱柜集合执行推导与回写
+                for (int i = 0; i < validScanCount; i++)
+                {
+                    var item = preScannedCabinets[i];
+                    string detName = item.DetName;
+                    var scanData = item.ScanData;
 
                     // 计算当前进度百分比 (0~99)
-                    int percent = (int)Math.Round((double)i / totalCount * 100);
+                    int percent = (int)Math.Round((double)i / Math.Max(1, validScanCount) * 100);
                     // 触发进度回调通知
-                    onProgress?.Invoke(percent, $"正在推导回写箱柜 [{detName}] ({i + 1}/{totalCount})...");
+                    onProgress?.Invoke(percent, $"正在推导回写箱柜 [{detName}] ({i + 1}/{validScanCount})...");
 
-                    // 关键性能优化：直接传入已知 anchor 实体，并透传当前配置中的 rules
-                    var scanData = ScanCabinetData(ws, kvp.Key, kvp.Value, rules);
-                    if (scanData == null) continue;
-
-                    // 计算推导结果
+                    // 计算推导结果（缺失图纸已在上游批量入库，此处直接命中 SQLite 毫秒级返回）
                     var result = CalculateCabinetAuxAndShell(scanData, rules);
                     if (result == null) continue;
 
@@ -4566,52 +4668,44 @@ namespace ExcelAddInDemo
                 // 记录当前分类表下的有效箱柜总台数
                 report.TotalCabinets = targetCabinets.Count;
 
-                // 遍历每一个有效箱柜执行内存只读推导与告警提取
+                // 前置扫描所有箱柜，统一一次性预热缺失的 DWG 尺寸（避免逐柜重复拉起 accoreconsole.exe）
+                var warningPreScans = new List<(int CabIndex, int DetRow, string CabTitle, string SeqNo, string DisplayName, CabinetScanData? ScanData)>(targetCabinets.Count);
                 foreach (var kvp in targetCabinets)
                 {
-                    // 获取箱柜唯一序号
                     int cabIndex = kvp.Key;
-                    // 获取箱柜锚点模型
                     var anchor = kvp.Value;
-                    // 提取明细行物理行号
                     int detRow = Convert.ToInt32(anchor.Det.Row);
 
-                    // 优先从明细行 B 列读取箱柜名称 (例如 AL1)
                     string cabTitle = ws.Range[$"B{detRow}"].Value?.ToString()?.Trim() ?? string.Empty;
-                    // 初始化汇总行 A 列序号
                     string seqNo = string.Empty;
-                    // 若存在汇总行锚点，读取序号与备用柜名
                     if (anchor.Sum != null)
                     {
-                        // 提取汇总行物理行号
                         int sumRow = Convert.ToInt32(anchor.Sum.Row);
-                        // 从汇总行 A 列提取序号
                         seqNo = ws.Range[$"A{sumRow}"].Value?.ToString()?.Trim() ?? string.Empty;
-                        // 若明细行 B 列为空，兜底从汇总行 B 列读取柜号
                         if (string.IsNullOrWhiteSpace(cabTitle))
                         {
-                            // 读取汇总行柜名
                             cabTitle = ws.Range[$"B{sumRow}"].Value?.ToString()?.Trim() ?? string.Empty;
                         }
                     }
-
-                    // 若仍未获取到柜号，采用规范默认兜底名称
-                    if (string.IsNullOrWhiteSpace(cabTitle))
-                    {
-                        // 生成规范兜底柜名
-                        cabTitle = $"箱柜{cabIndex}";
-                    }
-                    // 若未提取到汇总行 A 列序号，兜底采用当前箱柜索引号
-                    if (string.IsNullOrWhiteSpace(seqNo))
-                    {
-                        // 生成兜底序号
-                        seqNo = cabIndex.ToString();
-                    }
-                    // 按照“柜号(序号)”格式拼接显示全称
+                    if (string.IsNullOrWhiteSpace(cabTitle)) cabTitle = $"箱柜{cabIndex}";
+                    if (string.IsNullOrWhiteSpace(seqNo)) seqNo = cabIndex.ToString();
                     string displayName = $"{cabTitle}({seqNo})";
 
-                    // 内存扫描元器件数据 (纯只读提取，透传当前最新规则配置)
                     var scanData = ScanCabinetData(ws, cabIndex, anchor, rules);
+                    warningPreScans.Add((cabIndex, detRow, cabTitle, seqNo, displayName, scanData));
+                }
+
+                PrewarmMissingDwgDimensionsForCabinets(warningPreScans.Where(x => x.ScanData != null).Select(x => x.ScanData!));
+
+                // 遍历每一个有效箱柜执行内存只读推导与告警提取
+                foreach (var pre in warningPreScans)
+                {
+                    int cabIndex = pre.CabIndex;
+                    int detRow = pre.DetRow;
+                    string cabTitle = pre.CabTitle;
+                    string seqNo = pre.SeqNo;
+                    string displayName = pre.DisplayName;
+                    var scanData = pre.ScanData;
                     // 初始化该箱柜的告警信息列表
                     var warnings = new List<string>();
 

@@ -13,8 +13,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- 开启空值警告检查 -->
     <Nullable>enable</Nullable>
-    <!-- 排除根目录下的 publish 产物目录，避免被 SDK 递归包含导致 ExcelDna 误识别其内部的 .dna 文件并二次打包失败 -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
+    <!-- 排除根目录下的 publish 与独立子工程 DwgDimCore 目录，避免被 SDK 递归包含编译 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;DwgDimCore\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -54,6 +54,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 自动复制独立的 accoreconsole 无界面尺寸测算核心程序集 DwgDimCore.dll -->
+    <None Include="DwgDimCore\bin\Release\net48\DwgDimCore.dll" Link="DwgDimCore.dll" Condition="Exists('DwgDimCore\bin\Release\net48\DwgDimCore.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- 自动将前端 Vue 3 登录与配置页面复制至构建输出路径中 -->
     <None Include="Resources\login.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

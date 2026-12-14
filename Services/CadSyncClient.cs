@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
@@ -47,6 +48,50 @@ namespace ExcelAddInDemo.Services
 
         // 同步锁
         private static readonly object _timerLock = new object();
+
+        // accoreconsole.exe 串行执行信号量（避免并发覆盖临时任务清单 dwg_scan_tasks.txt）
+        private static readonly SemaphoreSlim _accoreLock = new SemaphoreSlim(1, 1);
+
+        // accoreconsole.exe 测算失败冷却表（避免同一张无法提取尺寸的图纸短时间内反复冷启动控制台）
+        private static readonly ConcurrentDictionary<string, DateTime> _accoreFailedCooldown =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+        // 单张图纸离线测算失败后的冷却时长
+        private static readonly TimeSpan AccoreFailedCooldownDuration = TimeSpan.FromMinutes(5);
+
+        /// <summary>
+        /// 检测本地是否已有正在运行的 AutoCAD 桌面主进程 (acad.exe)
+        /// </summary>
+        public static bool IsAutoCadRunning()
+        {
+            try
+            {
+                return System.Diagnostics.Process.GetProcessesByName("acad").Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 检测本机是否具备 accoreconsole.exe 与尺寸测算插件程序集（用于无界面离线测算）
+        /// </summary>
+        public static bool IsAccoreConsoleAvailable()
+        {
+            try
+            {
+                string accorePath = GetAccoreConsolePath();
+                if (string.IsNullOrWhiteSpace(accorePath) || !File.Exists(accorePath)) return false;
+
+                string pluginDllPath = ResolveCadPluginDllPath();
+                return !string.IsNullOrWhiteSpace(pluginDllPath) && File.Exists(pluginDllPath);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         /// <summary>
         /// 带有 50ms 防抖的句柄推送方法：用户在 Excel 快速切换行时仅发送停稳后的最后一项
@@ -178,7 +223,7 @@ namespace ExcelAddInDemo.Services
         /// <param name="dwgPaths">待测算的 DWG 磁盘物理路径列表</param>
         /// <param name="timeoutMs">总等待超时毫秒数，默认 100ms --硬编码: 极速管道探测超时--</param>
         /// <returns>CAD 端返回的尺寸实体列表</returns>
-        public static List<DwgDimensionItem> RequestExtractDwgDimensions(List<string>? dwgPaths, int timeoutMs = 100)
+        public static List<DwgDimensionItem> RequestExtractDwgDimensions(List<string>? dwgPaths, int timeoutMs = 100, bool allowAccoreFallback = true, bool bypassCooldown = false)
         {
             // 校验路径集合是否为空
             if (dwgPaths == null || dwgPaths.Count == 0)
@@ -189,8 +234,8 @@ namespace ExcelAddInDemo.Services
 
             try
             {
-                // 在后台线程运行异步请求并极速等待，超时或未响应立即安全返回
-                return Task.Run(() => RequestExtractDwgDimensionsAsync(dwgPaths, timeoutMs)).GetAwaiter().GetResult();
+                // 在后台线程运行异步请求并等待结果
+                return Task.Run(() => RequestExtractDwgDimensionsAsync(dwgPaths, timeoutMs, allowAccoreFallback, bypassCooldown)).GetAwaiter().GetResult();
             }
             catch
             {
@@ -200,91 +245,97 @@ namespace ExcelAddInDemo.Services
         }
 
         /// <summary>
-        /// 异步向 AutoCAD 命名管道发送 extractDimensions 请求并读取返回结果
+        /// 异步向 AutoCAD 命名管道发送 extractDimensions 请求并读取返回结果；若 CAD 未启动则自动降级调用 accoreconsole.exe 静默测算
         /// </summary>
         /// <param name="dwgPaths">图纸物理路径列表</param>
-        /// <param name="timeoutMs">超时毫秒数 (传 0 时根据图纸数量自动计算)</param>
+        /// <param name="timeoutMs">管道超时毫秒数 (传 0 时根据图纸数量自动计算)</param>
+        /// <param name="allowAccoreFallback">CAD 管道不可用时是否自动降级调用 accoreconsole.exe</param>
+        /// <param name="bypassCooldown">是否跳过失败冷却表强制重新调用 accoreconsole.exe</param>
         /// <returns>提取结果集合</returns>
-        public static async Task<List<DwgDimensionItem>> RequestExtractDwgDimensionsAsync(List<string> dwgPaths, int timeoutMs = 0)
+        public static async Task<List<DwgDimensionItem>> RequestExtractDwgDimensionsAsync(List<string> dwgPaths, int timeoutMs = 0, bool allowAccoreFallback = true, bool bypassCooldown = false)
         {
             // 初始化返回测算结果列表
             var resultList = new List<DwgDimensionItem>();
             // 校验图纸路径列表是否为空
             if (dwgPaths == null || dwgPaths.Count == 0) return resultList;
 
-            // 若未指定超时时间，按每张图 800ms 动态放宽并设 6000ms 保底以确保 CAD 充足执行
-            int effectiveTimeout = timeoutMs > 0 ? timeoutMs : Math.Max(6000, dwgPaths.Count * 800); // --硬编码: 保底超时 6000ms--
-
-            // 创建超时取消标记源
-            using (var cts = new CancellationTokenSource(effectiveTimeout))
+            // 仅当本地存在运行中的 AutoCAD 进程时才尝试命名管道连接，未启动时 0ms 直接跳过管道等待
+            if (IsAutoCadRunning())
             {
-                try
+                // 若未指定超时时间，按每张图 800ms 动态放宽并设 6000ms 保底以确保 CAD 充足执行
+                int effectiveTimeout = timeoutMs > 0 ? timeoutMs : Math.Max(6000, dwgPaths.Count * 800); // --硬编码: 保底超时 6000ms--
+
+                // 创建超时取消标记源
+                using (var cts = new CancellationTokenSource(effectiveTimeout))
                 {
-                    // 构造双向异步命名管道客户端以支持双向收发
-                    using (var pipeClient = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
+                    try
                     {
-                        // 尝试连接 CAD 服务端（握手连接超时设为 2500ms，为 CAD 调度主线程留出充分时间）
-                        int connectTimeout = Math.Min(2500, effectiveTimeout); // --硬编码: 握手连接超时 2500ms--
-                        // 异步连接 AutoCAD 管道服务端
-                        await pipeClient.ConnectAsync(connectTimeout, cts.Token);
-
-                        // 创建流写入器并保留流开启状态
-                        using (var writer = new StreamWriter(pipeClient, Encoding.UTF8, 4096, leaveOpen: true))
+                        // 构造双向异步命名管道客户端以支持双向收发
+                        using (var pipeClient = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
                         {
-                            // 构造提取图纸尺寸的请求载荷
-                            var reqPayload = new
-                            {
-                                action = "extractDimensions",
-                                dwgPaths = dwgPaths
-                            };
+                            // 尝试连接 CAD 服务端（握手连接超时设为 2500ms，为 CAD 调度主线程留出充分时间）
+                            int connectTimeout = Math.Min(2500, effectiveTimeout); // --硬编码: 握手连接超时 2500ms--
+                            // 异步连接 AutoCAD 管道服务端
+                            await pipeClient.ConnectAsync(connectTimeout, cts.Token);
 
-                            // 序列化为 JSON 字符串
-                            string jsonStr = JsonSerializer.Serialize(reqPayload);
-                            // 换行发送并立即刷新缓冲区，服务端采用 ReadLineAsync 读取
-                            await writer.WriteLineAsync(jsonStr);
-                            // 强制刷新输出流缓冲区
-                            await writer.FlushAsync();
-                        }
-
-                        // 创建流读取器以读取 CAD 端直接回传的尺寸响应
-                        using (var reader = new StreamReader(pipeClient, Encoding.UTF8, false, 4096, leaveOpen: true))
-                        {
-                            // 按行异步读取响应数据
-                            string? responseJson = await reader.ReadLineAsync();
-                            // 校验响应内容非空
-                            if (!string.IsNullOrWhiteSpace(responseJson))
+                            // 创建流写入器并保留流开启状态
+                            using (var writer = new StreamWriter(pipeClient, Encoding.UTF8, 4096, leaveOpen: true))
                             {
-                                // 配置 JSON 反序列化选项：开启大小写不敏感匹配以兼容 CAD 端返回的 PascalCase 格式
-                                var jsonOptions = new JsonSerializerOptions
+                                // 构造提取图纸尺寸的请求载荷
+                                var reqPayload = new
                                 {
-                                    // 允许属性名称大小写不敏感（匹配 "Width" 与 "width"）
-                                    PropertyNameCaseInsensitive = true
+                                    action = "extractDimensions",
+                                    dwgPaths = dwgPaths
                                 };
 
-                                // 反序列化 CAD 返回的尺寸数据载荷（采用大小写兼容配置）
-                                var resp = JsonSerializer.Deserialize<CadExtractDimensionsResponse>(responseJson, jsonOptions);
-                                // 校验反序列化结果与子项有效性
-                                if (resp != null && resp.Success && resp.Items != null)
+                                // 序列化为 JSON 字符串
+                                string jsonStr = JsonSerializer.Serialize(reqPayload);
+                                // 换行发送并立即刷新缓冲区，服务端采用 ReadLineAsync 读取
+                                await writer.WriteLineAsync(jsonStr);
+                                // 强制刷新输出流缓冲区
+                                await writer.FlushAsync();
+                            }
+
+                            // 创建流读取器以读取 CAD 端直接回传的尺寸响应
+                            using (var reader = new StreamReader(pipeClient, Encoding.UTF8, false, 4096, leaveOpen: true))
+                            {
+                                // 按行异步读取响应数据
+                                string? responseJson = await reader.ReadLineAsync();
+                                // 校验响应内容非空
+                                if (!string.IsNullOrWhiteSpace(responseJson))
                                 {
-                                    // 提取成功解析出的测算实体集合
-                                    resultList = resp.Items;
+                                    // 配置 JSON 反序列化选项：开启大小写不敏感匹配以兼容 CAD 端返回的 PascalCase 格式
+                                    var jsonOptions = new JsonSerializerOptions
+                                    {
+                                        // 允许属性名称大小写不敏感（匹配 "Width" 与 "width"）
+                                        PropertyNameCaseInsensitive = true
+                                    };
+
+                                    // 反序列化 CAD 返回的尺寸数据载荷（采用大小写兼容配置）
+                                    var resp = JsonSerializer.Deserialize<CadExtractDimensionsResponse>(responseJson, jsonOptions);
+                                    // 校验反序列化结果与子项有效性
+                                    if (resp != null && resp.Success && resp.Items != null)
+                                    {
+                                        // 提取成功解析出的测算实体集合
+                                        resultList = resp.Items;
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                catch (Exception ex)
-                {
-                    // 超时或管道中断时记录降级日志，确保 Excel 流程稳定不崩溃
-                    LogHelper.WriteLog($"[CadSyncClient] RequestExtractDwgDimensionsAsync 降级或异常: {ex.Message}");
+                    catch (Exception ex)
+                    {
+                        // 超时或管道中断时记录降级日志，确保 Excel 流程稳定不崩溃
+                        LogHelper.WriteLog($"[CadSyncClient] RequestExtractDwgDimensionsAsync 管道降级或异常: {ex.Message}");
+                    }
                 }
             }
 
-            // 若管道未提取到结果（如 AutoCAD 未启动），无缝触发后台 accoreconsole 极速静默测算自愈
-            if (resultList.Count == 0 && dwgPaths != null && dwgPaths.Count > 0)
+            // 若管道未提取到结果（如 AutoCAD 未启动或未加载插件），无缝触发后台 accoreconsole 极速静默测算自愈
+            if (resultList.Count == 0 && allowAccoreFallback && dwgPaths != null && dwgPaths.Count > 0)
             {
                 // 调用后台核心控制台自愈测算引擎
-                resultList = await TryRunAccoreConsoleBatchExtractAsync(dwgPaths);
+                resultList = await TryRunAccoreConsoleBatchExtractAsync(dwgPaths, bypassCooldown);
             }
 
             // 返回提取到的尺寸数据列表
@@ -295,13 +346,37 @@ namespace ExcelAddInDemo.Services
         /// 离线静默自愈引擎：当 AutoCAD 未前台运行时，调用 accoreconsole.exe 无界面批量测算图纸并持久化至 SQLite
         /// </summary>
         /// <param name="dwgPaths">待测算的 DWG 绝对路径列表</param>
+        /// <param name="bypassCooldown">是否跳过失败冷却表强制重算</param>
         /// <returns>测算入库的尺寸实体列表</returns>
-        private static async Task<List<DwgDimensionItem>> TryRunAccoreConsoleBatchExtractAsync(List<string> dwgPaths)
+        private static async Task<List<DwgDimensionItem>> TryRunAccoreConsoleBatchExtractAsync(List<string> dwgPaths, bool bypassCooldown = false)
         {
             // 初始化返回列表
             var resultList = new List<DwgDimensionItem>();
             // 校验路径有效性
             if (dwgPaths == null || dwgPaths.Count == 0) return resultList;
+
+            // 去重、校验文件物理存在，并按需过滤处于失败冷却期的图纸
+            DateTime nowUtc = DateTime.UtcNow;
+            var targetPaths = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rawPath in dwgPaths)
+            {
+                if (string.IsNullOrWhiteSpace(rawPath)) continue;
+                string fullPath = rawPath.Trim();
+                if (!seen.Add(fullPath) || !File.Exists(fullPath)) continue;
+
+                if (!bypassCooldown && _accoreFailedCooldown.TryGetValue(fullPath, out DateTime failedAt))
+                {
+                    if (nowUtc - failedAt < AccoreFailedCooldownDuration)
+                    {
+                        continue;
+                    }
+                    _accoreFailedCooldown.TryRemove(fullPath, out _);
+                }
+                targetPaths.Add(fullPath);
+            }
+
+            if (targetPaths.Count == 0) return resultList;
 
             // 检索系统中的 accoreconsole.exe 控制台执行路径
             string accorePath = GetAccoreConsolePath();
@@ -322,70 +397,195 @@ namespace ExcelAddInDemo.Services
                 return resultList;
             }
 
+            await _accoreLock.WaitAsync();
+            string? scrFile = null;
+            string? customTaskFile = null;
+            string? customOutFile = null;
             try
             {
-                // 1. 将待测算的图纸物理路径写入临时任务清单文件
+                bool useDwgDimCore = Path.GetFileName(pluginDllPath)
+                    .Equals("DwgDimCore.dll", StringComparison.OrdinalIgnoreCase);
+
                 string tempDir = Path.GetTempPath();
-                string taskFile = Path.Combine(tempDir, "dwg_scan_tasks.txt"); // --硬编码: 临时任务清单路径--
-                File.WriteAllLines(taskFile, dwgPaths);
+                string runToken = Guid.NewGuid().ToString("N");
+                string taskFile;
+                string commandName;
 
-                // 2. 构造 accoreconsole 执行的 SCR 批处理脚本 (统一转为 Linux 正斜杠避免转义错误)
-                string scrFile = Path.Combine(tempDir, "dwg_batch_extract.scr"); // --硬编码: 临时脚本路径--
+                if (useDwgDimCore)
+                {
+                    customTaskFile = Path.Combine(tempDir, $"xr_dwg_scan_tasks_{runToken}.txt");
+                    customOutFile = Path.Combine(tempDir, $"xr_dwg_scan_out_{runToken}.tsv");
+                    taskFile = customTaskFile;
+                    commandName = "XR_ACCORE_SCAN_DWG_DIM";
+                }
+                else
+                {
+                    taskFile = Path.Combine(tempDir, "dwg_scan_tasks.txt"); // --硬编码: 与 ClassLibrary3 SCAN_BATCH_FROM_FILE 约定的临时任务清单路径--
+                    commandName = "SCAN_BATCH_FROM_FILE";
+                }
+
+                // 1. 将待测算的图纸物理路径写入临时任务清单文件（无 BOM UTF-8）
+                File.WriteAllLines(taskFile, targetPaths, new UTF8Encoding(false));
+
+                // 2. 构造 accoreconsole 执行的独立 SCR 批处理脚本（使用系统默认 ANSI 编码以兼容中文目录路径）
+                scrFile = Path.Combine(tempDir, $"dwg_batch_extract_{runToken}.scr");
                 string normalizedDllPath = pluginDllPath.Replace('\\', '/');
-                string scrContent = $"(command \"NETLOAD\" \"{normalizedDllPath}\")\r\nSCAN_BATCH_FROM_FILE\r\nQUIT\r\n";
-                File.WriteAllText(scrFile, scrContent, Encoding.ASCII);
+                string scrContent = $"(command \"NETLOAD\" \"{normalizedDllPath}\")\r\n{commandName}\r\nQUIT\r\n";
+                File.WriteAllText(scrFile, scrContent, Encoding.Default);
 
-                // 3. 构造以第一张图纸为承载上下文的静默控制台执行进程
-                string sampleDwg = dwgPaths[0];
+                // 3. 构造以第一张图纸为承载上下文的静默控制台执行进程（不强制 /l en-US 以兼容纯中文版 AutoCAD）
+                string sampleDwg = targetPaths[0];
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = accorePath,
-                    Arguments = $"/i \"{sampleDwg}\" /s \"{scrFile}\" /l en-US",
+                    Arguments = $"/i \"{sampleDwg}\" /s \"{scrFile}\"",
                     CreateNoWindow = true,
                     UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.Unicode,
                     WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
                 };
+
+                if (useDwgDimCore && customTaskFile != null && customOutFile != null)
+                {
+                    psi.EnvironmentVariables["XR_DWG_SCAN_TASK_FILE"] = customTaskFile;
+                    psi.EnvironmentVariables["XR_DWG_SCAN_OUT_FILE"] = customOutFile;
+                }
+
+                string stdoutText = string.Empty;
+                string stderrText = string.Empty;
+                bool timedOut = false;
 
                 // 启动后台静默进程
                 using (var proc = System.Diagnostics.Process.Start(psi))
                 {
                     if (proc != null)
                     {
-                        // 异步等待进程完成，设置宽裕超时时间 (每张图 1 秒，保底 12 秒)
-                        int waitMs = Math.Max(12000, dwgPaths.Count * 1000);
-                        await Task.Run(() => proc.WaitForExit(waitMs));
-                    }
-                }
+                        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+                        var stderrTask = proc.StandardError.ReadToEndAsync();
 
-                // 4. 从 SQLite 中批量提取最新已测算入库的尺寸数据
-                var queryKeys = new List<string>();
-                foreach (var path in dwgPaths)
-                {
-                    // 收集图纸文件名作为查询键
-                    queryKeys.Add(Path.GetFileName(path));
-                    string? dirName = Path.GetFileName(Path.GetDirectoryName(path));
-                    if (!string.IsNullOrWhiteSpace(dirName))
-                    {
-                        // 收集 目录名/图纸名 组合键
-                        queryKeys.Add($"{dirName}/{Path.GetFileName(path)}");
-                    }
-                }
-
-                // 批量查询 SQLite 数据库
-                var dimDict = PersonalComponentDbService.BatchGetDwgDimensions(queryKeys);
-                if (dimDict != null && dimDict.Count > 0)
-                {
-                    // 收集所有成功命中的尺寸项并去重
-                    var distinctItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var kvp in dimDict)
-                    {
-                        if (kvp.Value != null && !distinctItems.Contains(kvp.Value.DwgName))
+                        // 异步等待进程完成（15s 冷启动保底 + 每张图 1.5s，上限 180s）
+                        int waitMs = Math.Max(20000, Math.Min(180000, 15000 + targetPaths.Count * 1500));
+                        bool exited = await Task.Run(() => proc.WaitForExit(waitMs));
+                        if (!exited)
                         {
-                            distinctItems.Add(kvp.Value.DwgName);
-                            resultList.Add(kvp.Value);
+                            timedOut = true;
+                            try { proc.Kill(); } catch { }
+                        }
+
+                        try { stdoutText = await stdoutTask; } catch { }
+                        try { stderrText = await stderrTask; } catch { }
+                    }
+                }
+
+                var extractedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (useDwgDimCore && !string.IsNullOrWhiteSpace(customOutFile) && File.Exists(customOutFile))
+                {
+                    // 4A. 直接解析 DwgDimCore 输出的 TSV 结果，并在 Excel 进程内直接批量写入 SQLite（确保读写同一数据库）
+                    string[] outLines = File.ReadAllLines(customOutFile, Encoding.UTF8);
+                    string nowStr = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    foreach (string line in outLines)
+                    {
+                        if (string.IsNullOrWhiteSpace(line)) continue;
+                        string[] parts = line.Split('\t');
+                        if (parts.Length < 8) continue;
+
+                        string filePath = parts[0].Trim();
+                        if (!double.TryParse(parts[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double width)) continue;
+                        if (!double.TryParse(parts[2], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double height)) continue;
+                        if (!double.TryParse(parts[3], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double depth)) depth = 65.0;
+                        bool hasTextDepth = parts[4] == "1";
+                        string matchedText = parts[5];
+                        long.TryParse(parts[6], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out long mtimeTicks);
+                        long.TryParse(parts[7], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out long fileSizeBytes);
+
+                        if (width <= 0 && height <= 0) continue;
+
+                        string fileName = Path.GetFileName(filePath);
+                        string dirName = Path.GetFileName(Path.GetDirectoryName(filePath)) ?? string.Empty;
+                        string relPath = PersonalComponentDbService.NormalizeDwgKey(
+                            string.IsNullOrWhiteSpace(dirName) ? fileName : $"{dirName}/{fileName}");
+
+                        var dimItem = new DwgDimensionItem
+                        {
+                            DirName = dirName,
+                            DwgName = fileName,
+                            RelPath = relPath,
+                            Width = width,
+                            Height = height,
+                            Depth = depth,
+                            HasTextDepth = hasTextDepth,
+                            MatchedText = matchedText,
+                            LastModifiedTicks = mtimeTicks,
+                            FileSizeBytes = fileSizeBytes,
+                            UpdatedAt = nowStr
+                        };
+
+                        resultList.Add(dimItem);
+                        extractedFileNames.Add(fileName);
+                    }
+
+                    if (resultList.Count > 0)
+                    {
+                        PersonalComponentDbService.BatchSaveOrUpdateDwgDimensions(resultList);
+                    }
+                }
+                else
+                {
+                    // 4B. 兼容旧版 ClassLibrary3：从 SQLite 中批量提取最新已测算入库的尺寸数据
+                    var queryKeys = new List<string>();
+                    foreach (var path in targetPaths)
+                    {
+                        queryKeys.Add(Path.GetFileName(path));
+                        string? dirName = Path.GetFileName(Path.GetDirectoryName(path));
+                        if (!string.IsNullOrWhiteSpace(dirName))
+                        {
+                            queryKeys.Add($"{dirName}/{Path.GetFileName(path)}");
                         }
                     }
-                    LogHelper.WriteLog($"[CadSyncClient] accoreconsole 离线自愈成功提取入库: {resultList.Count} 条尺寸");
+
+                    var dimDict = PersonalComponentDbService.BatchGetDwgDimensions(queryKeys);
+                    if (dimDict != null && dimDict.Count > 0)
+                    {
+                        var distinctItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var kvp in dimDict)
+                        {
+                            if (kvp.Value != null && (kvp.Value.Width > 0 || kvp.Value.Height > 0) && !distinctItems.Contains(kvp.Value.DwgName))
+                            {
+                                distinctItems.Add(kvp.Value.DwgName);
+                                extractedFileNames.Add(kvp.Value.DwgName);
+                                resultList.Add(kvp.Value);
+                            }
+                        }
+                    }
+                }
+
+                // 更新失败冷却表：成功的移出冷却，仍未测算出尺寸的写入短期冷却避免反复冷启动
+                DateTime finishedUtc = DateTime.UtcNow;
+                foreach (var path in targetPaths)
+                {
+                    string fname = Path.GetFileName(path);
+                    if (extractedFileNames.Contains(fname))
+                    {
+                        _accoreFailedCooldown.TryRemove(path, out _);
+                    }
+                    else
+                    {
+                        _accoreFailedCooldown[path] = finishedUtc;
+                    }
+                }
+
+                if (resultList.Count > 0)
+                {
+                    LogHelper.WriteLog($"[CadSyncClient] accoreconsole 离线自愈成功提取入库: {resultList.Count}/{targetPaths.Count} 条尺寸 (dll={Path.GetFileName(pluginDllPath)})");
+                }
+                else
+                {
+                    string diag = string.IsNullOrWhiteSpace(stderrText) ? stdoutText : stderrText;
+                    if (diag.Length > 400) diag = diag.Substring(diag.Length - 400);
+                    LogHelper.WriteLog($"[CadSyncClient] accoreconsole 离线测算未提取到尺寸 (timedOut={timedOut}, count={targetPaths.Count}, dll={Path.GetFileName(pluginDllPath)}): {diag.Replace("\r", " ").Replace("\n", " ")}");
                 }
             }
             catch (Exception exAccore)
@@ -393,13 +593,25 @@ namespace ExcelAddInDemo.Services
                 // 记录离线执行异常日志
                 LogHelper.WriteLog($"[CadSyncClient] TryRunAccoreConsoleBatchExtractAsync 异常: {exAccore.Message}");
             }
+            finally
+            {
+                // 清理临时脚本与中间文件
+                foreach (var tmp in new[] { scrFile, customTaskFile, customOutFile })
+                {
+                    if (!string.IsNullOrWhiteSpace(tmp))
+                    {
+                        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                    }
+                }
+                _accoreLock.Release();
+            }
 
             return resultList;
         }
 
         /// <summary>
-        /// 智能解析并定位 AutoCAD 尺寸测算插件 (ClassLibrary3.dll) 的物理绝对路径
-        /// 优先级：1.配置文件显式路径 -> 2.插件运行根目录 -> 3.plugins子目录 -> 4.开发环境相邻工程相对路径
+        /// 智能解析并定位 AutoCAD 尺寸测算插件程序集的物理绝对路径
+        /// 优先定位独立的零冲突无界面核心库 DwgDimCore.dll，若缺失则回退至配置的 ClassLibrary3.dll
         /// </summary>
         /// <returns>有效的文件绝对路径；若未找到则返回空字符串</returns>
         private static string ResolveCadPluginDllPath()
@@ -407,9 +619,23 @@ namespace ExcelAddInDemo.Services
             // 获取当前 Excel 插件所在的物理根目录
             string appDir = Tool.GetAppDirectory();
 
+            // 0. 优先探测专供 accoreconsole.exe 的零冲突无界面核心库 DwgDimCore.dll
+            string localCoreDll = Path.Combine(appDir, "DwgDimCore.dll");
+            if (File.Exists(localCoreDll)) return localCoreDll;
+
+            string pluginsCoreDll = Path.Combine(appDir, "plugins", "DwgDimCore.dll");
+            if (File.Exists(pluginsCoreDll)) return pluginsCoreDll;
+
             try
             {
-                // 1. 优先读取 appsettings.json 中的用户显式配置
+                string devCoreDll = Path.GetFullPath(Path.Combine(appDir, @"..\..\..\DwgDimCore\bin\Release\net48\DwgDimCore.dll"));
+                if (File.Exists(devCoreDll)) return devCoreDll;
+            }
+            catch { }
+
+            try
+            {
+                // 1. 回退读取 appsettings.json 中的用户显式配置
                 string configuredPath = AppConfig.Instance.CadSync.PluginDllPath;
                 // 判断配置项是否非空有效
                 if (!string.IsNullOrWhiteSpace(configuredPath))
