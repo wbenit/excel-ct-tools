@@ -246,13 +246,19 @@ namespace ExcelAddInDemo
                 int subsumRow = anchor.SubsumRow > 0 ? anchor.SubsumRow : (anchor.Subsum != null ? Convert.ToInt32(anchor.Subsum.Row) : 0);
                 int tolsumRow = anchor.TolsumRow > 0 ? anchor.TolsumRow : (anchor.Tolsum != null ? Convert.ToInt32(anchor.Tolsum.Row) : 0);
 
-                // 4. 读取箱柜顶部汇总基本信息 (优先读取以便支持后续物理表头匹配)
-                string cabNo = Convert.ToString(activeSheet.Cells[sumRow, 2].Value)?.Trim() ?? $"箱柜{k}";
-                string cabName = Convert.ToString(activeSheet.Cells[sumRow, 3].Value)?.Trim() ?? string.Empty;
-                string cabModel = Convert.ToString(activeSheet.Cells[sumRow, 4].Value)?.Trim() ?? string.Empty;
-                string unit = Convert.ToString(activeSheet.Cells[sumRow, 5].Value)?.Trim() ?? "台"; // --硬编码: 默认箱柜单位--
+                // 4. 一次性批量读取顶部汇总行 (A列到M列) 二维数组，避免逐单元格 5 次 COM 往返
+                dynamic sumRange = activeSheet.Range[$"A{sumRow}:M{sumRow}"];
+                object[,] sumRowValues = (object[,])sumRange.Value2;
+                object[,] sumRowFormulas = (object[,])sumRange.Formula;
+
+                string cabNo = (sumRowValues.GetLength(1) >= 2 ? Convert.ToString(sumRowValues[1, 2])?.Trim() : null) ?? $"箱柜{k}";
+                if (string.IsNullOrEmpty(cabNo)) cabNo = $"箱柜{k}";
+                string cabName = (sumRowValues.GetLength(1) >= 3 ? Convert.ToString(sumRowValues[1, 3])?.Trim() : null) ?? string.Empty;
+                string cabModel = (sumRowValues.GetLength(1) >= 4 ? Convert.ToString(sumRowValues[1, 4])?.Trim() : null) ?? string.Empty;
+                string unit = (sumRowValues.GetLength(1) >= 5 ? Convert.ToString(sumRowValues[1, 5])?.Trim() : null) ?? "台"; // --硬编码: 默认箱柜单位--
+                if (string.IsNullOrEmpty(unit)) unit = "台";
                 double qty = 1.0;
-                try { qty = Convert.ToDouble(activeSheet.Cells[sumRow, 6].Value); } catch { }
+                try { if (sumRowValues.GetLength(1) >= 6 && sumRowValues[1, 6] != null) qty = Convert.ToDouble(sumRowValues[1, 6]); } catch { }
 
                 // 健壮性保障 1：若 detRow 缺失，尝试通过定义名称精确提取
                 if (detRow <= 0)
@@ -407,10 +413,9 @@ namespace ExcelAddInDemo
                     SourceTolsumRow = tolsumRow
                 };
 
-                // 6. 规则 7: 一次性读取顶部汇总行 (A列到M列) 的二维数组值与公式
-                dynamic sumRange = activeSheet.Range[$"A{sumRow}:M{sumRow}"];
-                clip.SumRowValues = (object[,])sumRange.Value2;
-                clip.SumRowFormulas = (object[,])sumRange.Formula;
+                // 6. 复用已批量读取的顶部汇总行二维数组值与公式
+                clip.SumRowValues = sumRowValues;
+                clip.SumRowFormulas = sumRowFormulas;
 
                 // 7. 若为普通有明细箱柜，整块读入底部明细区域 (根据配置读取顶部大标题到总计行下方落款签名)
                 if (!isNoDetail && detRow > 0)
@@ -469,13 +474,9 @@ namespace ExcelAddInDemo
                 // 驻留至全局内存静态字段
                 _copiedCabinetContext = clip;
 
-                // 给出友好状态反馈
+                // 给出无焦点悬浮 Toast 与状态栏反馈（不阻断连续操作）
                 string opText = isCut ? "剪切" : "复制";
-                System.Windows.Forms.MessageBox.Show(
-                    $"已成功{opText}【{clip.CabinetNo}】！\n\n请将光标移动到目标位置，然后点击【插入复制的箱柜】。",
-                    $"{opText}箱柜成功",
-                    System.Windows.Forms.MessageBoxButtons.OK,
-                    System.Windows.Forms.MessageBoxIcon.Information);
+                ToastHelper.ShowSuccess($"已{opText}箱柜【{clip.CabinetNo}】，可移动光标后点击【插入复制的箱柜】", app);
             }
             catch (Exception ex)
             {
@@ -527,33 +528,24 @@ namespace ExcelAddInDemo
                     return false;
                 }
 
-                // 5. 抓取当前活动箱柜的完整快照 (模式为复制 isCut = false)
-                var clip = CaptureCabinetContext(app, srcSheet, wb, specificK: 0, isCut: false);
-                if (clip == null) return false;
-
-                // 6. 调用统一克隆执行引擎 (跨表复制强制 appendToEnd = true，在目标表最后一个箱柜后末尾追加，彻底脱离光标依赖)
-                var result = ExecuteCabinetInsertOrClone(app, wb, clip, targetSheet, keepName: true, appendToEnd: true);
-                if (result == null) return false;
-
-                // 7. 自动切换到目标分类表并将视口平滑定位至新箱柜明细
-                try
+                // 使用统一批量作用域（挂起屏幕刷新、事件、告警与自动重算），避免跨表复制期间多次全簿重算
+                Models.CopiedCabinetContext? clip;
+                Models.CabinetCreatedInfo? result;
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
                 {
-                    targetSheet.Activate();
-                    if (result.DetRow > 0)
-                    {
-                        targetSheet.Cells[result.DetRow, 2].Select();
-                    }
-                    else if (result.SumRow > 0)
-                    {
-                        targetSheet.Cells[result.SumRow, 2].Select();
-                    }
-                }
-                catch { }
+                    // 5. 抓取当前活动箱柜的完整快照 (模式为复制 isCut = false)
+                    clip = CaptureCabinetContext(app, srcSheet, wb, specificK: 0, isCut: false);
+                    if (clip == null) return false;
 
-                // 8. 状态栏与轻量弹窗反馈
-                string tipMsg = $"箱柜【{clip.CabinetNo}】已成功复制到分类表【{targetSheetName}】！";
-                try { app.StatusBar = $"✓ {tipMsg}"; } catch { }
-                System.Windows.Forms.MessageBox.Show(tipMsg, "跨表复制成功", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
+                    // 6. 调用统一克隆执行引擎 (跨表复制强制 appendToEnd = true，在目标表最后一个箱柜后末尾追加，彻底脱离光标依赖)
+                    result = ExecuteCabinetInsertOrClone(app, wb, clip, targetSheet, keepName: true, appendToEnd: true);
+                    if (result == null) return false;
+                }
+
+                // 7. 保持留在当前源表原光标位置（不切换工作表、不跳转底部明细），方便连续批量复制多台箱柜
+                // 8. 无焦点悬浮 Toast 与状态栏反馈（不阻断连续操作）
+                string tipMsg = $"箱柜【{clip.CabinetNo}】已成功复制到分类表【{targetSheetName}】";
+                ToastHelper.ShowSuccess(tipMsg, app);
                 return true;
             }
             catch (Exception ex)
@@ -783,37 +775,28 @@ namespace ExcelAddInDemo
         {
             if (clip == null || targetSheet == null) return null;
 
-            // 备份并关闭屏幕渲染与事件
-            bool prevUpdating = false;
-            bool prevAlerts = false;
-            bool prevEvents = false;
-            try
-            {
-                prevUpdating = Convert.ToBoolean(app.ScreenUpdating);
-                prevAlerts = Convert.ToBoolean(app.DisplayAlerts);
-                prevEvents = Convert.ToBoolean(app.EnableEvents);
-            }
-            catch { }
-
-            app.ScreenUpdating = false;
-            app.DisplayAlerts = false;
-            app.EnableEvents = false;
+            // 统一接入 ExcelBatchScope（关闭屏幕刷新、告警、事件并切至手动计算，退出时自动恢复并触发一次重算）
+            using var batchScope = new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true);
 
             try
             {
-                // 1. 规则 8 守门：操作前强制检查并自愈目标分类表的定义名称健康状态
-                Tool.FixAndFillCabinetNamesForSheet(targetSheet, forceRebuild: false);
-                // 核心安全清理：剔除目标表中指向空行且无明细的幽灵残留名称 (如孤立的 Cab_Sum_6)，防止污染序号与行号
-                Tool.PurgeGhostNamesForSheet(targetSheet);
-                // 失效目标表箱柜映射缓存，确保结构实时同步
-                Tool.InvalidateSheetCabinetsCache(Convert.ToString(targetSheet.Name) ?? "");
+                // 1. 轻量健康预检：优先走缓存读取目标表有效箱柜，仅当未检测到任何有效锚点时才执行全表自愈，消除连续粘贴的重复扫描开销
+                string curSheet = Convert.ToString(targetSheet.Name) ?? "";
+                var validCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
+                if (validCabinets == null || validCabinets.Count == 0)
+                {
+                    Tool.FixAndFillCabinetNamesForSheet(targetSheet, forceRebuild: false);
+                    Tool.PurgeGhostNamesForSheet(targetSheet);
+                    Tool.InvalidateSheetCabinetsCache(curSheet);
+                    validCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
+                }
 
                 // 2. 配置前缀模型
                 var cfg = ConfigManager.Instance.Current?.Excel;
                 var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = cfg?.Prefixes ?? CabinetPrefixConfig.Default;
 
-                // 3. 规则 6: 分配目标工作表下一个全局递增唯一序号 newK
-                int newK = GetNextCabinetIndex(wb, targetSheet);
+                // 3. 规则 6: O(1) 分配目标工作表下一个全局递增唯一序号 newK（复用有效箱柜缓存，免除全簿名称扫描）
+                int newK = GetNextCabinetIndexFromCache(wb, targetSheet, validCabinets);
 
                 // 4. 获取源工作表句柄对象
                 dynamic srcWs = null;
@@ -846,8 +829,8 @@ namespace ExcelAddInDemo
                     preferredCursorRow = 0;
                 }
 
-                // 5. 探测目标工作表箱柜分布并精准定位汇总行物理插入行号
-                var validCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
+                // 5. 复用已预检的目标工作表箱柜分布，精准定位汇总行物理插入行号
+                validCabinets = validCabinets ?? new List<KeyValuePair<int, Models.CabinetAnchorModel>>();
 
                 // 预先嗅探用户光标所选中的目标箱柜序号 (在插行前锁定，避免插行后选区漂移)
                 int targetCabinetK = 0;
@@ -871,11 +854,8 @@ namespace ExcelAddInDemo
                 // 核心安全准则：统一调用 DetermineTopSummaryInsertRow，支持 appendToEnd 模式直接追加至目标表末尾
                 int insertSumRow = DetermineTopSummaryInsertRow(app, targetSheet, validCabinets, preferredCursorRow, appendToEnd);
 
-                // 6. 顶部汇总表物理向下平移插入 1 行
+                // 6. 顶部汇总表物理向下平移插入 1 行（不中断缓存，后续基于内存 +1 偏移精准计算明细插入行，免除二次 632+ 名称全表重扫）
                 targetSheet.Rows[$"{insertSumRow}:{insertSumRow}"].Insert(-4121);
-                // 汇总行插入后立即主动失效目标表短效缓存，确保后续明细行计算使用下移后的真实物理行号
-                string curSheet = Convert.ToString(targetSheet.Name) ?? "";
-                Tool.InvalidateSheetCabinetsCache(curSheet);
 
                 // 7. 动态获取源箱柜汇总行当前最新的物理行号 (通过定义名称自适应获取)
                 int realSrcSumRow = clip.SourceSumRow;
@@ -912,22 +892,20 @@ namespace ExcelAddInDemo
                     LogHelper.WriteLog($"复制汇总行格式异常: {exSumCopy.Message}");
                 }
 
-                // 9. 绑定新汇总行定义名称 Cab_Sum_newK (统一工作表级别)
+                // 9. 绑定新汇总行定义名称 Cab_Sum_newK (统一工作表级别，newK 为全新递增序号直接添加)
                 string newSumTag = $"{sumPrefix}{newK}";
                 dynamic sumAnchorCell = targetSheet.Cells[insertSumRow, 1];
-                Tool.SafeSetSheetName(targetSheet, curSheet, newSumTag, insertSumRow);
+                Tool.SafeSetSheetName(targetSheet, curSheet, newSumTag, insertSumRow, isBrandNew: true);
 
                 // 10. 用户确认指令：名称不变 (keepName 为 true 时保持原柜号与名称，彻底不加“-副本”)
                 string newCabNo = keepName ? clip.CabinetNo : (clip.IsCut ? clip.CabinetNo : $"{clip.CabinetNo}-副本"); // --硬编码: 副本后缀--
 
-                // A 列写入自适应动态序号公式 =ROW()-ROW(A$6)
+                // A 列写入自适应动态序号公式，B~F 列单次二维数组批量写入箱柜基本属性
                 sumAnchorCell.Formula = "=ROW()-ROW(A$6)"; // --硬编码: 序号公式--
-                // B 列到 F 列写入箱柜基本属性
-                targetSheet.Cells[insertSumRow, 2].Value = newCabNo;
-                targetSheet.Cells[insertSumRow, 3].Value = clip.Name;
-                targetSheet.Cells[insertSumRow, 4].Value = clip.Model;
-                targetSheet.Cells[insertSumRow, 5].Value = clip.Unit;
-                targetSheet.Cells[insertSumRow, 6].Value = clip.Quantity;
+                targetSheet.Range[$"B{insertSumRow}:F{insertSumRow}"].Value2 = new object[,]
+                {
+                    { newCabNo, clip.Name, clip.Model, clip.Unit, clip.Quantity }
+                };
 
                 // 记录返回的箱柜关键信息
                 var createdInfo = new Models.CabinetCreatedInfo
@@ -935,6 +913,9 @@ namespace ExcelAddInDemo
                     CabinetK = newK,
                     SumRow = insertSumRow
                 };
+
+                int insertedDetailStartRow = 0;
+                int insertedDetailBlockCount = 0;
 
                 // 11. 区分箱柜类型：无明细箱柜 vs 普通有明细箱柜
                 if (clip.Kind == Models.CabinetKind.NoDetail || clip.DetailBlockRowCount <= 0)
@@ -952,30 +933,48 @@ namespace ExcelAddInDemo
                 }
                 else
                 {
-                    // 12. 普通有明细箱柜：定位明细块插入物理行
-                    // 重新获取目标表最新的有效箱柜列表 (已包含刚才插入汇总行后的真实物理下移)
-                    validCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
-                    // 读取明细块大标题与签名落款扩展行配置
+                    // 12. 普通有明细箱柜：直接基于内存中插行前的 validCabinets + 物理下移偏移量 (+1) 计算明细块插入行（0 次全表 COM 扫描）
                     int headerRows = cfg?.DetailHeaderRows > 0 ? cfg.DetailHeaderRows : 3;
                     int footerRows = cfg?.DetailFooterRows > 0 ? cfg.DetailFooterRows : 3;
                     int defDetRow = cfg?.CabDetRowIndex > 0 ? cfg.CabDetRowIndex : 44;
                     int minInsertDetailRow = Math.Max(1, defDetRow - headerRows);
                     int insertDetailRow = minInsertDetailRow;
 
+                    // 辅助函数：将插汇总行前的既有物理行号映射到插行后的最新物理行号
+                    int ShiftedRow(int origRow) => (origRow > 0 && origRow >= insertSumRow) ? (origRow + 1) : origRow;
+
+                    // 辅助函数：在内存中 O(N) 计算当前所有有效箱柜的最大总计行（已含 +1 下移）
+                    int FindMaxTolsumRowInMemory()
+                    {
+                        int maxTol = 0;
+                        foreach (var kv in validCabinets)
+                        {
+                            var anc = kv.Value;
+                            if (anc == null) continue;
+                            int dR = anc.DetRow > 0 ? anc.DetRow : 0;
+                            int tR = anc.TolsumRow > 0 ? anc.TolsumRow : 0;
+                            if (dR > 0 && tR > maxTol) maxTol = tR;
+                        }
+                        return ShiftedRow(maxTol);
+                    }
+
                     // 若为末尾追加模式或目标表现存无箱柜
                     if (appendToEnd || validCabinets.Count == 0)
                     {
-                        // 重新扫描最新总计行
-                        var curIndexes = Tool.FindStandardCategoryRowIndexes((object)targetSheet, -1);
-                        // 校验目标表是否确实存在已有的底表明细块 (总计行与信息行均大于0)
-                        if (curIndexes.cabTolsumRow > 0 && curIndexes.cabDetRow > 0)
+                        int maxTol = FindMaxTolsumRowInMemory();
+                        if (maxTol > 0)
                         {
-                            // 紧随最后一个总计行后 + footerRows + 1 行追加大标题
-                            insertDetailRow = curIndexes.cabTolsumRow + footerRows + 1;
+                            insertDetailRow = maxTol + footerRows + 1;
+                        }
+                        else if (validCabinets.Count == 0)
+                        {
+                            var curIndexes = Tool.FindStandardCategoryRowIndexes((object)targetSheet, -1);
+                            insertDetailRow = (curIndexes.cabTolsumRow > 0 && curIndexes.cabDetRow > 0)
+                                ? (curIndexes.cabTolsumRow + footerRows + 1)
+                                : minInsertDetailRow;
                         }
                         else
                         {
-                            // 全表尚无明细块，以配置的明细基准行减大标题行作为首个明细大标题起始行
                             insertDetailRow = minInsertDetailRow;
                         }
                     }
@@ -983,59 +982,47 @@ namespace ExcelAddInDemo
                     {
                         // 前置对齐插入：插入在指定目标箱柜上方 (与顶部汇总光标行上方插入保持严格对齐一致)
                         int targetDetRow = 0;
-                        // 优先采用插行前已锁定的目标箱柜序号，彻底杜绝插行后 Excel 选区漂移
                         int activeCabK = targetCabinetK;
                         if (activeCabK <= 0)
                         {
-                            // 若插行前未锁定，回退使用当前光标实时探测
                             KeyValuePair<int, Models.CabinetAnchorModel>? activeCab = Tool.GetActiveCabinet((object)app, validCabinets, fallbackSingle: true);
                             if (activeCab != null) activeCabK = activeCab.Value.Key;
                         }
 
                         if (activeCabK > 0)
                         {
-                            // 锁定目标箱柜在最新有效集合中的索引
                             int activeIdx = -1;
                             for (int i = 0; i < validCabinets.Count; i++)
                             {
                                 if (validCabinets[i].Key == activeCabK) { activeIdx = i; break; }
                             }
-                            // 从目标箱柜向后寻找首个拥有明细的箱柜 (优先命中目标箱柜自身)
                             for (int i = (activeIdx >= 0 ? activeIdx : 0); i < validCabinets.Count; i++)
                             {
                                 var anc = validCabinets[i].Value;
                                 if (anc != null)
                                 {
-                                    if (anc.Det != null)
+                                    int rawDet = anc.DetRow;
+                                    if (rawDet <= 0 && anc.Det != null)
                                     {
-                                        try { targetDetRow = Convert.ToInt32(anc.Det.Row); } catch { }
+                                        try { rawDet = Convert.ToInt32(anc.Det.Row); } catch { }
                                     }
-                                    if (targetDetRow <= 0 && anc.DetRow > 0)
+                                    if (rawDet > 0)
                                     {
-                                        targetDetRow = anc.DetRow;
+                                        targetDetRow = ShiftedRow(rawDet);
+                                        break;
                                     }
-                                    if (targetDetRow > 0) break;
                                 }
                             }
                         }
 
                         if (targetDetRow > 0)
                         {
-                            // 插在明细大标题行 (Det - headerRows) 上方，确保顺序一致
                             insertDetailRow = Math.Max(minInsertDetailRow, targetDetRow - headerRows);
                         }
                         else
                         {
-                            // 全表无明细或无法定位前置柜时，回退末尾追加
-                            var curIndexes = Tool.FindStandardCategoryRowIndexes((object)targetSheet, -1);
-                            if (curIndexes.cabTolsumRow > 0 && curIndexes.cabDetRow > 0)
-                            {
-                                insertDetailRow = curIndexes.cabTolsumRow + footerRows + 1;
-                            }
-                            else
-                            {
-                                insertDetailRow = minInsertDetailRow;
-                            }
+                            int maxTol = FindMaxTolsumRowInMemory();
+                            insertDetailRow = maxTol > 0 ? (maxTol + footerRows + 1) : minInsertDetailRow;
                         }
                     }
 
@@ -1077,6 +1064,8 @@ namespace ExcelAddInDemo
 
                     // 14. 物理插入明细块空白行
                     targetSheet.Rows[$"{insertDetailRow}:{insertDetailRow + blockRowCount - 1}"].Insert(-4121);
+                    insertedDetailStartRow = insertDetailRow;
+                    insertedDetailBlockCount = blockRowCount;
 
                     // 同表偏移处理
                     if (isSameSheet && insertDetailRow <= realDetStart)
@@ -1136,27 +1125,17 @@ namespace ExcelAddInDemo
                     string newSubsumTag = $"{subsumPrefix}{newK}";
                     string newTolsumTag = $"{tolsumPrefix}{newK}";
 
-                    // 17. 注册目标表 3 个明细定义名称 (规则 6 规范)
-                    Tool.SafeSetSheetName(targetSheet, curSheet, newDetTag, newDetRow);
-                    Tool.SafeSetSheetName(targetSheet, curSheet, newSubsumTag, newSubsumRow);
-                    Tool.SafeSetSheetName(targetSheet, curSheet, newTolsumTag, newTolsumRow);
+                    // 17. 注册目标表 3 个明细定义名称 (规则 6 规范，newK 为全新递增序号直接添加)
+                    Tool.SafeSetSheetName(targetSheet, curSheet, newDetTag, newDetRow, isBrandNew: true);
+                    Tool.SafeSetSheetName(targetSheet, curSheet, newSubsumTag, newSubsumRow, isBrandNew: true);
+                    Tool.SafeSetSheetName(targetSheet, curSheet, newTolsumTag, newTolsumRow, isBrandNew: true);
 
-                    // 18. 重建双向跳转超链接
+                    // 18. 原地更新/重建双向跳转超链接（优先原地改写 SubAddress，不破坏复制带来的单元格边框样式）
                     try
                     {
-                        targetSheet.Hyperlinks.Add(
-                            Anchor: sumAnchorCell,
-                            Address: "",
-                            SubAddress: $"'{curSheet}'!{newDetTag}",
-                            ScreenTip: "点击进入本箱柜明细表" // --硬编码: 屏幕提示文本--
-                        );
+                        SetCabinetLinkInPlace(targetSheet, sumAnchorCell, $"'{curSheet}'!{newDetTag}", "点击进入本箱柜明细表");
                         sumAnchorCell.Formula = "=ROW()-ROW(A$6)"; // --硬编码: 序号公式--
-                        targetSheet.Hyperlinks.Add(
-                            Anchor: targetSheet.Cells[newDetRow, 1],
-                            Address: "",
-                            SubAddress: $"'{curSheet}'!{newSumTag}",
-                            ScreenTip: "返回汇总行" // --硬编码: 屏幕提示文本--
-                        );
+                        SetCabinetLinkInPlace(targetSheet, targetSheet.Cells[newDetRow, 1], $"'{curSheet}'!{newSumTag}", "返回汇总行");
                     }
                     catch { }
 
@@ -1180,41 +1159,23 @@ namespace ExcelAddInDemo
                     int compStartRow = newDetRow + 2;
                     RefreshCabinetFeeAreaFormulas(targetSheet, newDetRow, compStartRow, newSubsumRow, newTolsumRow);
 
-                    // 21. 汇总行单价总价与成本公式联动绑定 (严谨对齐标准分类表列定义，消除 #REF!)
+                    // 21. 汇总行单价总价与成本公式批量数组绑定（减少 COM 往返，消除 #REF!）
                     try
                     {
-                        // 在 tolsum 总计行 F 列自动绑定联动公式指向汇总行 F 列 (保证台数同步)
                         targetSheet.Cells[newTolsumRow, 6].Formula = $"=F{insertSumRow}";
-                        // G 列单价公式指向明细总计行单台单价 G 列
-                        targetSheet.Cells[insertSumRow, 7].Formula = $"=G{newTolsumRow}";
-                        // H 列总价公式 = 数量(F列) * 单价(G列)
-                        targetSheet.Cells[insertSumRow, 8].Formula = $"=F{insertSumRow}*G{insertSumRow}";
-                        // J 列成本总价公式指向明细总计行的成本总价 (K 列)
-                        targetSheet.Cells[insertSumRow, 10].Formula = $"=K{newTolsumRow}";
-                        // K 列毛利公式 = 总价(H列) - 成本总价(J列)
-                        targetSheet.Cells[insertSumRow, 11].Formula = $"=H{insertSumRow}-J{insertSumRow}";
-                        // L 列毛利率公式
-                        targetSheet.Cells[insertSumRow, 12].Formula = $"=IF(H{insertSumRow}=0,0,K{insertSumRow}/H{insertSumRow})";
+                        targetSheet.Range[$"G{insertSumRow}:H{insertSumRow}"].Formula = new object[,]
+                        {
+                            { $"=G{newTolsumRow}", $"=F{insertSumRow}*G{insertSumRow}" }
+                        };
+                        targetSheet.Range[$"J{insertSumRow}:L{insertSumRow}"].Formula = new object[,]
+                        {
+                            { $"=K{newTolsumRow}", $"=H{insertSumRow}-J{insertSumRow}", $"=IF(H{insertSumRow}=0,0,K{insertSumRow}/H{insertSumRow})" }
+                        };
                     }
                     catch (Exception exFormula)
                     {
-                        // 记录公式绑定异常日志
                         LogHelper.WriteLog($"绑定新箱柜汇总行联动公式异常: {exFormula.Message}");
                     }
-
-                    // 安全自愈兜底：若因跨表复制导致 G 列显示为 #REF!，强制再次恢复
-                    try
-                    {
-                        // 提取当前单元格文本
-                        string gTxt = Convert.ToString(targetSheet.Cells[insertSumRow, 7].Text)?.Trim() ?? "";
-                        // 判定是否含有坏引用
-                        if (gTxt.Contains("#REF!"))
-                        {
-                            // 强制重写单价公式指向总计行
-                            targetSheet.Cells[insertSumRow, 7].Formula = $"=G{newTolsumRow}";
-                        }
-                    }
-                    catch { }
 
                     // 填充创建实体明细行号
                     createdInfo.DetRow = newDetRow;
@@ -1222,51 +1183,30 @@ namespace ExcelAddInDemo
                     createdInfo.TolsumRow = newTolsumRow;
                 }
 
-                // 21.5 跨表复制清理：若非同表操作且源序号与新序号不同，清理目标表中被 Range.Copy 附带复制进来的源表旧定义名称
+                // 21.5 跨表复制清理：若非同表操作且源序号与新序号不同，O(1) 清理目标表中被 Range.Copy 附带复制进来的源表旧定义名称
+                // （同表 Range.Copy 不会产生重复工作表级名称；跨表仅可能带入 SourceCabinetK 的 4 个名称，无需全表 PurgeDuplicateNamesAtRow 扫描）
                 if (!isSameSheet && clip.SourceCabinetK > 0 && clip.SourceCabinetK != newK)
                 {
-                    // 安全移除目标表中残留的源表箱柜旧定义名称，防止名称冲突和序号串扰
                     Tool.SafeDeleteName(targetSheet, wb, $"{sumPrefix}{clip.SourceCabinetK}");
-                    // 安全删除明细信息行定义名称
                     Tool.SafeDeleteName(targetSheet, wb, $"{detPrefix}{clip.SourceCabinetK}");
-                    // 安全删除小计行定义名称
                     Tool.SafeDeleteName(targetSheet, wb, $"{subsumPrefix}{clip.SourceCabinetK}");
-                    // 安全删除总计行定义名称
                     Tool.SafeDeleteName(targetSheet, wb, $"{tolsumPrefix}{clip.SourceCabinetK}");
                 }
 
-                // 核心强化：彻底清理新插入位置上除 newK 之外任何被 Range.Copy 附带带入的同位置冗余旧定义名称
-                Tool.PurgeDuplicateNamesAtRow(targetSheet, wb, insertSumRow, createdInfo.DetRow, createdInfo.SubsumRow, createdInfo.TolsumRow, newK);
-                // 核心自愈闭环：执行一次全表幽灵名称与同位置重复定义名称安全自愈净化
-                Tool.PurgeGhostNamesForSheet(targetSheet);
+                // 增量更新目标工作表箱柜内存缓存（同步偏移受影响的既有行号并追加新箱柜锚点，免除后续连续复制/剪切再次全表重扫）
+                Tool.UpdateCabinetCacheAfterInsert(
+                    targetSheet,
+                    wb,
+                    curSheet,
+                    insertSumRow,
+                    insertedDetailStartRow,
+                    insertedDetailBlockCount,
+                    newK,
+                    createdInfo.DetRow,
+                    createdInfo.SubsumRow,
+                    createdInfo.TolsumRow);
 
-                // 21.6 终极自愈保险：确保新创建的箱柜 newK 的整套定义名称 100% 存在且指向正确行号 (规则 6 架构保障)
-                try
-                {
-                    if (insertSumRow > 0)
-                    {
-                        // 校验并回写汇总行定义名称
-                        Tool.SafeSetSheetName(targetSheet, curSheet, newSumTag, insertSumRow);
-                    }
-                    if (createdInfo.DetRow > 0)
-                    {
-                        // 校验并回写明细信息行定义名称
-                        Tool.SafeSetSheetName(targetSheet, curSheet, $"{detPrefix}{newK}", createdInfo.DetRow);
-                    }
-                    if (createdInfo.SubsumRow > 0)
-                    {
-                        // 校验并回写小计行定义名称
-                        Tool.SafeSetSheetName(targetSheet, curSheet, $"{subsumPrefix}{newK}", createdInfo.SubsumRow);
-                    }
-                    if (createdInfo.TolsumRow > 0)
-                    {
-                        // 校验并回写总计行定义名称
-                        Tool.SafeSetSheetName(targetSheet, curSheet, $"{tolsumPrefix}{newK}", createdInfo.TolsumRow);
-                    }
-                }
-                catch { }
-
-                // 22. 若为剪切模式，删除源工作表中的原始箱柜
+                // 22. 若为剪切模式，删除源工作表中的原始箱柜（不切表/不重扫，内层复用外层 ExcelBatchScope 手动计算状态）
                 if (clip.IsCut && !string.IsNullOrWhiteSpace(clip.SourceSheetName))
                 {
                     try
@@ -1274,7 +1214,7 @@ namespace ExcelAddInDemo
                         srcWs = wb.Worksheets[clip.SourceSheetName];
                         if (srcWs != null)
                         {
-                            DeleteCabinets(app, srcWs, new List<int> { clip.SourceCabinetK });
+                            DeleteCabinets(app, srcWs, new List<int> { clip.SourceCabinetK }, activateAndSelectAfter: false);
                         }
                     }
                     catch (Exception exDel)
@@ -1284,9 +1224,6 @@ namespace ExcelAddInDemo
                     _copiedCabinetContext = null;
                 }
 
-                // 主动失效目标工作表箱柜映射缓存，确保结构实时同步
-                Tool.InvalidateSheetCabinetsCache(curSheet);
-
                 return createdInfo;
             }
             catch (Exception ex)
@@ -1294,16 +1231,28 @@ namespace ExcelAddInDemo
                 LogHelper.WriteLog($"[ExecuteCabinetInsertOrClone] 异常: {ex.Message}");
                 return null;
             }
-            finally
+        }
+
+        /// <summary>
+        /// 原地更新或新增箱柜双向跳转超链接（若已有复制带来的超链接则直接修改 SubAddress，不破坏单元格边框）
+        /// </summary>
+        internal static void SetCabinetLinkInPlace(dynamic sheet, dynamic cell, string subAddress, string screenTip)
+        {
+            if (cell.Hyperlinks != null && cell.Hyperlinks.Count > 0)
             {
-                // 恢复屏幕渲染与系统事件
-                try
-                {
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                    app.EnableEvents = true;
-                }
-                catch { }
+                dynamic hl = cell.Hyperlinks[1];
+                hl.Address = "";
+                hl.SubAddress = subAddress;
+                hl.ScreenTip = screenTip;
+            }
+            else
+            {
+                sheet.Hyperlinks.Add(
+                    Anchor: cell,
+                    Address: "",
+                    SubAddress: subAddress,
+                    ScreenTip: screenTip
+                );
             }
         }
 
@@ -1355,20 +1304,19 @@ namespace ExcelAddInDemo
                     preferredCursorRow: cursorRow);
                 if (result != null)
                 {
-                    // 激活新插入的箱柜
-                    activeSheet.Activate();
-                    if (result.DetRow > 0)
+                    // 停留在新插入箱柜的顶部汇总行（不再跳转到底部明细区）
+                    try
                     {
-                        activeSheet.Cells[result.DetRow, 2].Select();
+                        activeSheet.Activate();
+                        if (result.SumRow > 0)
+                        {
+                            activeSheet.Cells[result.SumRow, 2].Select();
+                        }
                     }
-                    else if (result.SumRow > 0)
-                    {
-                        activeSheet.Cells[result.SumRow, 2].Select();
-                    }
-                    // 根据操作类型自适应成功提示文案
+                    catch { }
+                    // 根据操作类型自适应无焦点悬浮 Toast 与状态栏反馈（不阻断连续操作）
                     string actionText = isCut ? "剪切移动" : "插入";
-                    // 弹出操作成功提示框，使用预存的箱柜编号杜绝空引用异常
-                    System.Windows.Forms.MessageBox.Show($"箱柜【{cabNo}】{actionText}成功！", "操作成功", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
+                    ToastHelper.ShowSuccess($"箱柜【{cabNo}】{actionText}成功", app);
                 }
             }
             catch (Exception ex)

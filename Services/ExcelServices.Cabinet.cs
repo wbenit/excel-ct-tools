@@ -419,9 +419,10 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 准备确认提示信息与待删除的序号列表
+                // 准备确认提示信息、删除后反馈文案与待删除的序号列表
                 var targetKs = new List<int>();
                 string confirmMsg = string.Empty;
+                string successToastMsg = string.Empty;
 
                 // 区分单选与多选交互场景
                 if (selectedCabinets.Count == 1)
@@ -449,10 +450,17 @@ namespace ExcelAddInDemo
                     }
                     if (string.IsNullOrWhiteSpace(cabName)) cabName = $"箱柜{targetK}";
 
-                    // 构造单箱柜提示语
-                    confirmMsg = validCabinets.Count > 1
-                        ? $"确定要删除【{cabName}】(序号: {targetK}) 吗？\n\n此操作将删除该箱柜的顶部汇总行及底部完整明细区块，且不可恢复。"
-                        : $"当前分类表仅有 1 台箱柜【{cabName}】。\n\n确定要清空并重置该箱柜为初始空白状态吗？";
+                    // 构造单箱柜提示语与成功反馈
+                    if (validCabinets.Count > 1)
+                    {
+                        confirmMsg = $"确定要删除【{cabName}】(序号: {targetK}) 吗？\n\n此操作将删除该箱柜的顶部汇总行及底部完整明细区块，且不可恢复。";
+                        successToastMsg = $"已删除箱柜【{cabName}】";
+                    }
+                    else
+                    {
+                        confirmMsg = $"当前分类表仅有 1 台箱柜【{cabName}】。\n\n确定要清空并重置该箱柜为初始空白状态吗？";
+                        successToastMsg = $"已将箱柜【{cabName}】重置为初始空白状态";
+                    }
                 }
                 else
                 {
@@ -486,10 +494,12 @@ namespace ExcelAddInDemo
                     if (selectedCabinets.Count >= validCabinets.Count)
                     {
                         confirmMsg = $"检测到您选中了当前工作表的全部 {selectedCabinets.Count} 台箱柜：\n\n{namesListStr}\n\n确定要清空并重置为初始的 1 台空白箱柜吗？";
+                        successToastMsg = $"已清空全部 {selectedCabinets.Count} 台箱柜并重置为初始空白状态";
                     }
                     else
                     {
                         confirmMsg = $"确定要批量删除以下 {selectedCabinets.Count} 台箱柜吗？\n\n{namesListStr}\n\n此操作将删除所选箱柜的顶部汇总行及底部完整明细区块，且不可恢复。";
+                        successToastMsg = $"已批量删除 {selectedCabinets.Count} 台箱柜";
                     }
                 }
 
@@ -503,8 +513,11 @@ namespace ExcelAddInDemo
                 // 若用户取消则直接退出
                 if (dialogRes != System.Windows.Forms.DialogResult.Yes) return;
 
-                // 执行核心批量删除业务逻辑
-                DeleteCabinets(app, activeSheet, targetKs);
+                // 执行核心批量删除业务逻辑，成功后弹出无焦点 Toast 并同步底部状态栏
+                if (DeleteCabinets(app, activeSheet, targetKs))
+                {
+                    ToastHelper.ShowSuccess(successToastMsg, app);
+                }
             }
             catch (Exception ex)
             {
@@ -529,7 +542,8 @@ namespace ExcelAddInDemo
         public static bool DeleteCabinets(
             dynamic? explicitApp,
             dynamic? explicitSheet,
-            List<int> cabinetKs)
+            List<int> cabinetKs,
+            bool activateAndSelectAfter = true)
         {
             // 校验待删除序号列表有效性
             if (cabinetKs == null || cabinetKs.Count == 0) return false;
@@ -546,231 +560,252 @@ namespace ExcelAddInDemo
                 // 读取箱柜定义名称前缀值对象 (零堆分配)
                 var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
 
-                // 关闭屏幕刷新与系统弹窗以提升执行性能
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-                app.EnableEvents = false;
+                // 统一使用 ExcelBatchScope（关闭屏幕刷新、弹窗、事件并切至手动计算，嵌套在剪切粘贴内时不会提前破坏外层作用域）
+                using var batchScope = new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true);
 
                 // 提取当前工作表名称
                 string sheetName = Convert.ToString(activeSheet.Name) ?? "";
-                // 核心修复：在进入删除逻辑前，立即清空当前工作表缓存，确保读取到最新真实的箱柜映射
-                Tool.InvalidateSheetCabinetsCache(sheetName);
+                bool cacheUpdatedIncrementally = false;
 
                 try
                 {
-                    // 1. 扫描当前工作表有效箱柜映射 (复用 Tool 公共方法)
-                    var validCabinets = Tool.GetSheetValidCabinets(activeSheet, wb);
-                    if (validCabinets == null || validCabinets.Count == 0) return false;
-
-                    // 匹配所有待删除的目标箱柜实体 (使用 HashSet 去重检索)
                     var targetKSet = new HashSet<int>(cabinetKs);
-                    var toDeleteList = new List<KeyValuePair<int, Models.CabinetAnchorModel>>();
-                    foreach (var cab in validCabinets)
-                    {
-                        if (targetKSet.Contains(cab.Key))
-                        {
-                            toDeleteList.Add(cab);
-                        }
-                    }
-
-                    // 校验是否存在命中的待删除箱柜
-                    if (toDeleteList.Count == 0) return false;
-
-                    // 2. 特殊情况：若全选了所有箱柜（即删除后工作表将无箱柜），执行首台箱柜重置保护
-                    if (toDeleteList.Count >= validCabinets.Count)
-                    {
-                        // 若原表有多台箱柜，保留第 1 台箱柜，删除其余第 2~N 台箱柜
-                        if (validCabinets.Count > 1)
-                        {
-                            // 提取从第 2 台开始的其余箱柜序号进行物理删除
-                            var otherKs = new List<int>();
-                            for (int i = 1; i < validCabinets.Count; i++)
-                            {
-                                otherKs.Add(validCabinets[i].Key);
-                            }
-
-                            // 递归调用删除其余箱柜
-                            DeleteCabinets(app, activeSheet, otherKs);
-                        }
-
-                        // 重新获取并重置保留下来的第 1 台箱柜
-                        var remainingCabinets = Tool.GetSheetValidCabinets(activeSheet, wb);
-                        if (remainingCabinets.Count > 0)
-                        {
-                            var firstCab = remainingCabinets[0];
-                            int firstK = firstCab.Key;
-                            var firstAnchor = firstCab.Value;
-                            int sumR = firstAnchor.Sum != null ? Convert.ToInt32(firstAnchor.Sum.Row) : 0;
-                            int detR = firstAnchor.Det != null ? Convert.ToInt32(firstAnchor.Det.Row) : 0;
-                            int subsumR = firstAnchor.Subsum != null ? Convert.ToInt32(firstAnchor.Subsum.Row) : (detR + 24);
-
-                            // 清空汇总行数据与属性
-                            if (sumR > 0)
-                            {
-                                activeSheet.Cells[sumR, 2].Value = "箱柜1";
-                                activeSheet.Cells[sumR, 3].Value = string.Empty;
-                                activeSheet.Cells[sumR, 4].Value = string.Empty;
-                                activeSheet.Cells[sumR, 5].Value = string.Empty;
-                                activeSheet.Cells[sumR, 6].Value = 1;
-                                activeSheet.Cells[sumR, 13].Value = string.Empty;
-                            }
-
-                            // 清空明细表头
-                            if (detR > 0)
-                            {
-                                activeSheet.Cells[detR, 2].Value = "箱柜1";
-                                activeSheet.Cells[detR, 3].Value = string.Empty;
-                                activeSheet.Cells[detR, 9].Value = string.Empty;
-
-                                // 重新构建标准空白元器件矩阵 (规则 6 & 规则 7)
-                                int compStartRow = detR + 2;
-                                int compEndRow = subsumR - 1;
-                                if (compEndRow >= compStartRow)
-                                {
-                                    object[,] compMatrix = Tool.BuildComponentRowsMatrix(compStartRow, compEndRow, detR, 17);
-                                    activeSheet.Range[$"A{compStartRow}:Q{compEndRow}"].Formula = compMatrix;
-                                }
-                            }
-
-                            // 激活并选中汇总行
-                            activeSheet.Activate();
-                            if (sumR > 0) activeSheet.Cells[sumR, 2].Select();
-                        }
-                        return true;
-                    }
-
-                    // 3. 部分删除模式：搜集每个待删除箱柜的物理行号范围
                     var deleteBlocks = new List<CabinetDeleteInfo>();
-                    // 获取配置的明细块顶部大标题与底部落款行数
                     var cfg = ConfigManager.Instance.Current.Excel;
                     int headerRows = cfg.DetailHeaderRows > 0 ? cfg.DetailHeaderRows : 3;
                     int footerRows = cfg.DetailFooterRows > 0 ? cfg.DetailFooterRows : 3;
 
-                    foreach (var cab in toDeleteList)
+                    // 极速通道：当工作表定义名称数量远大于本次待删除箱柜数（确保非全删）时，直接 O(1) 按名称精准定位待删箱柜，免除 632+ 名称全表扫描
+                    bool usedFastPath = false;
+                    int sheetNamesCount = 0;
+                    try { sheetNamesCount = Convert.ToInt32(activeSheet.Names.Count); } catch { }
+                    if (targetKSet.Count > 0 && sheetNamesCount > targetKSet.Count * 4 + 4)
                     {
-                        var anchor = cab.Value;
-                        // 核心防护：优先使用内存纯整数行号，并在 COM 访问时添加安全捕获，杜绝 0x800A01A8 异常
-                        int sumRow = anchor.SumRow;
-                        if (sumRow <= 0 && anchor.Sum != null) { try { sumRow = Convert.ToInt32(anchor.Sum.Row); } catch { } }
-                        int detRow = anchor.DetRow;
-                        if (detRow <= 0 && anchor.Det != null) { try { detRow = Convert.ToInt32(anchor.Det.Row); } catch { } }
-                        int tolsumRow = anchor.TolsumRow;
-                        if (tolsumRow <= 0 && anchor.Tolsum != null) { try { tolsumRow = Convert.ToInt32(anchor.Tolsum.Row); } catch { } }
-                        if (tolsumRow <= 0) tolsumRow = detRow + 27;
-
-                        // 校验是否存在明细行 (针对无明细箱柜，detRow 为 0，跳过明细块删除)
-                        int detailStartRow = 0;
-                        int detailEndRow = 0;
-                        if (detRow > 0)
+                        bool allResolved = true;
+                        var fastBlocks = new List<CabinetDeleteInfo>(targetKSet.Count);
+                        foreach (int k in targetKSet)
                         {
-                            // 计算明细区块行范围 [detailStartRow, detailEndRow] (从大标题到总计行下方报价人签名信息)
-                            detailStartRow = detRow - headerRows;
-                            // 若起始行小于 1 则兜底使用 detRow
-                            if (detailStartRow < 1) detailStartRow = detRow;
-                            // 结束行包含总计行及紧随其后的报价人落款信息 (完整明细块)
-                            detailEndRow = tolsumRow + footerRows;
-
-                            // 检查明细块下方是否包含 1 行分隔空行，若有连同空行一起删除保持整洁
-                            try
+                            int sumRow = Tool.ExtractRowFromDefinedName(Tool.SafeGetSheetName(activeSheet, $"{sumPrefix}{k}"));
+                            if (sumRow <= 0)
                             {
-                                string nextRowCellA = Convert.ToString(activeSheet.Cells[detailEndRow + 1, 1].Value) ?? "";
-                                string nextRowCellB = Convert.ToString(activeSheet.Cells[detailEndRow + 1, 2].Value) ?? "";
-                                if (string.IsNullOrWhiteSpace(nextRowCellA) && string.IsNullOrWhiteSpace(nextRowCellB))
-                                {
-                                    detailEndRow += 1;
-                                }
+                                allResolved = false;
+                                break;
                             }
-                            catch { }
+                            int detRow = Tool.ExtractRowFromDefinedName(Tool.SafeGetSheetName(activeSheet, $"{detPrefix}{k}"));
+                            int tolsumRow = detRow > 0 ? Tool.ExtractRowFromDefinedName(Tool.SafeGetSheetName(activeSheet, $"{tolsumPrefix}{k}")) : 0;
+                            if (detRow > 0 && tolsumRow <= 0) tolsumRow = detRow + 27;
+
+                            int detailStartRow = 0;
+                            int detailEndRow = 0;
+                            if (detRow > 0)
+                            {
+                                detailStartRow = detRow - headerRows;
+                                if (detailStartRow < 1) detailStartRow = detRow;
+                                detailEndRow = tolsumRow + footerRows;
+                                try
+                                {
+                                    string nextRowCellA = Convert.ToString(activeSheet.Cells[detailEndRow + 1, 1].Value) ?? "";
+                                    string nextRowCellB = Convert.ToString(activeSheet.Cells[detailEndRow + 1, 2].Value) ?? "";
+                                    if (string.IsNullOrWhiteSpace(nextRowCellA) && string.IsNullOrWhiteSpace(nextRowCellB))
+                                    {
+                                        detailEndRow += 1;
+                                    }
+                                }
+                                catch { }
+                            }
+
+                            fastBlocks.Add(new CabinetDeleteInfo
+                            {
+                                CabinetK = k,
+                                SumRow = sumRow,
+                                DetailStartRow = detailStartRow,
+                                DetailEndRow = detailEndRow
+                            });
                         }
 
-                        deleteBlocks.Add(new CabinetDeleteInfo
+                        if (allResolved && fastBlocks.Count > 0)
                         {
-                            CabinetK = cab.Key,
-                            SumRow = sumRow,
-                            DetailStartRow = detailStartRow,
-                            DetailEndRow = detailEndRow
-                        });
+                            deleteBlocks = fastBlocks;
+                            usedFastPath = true;
+                        }
                     }
 
+                    if (!usedFastPath)
+                    {
+                        // 1. 常规通道：扫描当前工作表有效箱柜映射（优先命中内存缓存）
+                        var validCabinets = Tool.GetSheetValidCabinets(activeSheet, wb);
+                        if (validCabinets == null || validCabinets.Count == 0) return false;
 
-                    // 4. 执行第一阶段：在物理整行删除前，安全清理所有被删除箱柜的 4 个定义名称 (方案 A)
-                    // 此时物理单元格完好存在，RefersTo 引用健康有效，先注销定义名称可彻底杜绝产生 #REF! 残留
+                        var toDeleteList = new List<KeyValuePair<int, Models.CabinetAnchorModel>>();
+                        foreach (var cab in validCabinets)
+                        {
+                            if (targetKSet.Contains(cab.Key))
+                            {
+                                toDeleteList.Add(cab);
+                            }
+                        }
+
+                        if (toDeleteList.Count == 0) return false;
+
+                        // 2. 特殊情况：若全选了所有箱柜（即删除后工作表将无箱柜），执行首台箱柜重置保护
+                        if (toDeleteList.Count >= validCabinets.Count)
+                        {
+                            if (validCabinets.Count > 1)
+                            {
+                                var otherKs = new List<int>();
+                                for (int i = 1; i < validCabinets.Count; i++)
+                                {
+                                    otherKs.Add(validCabinets[i].Key);
+                                }
+                                DeleteCabinets(app, activeSheet, otherKs, activateAndSelectAfter: false);
+                            }
+
+                            Tool.InvalidateSheetCabinetsCache(sheetName);
+                            var remainingCabinets = Tool.GetSheetValidCabinets(activeSheet, wb);
+                            if (remainingCabinets.Count > 0)
+                            {
+                                var firstCab = remainingCabinets[0];
+                                var firstAnchor = firstCab.Value;
+                                int sumR = firstAnchor.SumRow > 0 ? firstAnchor.SumRow : (firstAnchor.Sum != null ? Convert.ToInt32(firstAnchor.Sum.Row) : 0);
+                                int detR = firstAnchor.DetRow > 0 ? firstAnchor.DetRow : (firstAnchor.Det != null ? Convert.ToInt32(firstAnchor.Det.Row) : 0);
+                                int subsumR = firstAnchor.SubsumRow > 0 ? firstAnchor.SubsumRow : (firstAnchor.Subsum != null ? Convert.ToInt32(firstAnchor.Subsum.Row) : (detR + 24));
+
+                                if (sumR > 0)
+                                {
+                                    activeSheet.Range[$"B{sumR}:F{sumR}"].Value2 = new object[,] { { "箱柜1", string.Empty, string.Empty, string.Empty, 1 } };
+                                    activeSheet.Cells[sumR, 13].Value = string.Empty;
+                                }
+
+                                if (detR > 0)
+                                {
+                                    activeSheet.Cells[detR, 2].Value = "箱柜1";
+                                    activeSheet.Cells[detR, 3].Value = string.Empty;
+                                    activeSheet.Cells[detR, 9].Value = string.Empty;
+
+                                    int compStartRow = detR + 2;
+                                    int compEndRow = subsumR - 1;
+                                    if (compEndRow >= compStartRow)
+                                    {
+                                        object[,] compMatrix = Tool.BuildComponentRowsMatrix(compStartRow, compEndRow, detR, 17);
+                                        activeSheet.Range[$"A{compStartRow}:Q{compEndRow}"].Formula = compMatrix;
+                                    }
+                                }
+
+                                if (activateAndSelectAfter)
+                                {
+                                    activeSheet.Activate();
+                                    if (sumR > 0) activeSheet.Cells[sumR, 2].Select();
+                                }
+                            }
+                            return true;
+                        }
+
+                        // 3. 部分删除模式：搜集每个待删除箱柜的物理行号范围
+                        foreach (var cab in toDeleteList)
+                        {
+                            var anchor = cab.Value;
+                            int sumRow = anchor.SumRow;
+                            if (sumRow <= 0 && anchor.Sum != null) { try { sumRow = Convert.ToInt32(anchor.Sum.Row); } catch { } }
+                            int detRow = anchor.DetRow;
+                            if (detRow <= 0 && anchor.Det != null) { try { detRow = Convert.ToInt32(anchor.Det.Row); } catch { } }
+                            int tolsumRow = anchor.TolsumRow;
+                            if (tolsumRow <= 0 && anchor.Tolsum != null) { try { tolsumRow = Convert.ToInt32(anchor.Tolsum.Row); } catch { } }
+                            if (tolsumRow <= 0) tolsumRow = detRow + 27;
+
+                            int detailStartRow = 0;
+                            int detailEndRow = 0;
+                            if (detRow > 0)
+                            {
+                                detailStartRow = detRow - headerRows;
+                                if (detailStartRow < 1) detailStartRow = detRow;
+                                detailEndRow = tolsumRow + footerRows;
+
+                                try
+                                {
+                                    string nextRowCellA = Convert.ToString(activeSheet.Cells[detailEndRow + 1, 1].Value) ?? "";
+                                    string nextRowCellB = Convert.ToString(activeSheet.Cells[detailEndRow + 1, 2].Value) ?? "";
+                                    if (string.IsNullOrWhiteSpace(nextRowCellA) && string.IsNullOrWhiteSpace(nextRowCellB))
+                                    {
+                                        detailEndRow += 1;
+                                    }
+                                }
+                                catch { }
+                            }
+
+                            deleteBlocks.Add(new CabinetDeleteInfo
+                            {
+                                CabinetK = cab.Key,
+                                SumRow = sumRow,
+                                DetailStartRow = detailStartRow,
+                                DetailEndRow = detailEndRow
+                            });
+                        }
+                    }
+
+                    // 4. 执行第一阶段：在物理整行删除前，O(1) 安全清理所有被删除箱柜的 4 个定义名称 (杜绝 #REF! 残留)
                     foreach (var block in deleteBlocks)
                     {
-                        // 组装待删除箱柜的 4 个标准定义名称标签
-                        string sumNameTag = $"{sumPrefix}{block.CabinetK}";
-                        string detNameTag = $"{detPrefix}{block.CabinetK}";
-                        string subsumNameTag = $"{subsumPrefix}{block.CabinetK}";
-                        string tolsumNameTag = $"{tolsumPrefix}{block.CabinetK}";
-
-                        // 依次精准注销工作表与工作簿中的定义名称
-                        Tool.SafeDeleteName(activeSheet, wb, sumNameTag);
-                        Tool.SafeDeleteName(activeSheet, wb, detNameTag);
-                        Tool.SafeDeleteName(activeSheet, wb, subsumNameTag);
-                        Tool.SafeDeleteName(activeSheet, wb, tolsumNameTag);
+                        Tool.SafeDeleteName(activeSheet, wb, $"{sumPrefix}{block.CabinetK}");
+                        Tool.SafeDeleteName(activeSheet, wb, $"{detPrefix}{block.CabinetK}");
+                        Tool.SafeDeleteName(activeSheet, wb, $"{subsumPrefix}{block.CabinetK}");
+                        Tool.SafeDeleteName(activeSheet, wb, $"{tolsumPrefix}{block.CabinetK}");
                     }
 
-                    // 5. 执行物理删除第二阶段：按明细块起始行号降序（自底向上，从大到小）删除所有明细区块
-                    // 由于明细行全部位于汇总行下方，从下往上删除明细块不会改变上方任何明细行与汇总行的物理行号
+                    // 5. 执行物理删除第二阶段：按明细块起始行号降序（自底向上）删除所有明细区块
                     deleteBlocks.Sort((a, b) => b.DetailStartRow.CompareTo(a.DetailStartRow));
                     foreach (var block in deleteBlocks)
                     {
-                        // 校验明细块有效性并执行整行删除
                         if (block.DetailStartRow > 0 && block.DetailEndRow >= block.DetailStartRow)
                         {
-                            // 删除底部明细行 (-4162 对应 xlShiftUp 向上移)
                             activeSheet.Rows[$"{block.DetailStartRow}:{block.DetailEndRow}"].Delete(-4162);
                         }
                     }
 
-                    // 6. 执行物理删除第三阶段：按汇总行行号降序（自底向上，从大到小）删除所有顶部汇总行
-                    // 明细块删除完毕后汇总行原始行号完好无损，从下往上删除汇总行不会改变上方汇总行的行号
+                    // 6. 执行物理删除第三阶段：按汇总行行号降序（自底向上）删除所有顶部汇总行
                     deleteBlocks.Sort((a, b) => b.SumRow.CompareTo(a.SumRow));
                     foreach (var block in deleteBlocks)
                     {
-                        // 校验汇总行有效性并执行整行删除
                         if (block.SumRow > 0)
                         {
-                            // 删除顶部汇总行 (-4162 对应 xlShiftUp)
                             activeSheet.Rows[$"{block.SumRow}:{block.SumRow}"].Delete(-4162);
                         }
                     }
 
-                    // 7. 物理删除完成后，立即清空当前工作表的箱柜内存缓存 (彻底销毁已删除行的无效 COM 引用)
-                    Tool.InvalidateSheetCabinetsCache(sheetName);
-
-                    // 8. 激活当前工作表并聚焦光标至合理的汇总区域 (无需执行全表自愈，保障毫秒级极速响应)
-                    activeSheet.Activate();
-                    try
+                    // 7. 增量更新当前工作表箱柜内存缓存（免除连续剪切/删除后再次全表重扫 632+ 定义名称）
+                    var deletedTuples = new List<(int SumRow, int DetailStartRow, int DetailEndRow)>(deleteBlocks.Count);
+                    int minDeletedSumRow = int.MaxValue;
+                    foreach (var blk in deleteBlocks)
                     {
-                        // 重新扫描剩余的首个箱柜汇总行并选中
-                        var remaining = Tool.GetSheetValidCabinets(activeSheet, wb);
-                        if (remaining.Count > 0)
-                        {
-                            // 优先使用纯整数缓存行号，杜绝 COM 访问报错
-                            int firstSumR = remaining[0].Value.SumRow;
-                            if (firstSumR <= 0 && remaining[0].Value.Sum != null)
-                            {
-                                try { firstSumR = Convert.ToInt32(remaining[0].Value.Sum.Row); } catch { }
-                            }
-                            if (firstSumR > 0) activeSheet.Cells[firstSumR, 2].Select();
-                        }
+                        deletedTuples.Add((blk.SumRow, blk.DetailStartRow, blk.DetailEndRow));
+                        if (blk.SumRow > 0 && blk.SumRow < minDeletedSumRow) minDeletedSumRow = blk.SumRow;
                     }
-                    catch { }
+                    Tool.UpdateCabinetCacheAfterDelete(wb, sheetName, targetKSet, deletedTuples);
+                    cacheUpdatedIncrementally = true;
+
+                    // 8. 仅在直接删除模式（非剪切内部调用）时激活当前工作表并将光标聚焦回顶部汇总区（零全表重扫）
+                    if (activateAndSelectAfter)
+                    {
+                        activeSheet.Activate();
+                        try
+                        {
+                            int cabSumStartRow = cfg.CabSumRowIndex > 0 ? cfg.CabSumRowIndex : 7;
+                            int focusRow = (minDeletedSumRow != int.MaxValue && minDeletedSumRow >= cabSumStartRow)
+                                ? minDeletedSumRow
+                                : cabSumStartRow;
+                            activeSheet.Cells[focusRow, 2].Select();
+                        }
+                        catch { }
+                    }
 
                     return true;
                 }
                 finally
                 {
-                    // 兜底保障：无论成功还是异常，均强力失效当前工作表箱柜映射缓存
-                    Tool.InvalidateSheetCabinetsCache(sheetName);
-                    // 同步失效当前工作表的元器件行号缓存，防止删柜后下方箱柜行号错位
-                    InvalidateCategoryRowCache(sheetName);
-
-                    // 恢复屏幕刷新与系统事件响应
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                    app.EnableEvents = true;
+                    if (!cacheUpdatedIncrementally)
+                    {
+                        Tool.InvalidateSheetCabinetsCache(sheetName);
+                        InvalidateCategoryRowCache(sheetName);
+                    }
                 }
             }
             catch (Exception ex)
@@ -1129,7 +1164,7 @@ namespace ExcelAddInDemo
                     }
                 }
 
-                // 2. 兼容扫描历史残留的工作簿级定义名称（仅提取指向当前工作表的名称）
+                // 2. 兼容扫描历史残留的工作簿级全局定义名称（跳过含 '!' 的工作表级名称并用纯文本 RefersTo 校验，绝不调用 RefersToRange）
                 if (targetWb != null && targetWb.Names != null)
                 {
                     string currentSheetName = Convert.ToString(activeSheet?.Name) ?? "";
@@ -1137,16 +1172,19 @@ namespace ExcelAddInDemo
                     {
                         try
                         {
-                            // 校验定义名称是否属于当前工作表
-                            if (n.RefersToRange != null && n.RefersToRange.Worksheet != null &&
-                                string.Equals(Convert.ToString(n.RefersToRange.Worksheet.Name), currentSheetName, StringComparison.OrdinalIgnoreCase))
+                            string nName = Convert.ToString(n.Name) ?? "";
+                            // 含 '!' 的为工作表级名称（当前表已在上方 activeSheet.Names 扫描过），直接跳过
+                            if (nName.Contains("!")) continue;
+
+                            int k = ExtractIndexFromName(nName, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix);
+                            if (k <= maxK) continue;
+
+                            string refersTo = Convert.ToString(n.RefersTo) ?? "";
+                            if (string.IsNullOrEmpty(currentSheetName) ||
+                                refersTo.IndexOf($"'{currentSheetName}'!", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                refersTo.IndexOf($"{currentSheetName}!", StringComparison.OrdinalIgnoreCase) >= 0)
                             {
-                                // 提取定义名称文本
-                                string nName = Convert.ToString(n.Name) ?? "";
-                                // 解析序号
-                                int k = ExtractIndexFromName(nName, sumPrefix, detPrefix, subsumPrefix, tolsumPrefix);
-                                // 更新最大序号
-                                if (k > maxK) maxK = k;
+                                maxK = k;
                             }
                         }
                         catch { }
@@ -1155,6 +1193,42 @@ namespace ExcelAddInDemo
             }
             catch { }
             return maxK + 1;
+        }
+
+        /// <summary>
+        /// 基于已有有效箱柜缓存 O(1) 分配下一个唯一递增序号 K（并校验目标表无同名幽灵名称碰撞），彻底消除全簿定义名称遍历
+        /// </summary>
+        private static int GetNextCabinetIndexFromCache(
+            dynamic? targetWb,
+            dynamic? targetSheet,
+            List<KeyValuePair<int, Models.CabinetAnchorModel>>? validCabinets)
+        {
+            if (validCabinets == null || validCabinets.Count == 0)
+            {
+                return GetNextCabinetIndex(targetWb, targetSheet);
+            }
+
+            int maxK = 0;
+            foreach (var kv in validCabinets)
+            {
+                if (kv.Key > maxK) maxK = kv.Key;
+            }
+
+            int candidate = maxK + 1;
+            var (sumPrefix, detPrefix, _, _) = CabinetPrefixConfig.Current;
+            // O(1) 碰撞探查：若存在未进缓存的幽灵名称占用该序号则顺延
+            while (targetSheet != null)
+            {
+                bool exists = false;
+                try { exists = targetSheet.Names.Item($"{sumPrefix}{candidate}") != null; } catch { }
+                if (!exists)
+                {
+                    try { exists = targetSheet.Names.Item($"{detPrefix}{candidate}") != null; } catch { }
+                }
+                if (!exists) break;
+                candidate++;
+            }
+            return candidate;
         }
 
 

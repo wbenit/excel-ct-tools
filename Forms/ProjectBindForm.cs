@@ -167,9 +167,20 @@ namespace ExcelAddInDemo.Forms
                 // 动作 3：确认绑定项目到当前工作簿
                 if (action == "bindProject")
                 {
+                    if (!ExcelServices.HasEnterpriseGroup || !ExcelServices.CurrentGroupId.HasValue)
+                    {
+                        PostWebMessageSafe(JsonSerializer.Serialize(new
+                        {
+                            action = "bindProjectResult",
+                            success = false,
+                            message = "当前为个人使用模式，绑定云端项目需加入企业工作组后使用！"
+                        }));
+                        return;
+                    }
+
                     int projectId = root.GetProperty("projectId").GetInt32();
                     string projectName = root.GetProperty("projectName").GetString() ?? "";
-                    int groupId = ExcelServices.CurrentGroupId;
+                    int groupId = ExcelServices.CurrentGroupId.Value;
 
                     bool ok = ExcelServices.BindProjectToWorkbook(projectId, projectName, groupId);
                     var res = new

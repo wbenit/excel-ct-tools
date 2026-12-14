@@ -126,12 +126,8 @@ namespace ExcelAddInDemo
                 // 暂存被复制的分类名称
                 _copiedCategorySheetName = sheetName;
 
-                // 提示用户复制成功
-                System.Windows.Forms.MessageBox.Show(
-                    $"分类【{sheetName}】已成功复制！\n请切换或直接点击【插入复制的分类】添加到项目中。",
-                    "复制分类成功",
-                    System.Windows.Forms.MessageBoxButtons.OK,
-                    System.Windows.Forms.MessageBoxIcon.Information);
+                // 无焦点悬浮 Toast 与状态栏反馈（不阻断连续操作）
+                ToastHelper.ShowSuccess($"已复制分类【{sheetName}】，可点击【插入复制的分类】添加到项目中", app);
             }
             catch (Exception ex)
             {
@@ -195,7 +191,7 @@ namespace ExcelAddInDemo
                 var result = DeleteCategory(sheetName, app);
                 if (result.Success)
                 {
-                    System.Windows.Forms.MessageBox.Show(result.Message, "删除成功", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
+                    ToastHelper.ShowSuccess(result.Message, app);
                 }
                 else
                 {
@@ -446,12 +442,8 @@ namespace ExcelAddInDemo
                 // 校验删除执行结果
                 if (success)
                 {
-                    // 弹出成功提示报告 --硬编码: 成功提示文本--
-                    System.Windows.Forms.MessageBox.Show(
-                        $"已成功删除分类表【{sheetName}】中 {zeroQtyKs.Count} 台无数量箱柜！",
-                        "删除成功",
-                        System.Windows.Forms.MessageBoxButtons.OK,
-                        System.Windows.Forms.MessageBoxIcon.Information);
+                    // 无焦点悬浮 Toast 与状态栏反馈 --硬编码: 成功提示文本--
+                    ToastHelper.ShowSuccess($"已成功删除分类表【{sheetName}】中 {zeroQtyKs.Count} 台无数量箱柜", app);
                 }
             }
             catch (Exception ex)
@@ -1052,11 +1044,14 @@ namespace ExcelAddInDemo
 
                 try
                 {
-                    // 1. 在【项目信息】表中精准物理删除对应的分类汇总行 (整行删除，A列序号自愈，杜绝 #REF!)
-                    RemoveProjectInfoCategorySummary(activeWb, catName);
+                    // 1. 先在【项目信息】表中精准清理对应的分类汇总行（暂不触发全量对齐，避免待删表被重新写回导致 #REF!）
+                    RemoveProjectInfoCategorySummary(activeWb, catName, normalizeAfter: false);
 
                     // 2. 物理删除分类工作表
                     sheetToDelete.Delete();
+
+                    // 3. 工作表彻底删除后，再全量紧凑重排剩余分类汇总行并保留模板预留空行与 A 列样式
+                    NormalizeCategorySummaryLinks(activeWb);
 
                     // 若被复制的暂存表恰好是被删除的表，清空暂存
                     if (string.Equals(_copiedCategorySheetName, catName, StringComparison.OrdinalIgnoreCase))
@@ -1394,7 +1389,53 @@ namespace ExcelAddInDemo
 
                 try
                 {
-                    // 1. 批量物理删除目标分类工作表
+                    // 1. 先在删表前扫描【项目信息】表匹配待删除分类行（删表后 B 列会变为 #REF! 导致按名匹配失效）
+                    dynamic? infoSheet = null;
+                    try { infoSheet = activeWb.Sheets["项目信息"]; } catch { }
+                    if (infoSheet != null)
+                    {
+                        var cfg = ConfigManager.Instance.Current.Excel;
+                        int startRow = cfg.ProjectInfoCategorySummaryStartRow;
+                        int maxScan = cfg.ProjectInfoCategorySummaryMaxScanRows;
+                        int headerRowIndex = startRow - 1;
+                        var rowsToDelete = new HashSet<int>(targetRowIndices);
+                        int subtotalRow = -1;
+
+                        // 扫描查找 B 列匹配待删除分类名的行号及小计行位置
+                        for (int r = startRow; r < startRow + maxScan; r++)
+                        {
+                            string cellB = Convert.ToString(infoSheet.Cells[r, 2].Value)?.Trim() ?? "";
+                            string textB = "";
+                            try { textB = Convert.ToString(infoSheet.Cells[r, 2].Text)?.Trim() ?? ""; } catch { }
+                            if (cellB.Contains("小计") || textB.Contains("小计"))
+                            {
+                                subtotalRow = r;
+                                break;
+                            }
+
+                            if (validCatNames.Contains(cellB, StringComparer.OrdinalIgnoreCase))
+                            {
+                                rowsToDelete.Add(r);
+                            }
+                        }
+
+                        int styleTemplateRow = FindProjectInfoSummaryStyleTemplateRow(infoSheet, startRow, subtotalRow > startRow ? subtotalRow : startRow + maxScan);
+
+                        // 清理待删除分类所在行的超链接与单元格内容，保留物理行及 A 列原有对齐与边框样式
+                        foreach (int r in rowsToDelete)
+                        {
+                            try
+                            {
+                                ClearProjectInfoSummaryRowPreserveStyle(infoSheet, r, headerRowIndex, styleTemplateRow, writeSeqFormula: false);
+                            }
+                            catch (Exception exRow)
+                            {
+                                LogHelper.WriteLog($"清空项目信息表第 {r} 行异常: {exRow.Message}");
+                            }
+                        }
+                    }
+
+                    // 2. 批量物理删除目标分类工作表
                     foreach (var catName in validCatNames)
                     {
                         try
@@ -1418,50 +1459,7 @@ namespace ExcelAddInDemo
                         }
                     }
 
-                    // 2. 在【项目信息】表中批量倒序整行物理删除对应汇总行与指定失效行 (自下而上整行删除，行号不偏移)
-                    dynamic? infoSheet = null;
-                    try { infoSheet = activeWb.Sheets["项目信息"]; } catch { }
-                    if (infoSheet != null)
-                    {
-                        var cfg = ConfigManager.Instance.Current.Excel;
-                        int startRow = cfg.ProjectInfoCategorySummaryStartRow;
-                        int maxScan = cfg.ProjectInfoCategorySummaryMaxScanRows;
-                        var rowsToDelete = new HashSet<int>(targetRowIndices);
-
-                        // 扫描查找 B 列匹配已删除分类名或显式 #REF! 的行号
-                        for (int r = startRow; r < startRow + maxScan; r++)
-                        {
-                            string cellB = Convert.ToString(infoSheet.Cells[r, 2].Value)?.Trim() ?? "";
-                            if (cellB.Contains("小计")) break;
-
-                            // 命中待删除分类名称集合
-                            if (validCatNames.Contains(cellB, StringComparer.OrdinalIgnoreCase))
-                            {
-                                rowsToDelete.Add(r);
-                            }
-                        }
-
-                            // 清理待删除分类所在行的超链接与单元格内容，保留物理行不删除以保护母版预留空行
-                            foreach (int r in rowsToDelete)
-                            {
-                                try
-                                {
-                                    // 清除 A 列超链接
-                                    infoSheet.Range[$"A{r}"].Hyperlinks.Delete();
-                                    // 清空 B~H 列内容
-                                    infoSheet.Range[$"B{r}:H{r}"].ClearContents();
-                                    // 清空残留超链接
-                                    infoSheet.Range[$"B{r}:H{r}"].Hyperlinks.Delete();
-                                }
-                                catch (Exception exRow)
-                                {
-                                    // 记录清空单行异常日志
-                                    LogHelper.WriteLog($"清空项目信息表第 {r} 行异常: {exRow.Message}");
-                                }
-                            }
-                    }
-
-                    // 3. 统一全量自愈并校准剩余分类汇总行正向与反向超链接
+                    // 3. 统一全量紧凑重排剩余分类汇总行，保留模板预留空行与 A 列样式
                     NormalizeCategorySummaryLinks(activeWb);
 
                     // 4. 激活【项目信息】工作表或首个剩余分类表
@@ -1574,12 +1572,8 @@ namespace ExcelAddInDemo
                     return new CategoryOperationResult { Success = false, Message = $"未找到被复制的源工作表【{srcName}】！" };
                 }
 
-                // 暂停界面刷新与告警
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-                app.EnableEvents = false;
-
-                try
+                // 统一接入 ExcelBatchScope（关闭屏幕刷新、告警、事件并切至手动计算，避免克隆与自愈期间反复全簿重算）
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
                 {
                     // 1. 克隆源工作表并放置在最后一个工作表之后
                     srcSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
@@ -1588,41 +1582,19 @@ namespace ExcelAddInDemo
                     // 重命名为用户指定的新分类名称
                     newSheet.Name = targetName;
 
-                    // 2. 清洗跨工作簿外部公式链接 (将残留的源工作簿或外部路径洗成本地公式)
-                    Tool.CleanRangeFormulas(newSheet.UsedRange);
+                    // 2. 高性能二维数组批量清洗跨工作簿外部链接与源表名前缀（单次读/写，替代逐格 COM 遍历）
+                    Tool.CleanRangeFormulas(newSheet.UsedRange, sourceSheetNameToStrip: srcName);
 
-                    // 3. 全量清洗并重定向超链接：将新表中原本残留指向源表名的超链接 SubAddress 替换为新分类表名
-                    try
-                    {
-                        // 遍历新克隆表中的所有单元格超链接
-                        foreach (dynamic hl in newSheet.Hyperlinks)
-                        {
-                            try
-                            {
-                                // 获取已有超链接的子地址
-                                string subAddr = Convert.ToString(hl.SubAddress) ?? "";
-                                // 若子地址指向源分类表，精准替换为新分类表
-                                if (!string.IsNullOrEmpty(subAddr) && subAddr.Contains($"'{srcName}'!"))
-                                {
-                                    // 更新超链接目标子地址为新表
-                                    hl.SubAddress = subAddr.Replace($"'{srcName}'!", $"'{targetName}'!");
-                                }
-                            }
-                            catch { }
-                        }
-                    }
-                    catch { }
-
-                    // 4. 在【项目信息】工作表中追加或更新分类汇总行 (先在主表注册新分类并挂载双向超链接)
+                    // 3. 在【项目信息】工作表中追加或更新分类汇总行 (先在主表注册新分类并挂载 A5 反向超链接)
                     UpdateProjectInfoCategorySummary(activeWb, targetName);
 
-                    // 5. 强制刷新分类表白名单缓存，确保新工作表立即被工程纳管识别
+                    // 4. 强制刷新分类表白名单缓存，确保新工作表立即被工程纳管识别
                     Tool.GetProjectCategorySheetNames(activeWb, forceRefresh: true);
 
-                    // 6. 严格遵守规则 8：调用全量自愈方法重置所有箱柜的 4 个定义名称与双向超链接 (规则 6 架构保障)
+                    // 5. 严格遵守规则 8：在手动计算状态下一次性重建所有箱柜的 4 个定义名称与双向超链接（消除此前重复遍历 Hyperlinks 的开销）
                     Tool.FixAndFillCabinetNamesForSheet(newSheet, forceRebuild: true);
 
-                    // 7. 激活聚焦新工作表并默认定位至 A1
+                    // 6. 激活聚焦新工作表并默认定位至 A1
                     newSheet.Activate();
                     newSheet.Range["A1"].Select();
 
@@ -1632,13 +1604,6 @@ namespace ExcelAddInDemo
                         Message = $"分类【{targetName}】已成功复制并插入！",
                         CategoryName = targetName
                     };
-                }
-                finally
-                {
-                    // 恢复刷新与事件调度
-                    app.ScreenUpdating = true;
-                    app.DisplayAlerts = true;
-                    app.EnableEvents = true;
                 }
             }
             catch (Exception ex)
@@ -1711,17 +1676,9 @@ namespace ExcelAddInDemo
                     infoSheet.Rows[targetInfoRow].Insert(-4121);
                 }
 
-                // 1. 挂载 A 列超链接并写入序号公式: 对齐 ExWinner 原生机制，点击 A 列序号数字跳转分类表
-                // 屏幕提示明确标注：点击进入本分类报价清单 --硬编码: 屏幕提示文本--
+                // 1. 挂载 A 列超链接并写入序号公式: 对齐 ExWinner 原生机制，原地更新并保护 A 列居中与虚线边框
                 int headerRowIndex = startRow - 1;
-                infoSheet.Hyperlinks.Add(
-                    Anchor: infoSheet.Range[$"A{targetInfoRow}"],
-                    Address: "",
-                    SubAddress: $"'{categorySheetName}'!A1",
-                    ScreenTip: "点击进入本分类报价清单"
-                );
-                // 写入 A 列公式：跟随起始行上方表头自动动态计算序号，计算结果保留超链接属性与蓝色下划线
-                infoSheet.Cells[targetInfoRow, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
+                SetProjectInfoSummaryAHyperlink(infoSheet, targetInfoRow, categorySheetName, headerRowIndex);
 
                 // 动态探测分类表顶部汇总三元组行 (用于动态替换写死的 31 与 35)
                 dynamic catSheet = null;
@@ -1742,8 +1699,12 @@ namespace ExcelAddInDemo
                 // 使用 CELL("filename") 与 FIND 提取工作表名，实现随 Sheet 改名自动级联联动
                 try
                 {
-                    // 删除 B 列可能存在的超链接，避免蓝字与下划线干扰
-                    infoSheet.Range[$"B{targetInfoRow}"].Hyperlinks.Delete();
+                    // 仅当 B 列存在超链接时才删除，避免无谓触发 Excel 样式重置
+                    dynamic bCell = infoSheet.Range[$"B{targetInfoRow}"];
+                    if (bCell.Hyperlinks != null && bCell.Hyperlinks.Count > 0)
+                    {
+                        bCell.Hyperlinks.Delete();
+                    }
                 }
                 catch { }
                 // 写入动态工作表名公式 --硬编码: Excel公式函数名--
@@ -1831,25 +1792,22 @@ namespace ExcelAddInDemo
 
                     if (isMatched)
                     {
-                        // 1. 更新 A 列超链接：SubAddress 指向最新分类表，保留屏幕提示 --硬编码: 屏幕提示文本--
+                        // 1. 更新 A 列超链接：原地更新 SubAddress 并保护 A 列居中与虚线边框
                         try
                         {
-                            infoSheet.Hyperlinks.Add(
-                                Anchor: infoSheet.Range[$"A{r}"],
-                                Address: "",
-                                SubAddress: $"'{newName}'!A1",
-                                ScreenTip: "点击进入本分类报价清单"
-                            );
-                            // 保持 A 列序号公式
-                            infoSheet.Cells[r, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
+                            SetProjectInfoSummaryAHyperlink(infoSheet, r, newName, headerRowIndex);
                         }
                         catch { }
 
                         // 2. 更新 B 列分类名称动态公式：重新写入指向新分类工作表 A1 的动态联动公式
                         try
                         {
-                            // 删除可能残留的超链接
-                            infoSheet.Range[$"B{r}"].Hyperlinks.Delete();
+                            // 仅当 B 列存在残留超链接时才删除
+                            dynamic bCell = infoSheet.Range[$"B{r}"];
+                            if (bCell.Hyperlinks != null && bCell.Hyperlinks.Count > 0)
+                            {
+                                bCell.Hyperlinks.Delete();
+                            }
                         }
                         catch { }
                         // 写入最新分类表的动态工作表名公式 --硬编码: Excel公式函数名--
@@ -1905,7 +1863,7 @@ namespace ExcelAddInDemo
         /// </summary>
         /// <param name="targetWb">目标工作簿 COM 实例</param>
         /// <param name="categorySheetName">待移除的分类工作表名称</param>
-        public static void RemoveProjectInfoCategorySummary(dynamic targetWb, string categorySheetName)
+        public static void RemoveProjectInfoCategorySummary(dynamic targetWb, string categorySheetName, bool normalizeAfter = true)
         {
             if (targetWb == null || string.IsNullOrWhiteSpace(categorySheetName)) return;
 
@@ -1920,27 +1878,42 @@ namespace ExcelAddInDemo
                 var cfg = ConfigManager.Instance.Current.Excel;
                 int startRow = cfg.ProjectInfoCategorySummaryStartRow;
                 int maxScan = cfg.ProjectInfoCategorySummaryMaxScanRows;
+                int headerRowIndex = startRow - 1;
 
-                // 遍历寻找匹配该分类名的物理行
+                int matchedRow = -1;
+                int subtotalRow = -1;
+
+                // 遍历寻找匹配该分类名的物理行及小计行位置
                 for (int r = startRow; r < startRow + maxScan; r++)
                 {
-                    // 读取 B 列分类名称
                     string cellB = Convert.ToString(infoSheet.Cells[r, 2].Value)?.Trim() ?? "";
-                    // 匹配目标待移除分类
-                    if (string.Equals(cellB, categorySheetName, StringComparison.OrdinalIgnoreCase))
+                    string textB = "";
+                    try { textB = Convert.ToString(infoSheet.Cells[r, 2].Text)?.Trim() ?? ""; } catch { }
+
+                    if (cellB.Contains("小计") || textB.Contains("小计"))
                     {
-                        // 清理该分类汇总行超链接与单元格内容，保留物理行不删除以保护母版预留空行
-                        infoSheet.Range[$"A{r}"].Hyperlinks.Delete();
-                        // 清空 B~H 列单元格内容
-                        infoSheet.Range[$"B{r}:H{r}"].ClearContents();
-                        // 清理残留超链接
-                        infoSheet.Range[$"B{r}:H{r}"].Hyperlinks.Delete();
+                        subtotalRow = r;
                         break;
+                    }
+
+                    if (matchedRow == -1 && string.Equals(cellB, categorySheetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedRow = r;
                     }
                 }
 
-                // 重新全量校准剩余分类汇总行正反向超链接，并保留全部预留空行
-                NormalizeCategorySummaryLinks(targetWb);
+                if (matchedRow > 0)
+                {
+                    int styleTemplateRow = FindProjectInfoSummaryStyleTemplateRow(infoSheet, startRow, subtotalRow > startRow ? subtotalRow : startRow + maxScan, excludeRow: matchedRow);
+                    // 清理该分类汇总行超链接与单元格内容，保留物理行并还原 A 列居中与虚线边框
+                    ClearProjectInfoSummaryRowPreserveStyle(infoSheet, matchedRow, headerRowIndex, styleTemplateRow, writeSeqFormula: false);
+                }
+
+                // 按需执行全量校准（删除工作表前调用应传 normalizeAfter: false，待删表完成后再统一对齐）
+                if (normalizeAfter)
+                {
+                    NormalizeCategorySummaryLinks(targetWb);
+                }
 
                 // 同步清空项目分类工作表白名单缓存
                 Tool.InvalidateProjectCategorySheetCache();
@@ -2295,7 +2268,7 @@ namespace ExcelAddInDemo
         /// </summary>
         /// <param name="targetWb">目标工作簿 COM 实例</param>
         /// <param name="categorySheetName">分类工作表名称</param>
-        public static void AlignProjectInfoCategory(dynamic targetWb, string categorySheetName)
+        public static void AlignProjectInfoCategory(dynamic targetWb, string categorySheetName, bool healColumnAStyles = false)
         {
             // 参数有效性校验
             if (targetWb == null || string.IsNullOrWhiteSpace(categorySheetName)) return;
@@ -2398,24 +2371,22 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 1. 规范化 A 列：挂载超链接指向分类表 A1，并写入序号公式
+                // 1. 规范化 A 列：原地更新/挂载超链接指向分类表 A1，写入序号公式并保护居中与虚线边框
                 try
                 {
-                    infoSheet.Hyperlinks.Add(
-                        Anchor: infoSheet.Range[$"A{targetRow}"],
-                        Address: "",
-                        SubAddress: $"'{categorySheetName}'!A1",
-                        ScreenTip: "点击进入本分类报价清单" // --硬编码: 屏幕提示文本--
-                    );
-                    // 写入序号公式
-                    infoSheet.Cells[targetRow, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
+                    int styleTemplateRow = FindProjectInfoSummaryStyleTemplateRow(infoSheet, startRow, subtotalRow > startRow ? subtotalRow : startRow + maxScan, excludeRow: targetRow);
+                    SetProjectInfoSummaryAHyperlink(infoSheet, targetRow, categorySheetName, headerRowIndex, styleTemplateRow);
                 }
                 catch { }
 
-                // 2. 规范化 B 列：删除残留超链接，写入动态工作表名称公式
+                // 2. 规范化 B 列：仅当存在残留超链接时删除，写入动态工作表名称公式
                 try
                 {
-                    infoSheet.Range[$"B{targetRow}"].Hyperlinks.Delete();
+                    dynamic bCell = infoSheet.Range[$"B{targetRow}"];
+                    if (bCell.Hyperlinks != null && bCell.Hyperlinks.Count > 0)
+                    {
+                        bCell.Hyperlinks.Delete();
+                    }
                 }
                 catch { }
                 // 写入动态工作表名公式 --硬编码: Excel公式函数名--
@@ -2444,6 +2415,30 @@ namespace ExcelAddInDemo
                 // 4. 双向自愈：同步规范化分类明细表内部关联【项目信息】的全部表头、合计行与表尾公式及反向超链接
                 AlignCategorySheetToProjectInfo(targetWb, catSheet, categorySheetName, targetRow, totRow, minDetRow);
 
+                // 4.5 仅在显式修复模式下，顺手治愈【项目信息】汇总区 A 列历史错乱的对齐与边框样式
+                if (healColumnAStyles)
+                {
+                    int healEndRow = subtotalRow;
+                    if (healEndRow <= startRow)
+                    {
+                        for (int r = startRow; r < startRow + maxScan; r++)
+                        {
+                            string cellBVal = Convert.ToString(infoSheet.Cells[r, 2].Value)?.Trim() ?? "";
+                            string cellBText = "";
+                            try { cellBText = Convert.ToString(infoSheet.Cells[r, 2].Text)?.Trim() ?? ""; } catch { }
+                            if (cellBVal.Contains("小计") || cellBText.Contains("小计"))
+                            {
+                                healEndRow = r;
+                                break;
+                            }
+                        }
+                    }
+                    if (healEndRow > startRow)
+                    {
+                        HealProjectInfoColumnAStyles(infoSheet, startRow, healEndRow);
+                    }
+                }
+
                 // 5. 强制刷新项目分类白名单缓存
                 Tool.InvalidateProjectCategorySheetCache();
             }
@@ -2464,7 +2459,7 @@ namespace ExcelAddInDemo
         /// </summary>
         /// <param name="targetWb">目标工作簿 COM 实例</param>
         /// <returns>成功对齐的分类表总数</returns>
-        public static int AlignProjectInfoAllCategories(dynamic targetWb)
+        public static int AlignProjectInfoAllCategories(dynamic targetWb, bool healColumnAStyles = false)
         {
             // 校验工作簿入参有效性
             if (targetWb == null) return 0;
@@ -2476,18 +2471,23 @@ namespace ExcelAddInDemo
                 try { infoSheet = targetWb.Sheets["项目信息"]; } catch { }
                 if (infoSheet == null) return 0;
 
-                // 收集工作簿中现存的所有有效分类工作表名称 (按物理标签顺序，排除系统保留表)
-                var existingCategorySheets = new List<string>();
-                var existingSheetMap = new Dictionary<string, dynamic>(StringComparer.OrdinalIgnoreCase);
+                // 收集工作簿中现存的所有有效分类工作表 (按物理标签顺序，静默排除保留表、极深隐藏表及无顶部合计行的非分类表如 Sheet1)
+                var validCategoryEntries = new List<(string SheetName, dynamic Sheet, int CatSubtotalRow, int TotRow, int MinDetRow)>();
                 foreach (dynamic ws in targetWb.Worksheets)
                 {
                     string wsName = Convert.ToString(ws.Name)?.Trim() ?? string.Empty;
-                    // 排除系统保留与报表工作表
-                    if (!string.IsNullOrWhiteSpace(wsName) && !Tool.IsReservedOrReportSheet(wsName))
-                    {
-                        existingCategorySheets.Add(wsName);
-                        existingSheetMap[wsName] = ws;
-                    }
+                    if (string.IsNullOrWhiteSpace(wsName) || Tool.IsReservedOrReportSheet(wsName)) continue;
+
+                    // 排除极深隐藏模板表 (xlSheetVeryHidden = 2)
+                    bool isVeryHidden = false;
+                    try { isVeryHidden = Convert.ToInt32(ws.Visible) == 2; } catch { }
+                    if (isVeryHidden) continue;
+
+                    // 预检顶部汇总三元组：非分类表（如用户自建 Sheet1）静默跳过，绝不占行
+                    (int catSubtotalRow, int totRow, int minDetRow) = FindCategorySheetTopSummaryRows((object)ws);
+                    if (totRow <= 0) continue;
+
+                    validCategoryEntries.Add((wsName, ws, catSubtotalRow, totRow, minDetRow));
                 }
 
                 // 读取配置中分类汇总起始物理行号与最大扫描数
@@ -2498,14 +2498,11 @@ namespace ExcelAddInDemo
 
                 // 第一阶段：扫描定位【小计】汇总行的物理行号 (杜绝误判死链删行)
                 int currentSubtotalRow = -1;
-                // 从配置的起始行开始向下扫描
                 for (int r = startRow; r < startRow + maxScan; r++)
                 {
-                    // 读取 B 列单元格值与格式化文本
                     string cellBVal = Convert.ToString(infoSheet.Cells[r, 2].Value)?.Trim() ?? "";
                     string cellBText = "";
                     try { cellBText = Convert.ToString(infoSheet.Cells[r, 2].Text)?.Trim() ?? ""; } catch { }
-                    // 若命中“小计”行，记录小计物理行号并停止扫描
                     if (cellBVal.Contains("小计") || cellBText.Contains("小计"))
                     {
                         currentSubtotalRow = r;
@@ -2513,60 +2510,47 @@ namespace ExcelAddInDemo
                     }
                 }
 
-                    // 第二阶段：槽位容量保护，仅当有效分类表总数超出可用槽位时才在小计行前插入新行
-                    if (currentSubtotalRow > startRow)
-                    {
-                    // 计算小计行上方当前可用总槽位数
+                // 第二阶段：槽位容量保护，仅当有效分类表总数超出可用槽位时才在小计行前插入新行
+                if (currentSubtotalRow > startRow)
+                {
                     int availableSlots = currentSubtotalRow - startRow;
-                        // 计算需要额外补充插入的新行数量
-                        int neededSlots = existingCategorySheets.Count - availableSlots;
-                        // 若分类数量大于可用槽位数，循环插入新物理行
-                        for (int i = 0; i < neededSlots; i++)
-                        {
-                            // 在小计行前插入一个物理行 (向下推移 -4121)
-                            infoSheet.Rows[currentSubtotalRow].Insert(-4121);
-                            // 小计行行号随之递增
-                            currentSubtotalRow++;
-                        }
+                    int neededSlots = validCategoryEntries.Count - availableSlots;
+                    for (int i = 0; i < neededSlots; i++)
+                    {
+                        infoSheet.Rows[currentSubtotalRow].Insert(-4121);
+                        currentSubtotalRow++;
                     }
+                }
 
-                // 第三阶段：全量格式化并对齐每一个分类汇总行
+                // 寻找汇总区内样式完好的基准行（优先取未动过的预留空行或首行），用于保护 A 列居中与虚线边框
+                int styleTemplateRow = FindProjectInfoSummaryStyleTemplateRow(infoSheet, startRow, currentSubtotalRow > startRow ? currentSubtotalRow : startRow + maxScan);
+
+                // 第三阶段：全量紧凑格式化并对齐每一个有效分类汇总行
                 int currentRow = startRow;
                 int alignedCount = 0;
-                foreach (string sheetName in existingCategorySheets)
+                foreach (var entry in validCategoryEntries)
                 {
-                    // 提取分类工作表 COM 实例
-                    if (!existingSheetMap.TryGetValue(sheetName, out dynamic catSheet) || catSheet == null) continue;
+                    string sheetName = entry.SheetName;
+                    dynamic catSheet = entry.Sheet;
+                    int catSubtotalRow = entry.CatSubtotalRow;
+                    int totRow = entry.TotRow;
+                    int minDetRow = entry.MinDetRow;
 
-                    // 动态探测该分类表的顶部汇总三元组行 (显式传 object 避免 DLR 动态分派)
-                    (int catSubtotalRow, int totRow, int minDetRow) = FindCategorySheetTopSummaryRows((object)catSheet);
-                    if (totRow <= 0)
-                    {
-                        // 规则 9: 未探测到合计行直接前端报错提醒并跳过，杜绝假兜底导致公式引用错误
-                        string errMsg = $"分类表【{sheetName}】顶部汇总区未找到【合计】行，跳过对齐！请先检查规范表格。";
-                        LogHelper.WriteLog($"[AlignProjectInfoAllCategories] {errMsg}");
-                        System.Windows.Forms.MessageBox.Show(errMsg, "分类表格式异常", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
-                        currentRow++;
-                        continue;
-                    }
-
-                    // 1. 规范化 A 列序号公式与正向超链接
+                    // 1. 规范化 A 列序号公式与正向超链接（原地更新并保护居中与虚线边框）
                     try
                     {
-                        infoSheet.Hyperlinks.Add(
-                            Anchor: infoSheet.Range[$"A{currentRow}"],
-                            Address: "",
-                            SubAddress: $"'{sheetName}'!A1",
-                            ScreenTip: "点击进入本分类报价清单" // --硬编码: 屏幕提示文本--
-                        );
-                        infoSheet.Cells[currentRow, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
+                        SetProjectInfoSummaryAHyperlink(infoSheet, currentRow, sheetName, headerRowIndex, styleTemplateRow);
                     }
                     catch { }
 
-                    // 2. 规范化 B 列工作表名动态公式 (彻底清理超链接)
+                    // 2. 规范化 B 列工作表名动态公式 (仅存在超链接时清理)
                     try
                     {
-                        infoSheet.Range[$"B{currentRow}"].Hyperlinks.Delete();
+                        dynamic bCell = infoSheet.Range[$"B{currentRow}"];
+                        if (bCell.Hyperlinks != null && bCell.Hyperlinks.Count > 0)
+                        {
+                            bCell.Hyperlinks.Delete();
+                        }
                     }
                     catch { }
                     infoSheet.Cells[currentRow, 2].Formula = $"=MID(CELL(\"filename\",'{sheetName}'!$A$1),FIND(\"]\",CELL(\"filename\",'{sheetName}'!$A$1))+1,31)";
@@ -2574,7 +2558,6 @@ namespace ExcelAddInDemo
                     // 3. 规范化 C~H 列动态联动公式
                     try
                     {
-                        // 确定小计行物理行号 (动态适配，若无小计行退至合计行)
                         int subRow = catSubtotalRow > 0 ? catSubtotalRow : totRow;
                         infoSheet.Cells[currentRow, 3].Formula = $"=IF(H{currentRow}=\"箱变\",'{sheetName}'!F{totRow},'{sheetName}'!F{subRow}*IF('{sheetName}'!F{totRow}=\"\",1,'{sheetName}'!F{totRow}))";
                         infoSheet.Cells[currentRow, 4].Formula = $"=ROUND('{sheetName}'!H{totRow},2)";
@@ -2588,43 +2571,337 @@ namespace ExcelAddInDemo
                     // 4. 双向自愈：同步规范化分类明细表内部关联【项目信息】的全部表头、合计行与表尾公式及反向超链接
                     AlignCategorySheetToProjectInfo(targetWb, catSheet, sheetName, currentRow, totRow, minDetRow);
 
-                    // 递增物理行与计数
                     currentRow++;
                     alignedCount++;
                 }
 
-                // 第四阶段：规范化并完整保留分类表后方直到小计行的预留空行 (杜绝删除空行，确保母版预留行完整)
+                // 第四阶段：规范化并完整保留分类表后方直到小计行的预留空行 (杜绝删除空行，且仅在有超链接时清理并还原 A 列样式)
                 if (currentSubtotalRow > currentRow)
                 {
-                        // 遍历所有未被占用的预留空行
-                        for (int r = currentRow; r < currentSubtotalRow; r++)
+                    for (int r = currentRow; r < currentSubtotalRow; r++)
+                    {
+                        try
                         {
-                            try
-                            {
-                                // 1. 清理 A 列残留超链接
-                                infoSheet.Range[$"A{r}"].Hyperlinks.Delete();
-                                // 2. 写入/对齐序号动态公式
-                                infoSheet.Cells[r, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
-                                // 3. 清空 B~H 列所有单元格残留内容，还原为空白
-                                infoSheet.Range[$"B{r}:H{r}"].ClearContents();
-                                // 4. 清理 B~H 列可能存在的残留超链接
-                                infoSheet.Range[$"B{r}:H{r}"].Hyperlinks.Delete();
-                            }
-                            catch { }
+                            ClearProjectInfoSummaryRowPreserveStyle(infoSheet, r, headerRowIndex, styleTemplateRow, writeSeqFormula: true);
                         }
+                        catch { }
+                    }
+                }
+
+                // 第五阶段：仅在显式修复模式下，全量治愈汇总区所有行（含历史损坏旧行）的 A 列居中与虚线边框样式
+                if (healColumnAStyles && currentSubtotalRow > startRow)
+                {
+                    HealProjectInfoColumnAStyles(infoSheet, startRow, currentSubtotalRow);
                 }
 
                 // 第六阶段：刷新项目分类工作表白名单缓存
                 Tool.InvalidateProjectCategorySheetCache();
 
-                // 返回成功对齐的分类表总数
                 return alignedCount;
             }
             catch (Exception ex)
             {
-                // 记录全局对齐异常日志
                 LogHelper.WriteLog($"[AlignProjectInfoAllCategories] 全局对齐异常: {ex.Message}");
                 return 0;
+            }
+        }
+
+        /// <summary>
+        /// 在【项目信息】分类汇总区寻找样式完好的基准行（优先取未挂载超链接且居中带下边框的预留空行，回退首行）
+        /// </summary>
+        private static int FindProjectInfoSummaryStyleTemplateRow(dynamic infoSheet, int startRow, int subtotalRow, int excludeRow = -1)
+        {
+            const int xlCenter = -4108;
+            const int xlEdgeBottom = 9;
+            const int xlLineStyleNone = -4142;
+
+            try
+            {
+                int endRow = subtotalRow > startRow ? subtotalRow : startRow + 15;
+                // 1. 优先从底部预留空行向上找：无超链接、居中且带底边框的行（最接近母版原貌）
+                for (int r = endRow - 1; r >= startRow; r--)
+                {
+                    if (r == excludeRow) continue;
+                    try
+                    {
+                        dynamic cellA = infoSheet.Cells[r, 1];
+                        bool hasHl = cellA.Hyperlinks != null && cellA.Hyperlinks.Count > 0;
+                        if (hasHl) continue;
+                        int hAlign = Convert.ToInt32(cellA.HorizontalAlignment);
+                        int bottomStyle = Convert.ToInt32(cellA.Borders[xlEdgeBottom].LineStyle);
+                        if (hAlign == xlCenter && bottomStyle != xlLineStyleNone)
+                        {
+                            return r;
+                        }
+                    }
+                    catch { }
+                }
+
+                // 2. 回退：查找任一居中且带底边框的行（如第 1 个分类行）
+                for (int r = startRow; r < endRow; r++)
+                {
+                    if (r == excludeRow) continue;
+                    try
+                    {
+                        dynamic cellA = infoSheet.Cells[r, 1];
+                        int hAlign = Convert.ToInt32(cellA.HorizontalAlignment);
+                        int bottomStyle = Convert.ToInt32(cellA.Borders[xlEdgeBottom].LineStyle);
+                        if (hAlign == xlCenter && bottomStyle != xlLineStyleNone)
+                        {
+                            return r;
+                        }
+                    }
+                    catch { }
+                }
+
+                // 3. 再回退：任一水平居中的行
+                for (int r = startRow; r < endRow; r++)
+                {
+                    if (r == excludeRow) continue;
+                    try
+                    {
+                        if (Convert.ToInt32(infoSheet.Cells[r, 1].HorizontalAlignment) == xlCenter)
+                        {
+                            return r;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// 捕获单个单元格的对齐与四边边框快照，用于在 Hyperlinks.Add/Delete 破坏样式后原地还原
+        /// </summary>
+        private sealed class CellBoxStyleSnapshot
+        {
+            public object? HorizontalAlignment;
+            public object? VerticalAlignment;
+            public (int Edge, object? LineStyle, object? Weight, object? Color)[] Borders = Array.Empty<(int, object?, object?, object?)>();
+            public object? FontName;
+            public object? FontSize;
+            public object? FontColor;
+            public bool FontBold;
+            public bool SourceHasHyperlink;
+        }
+
+        private static CellBoxStyleSnapshot? CaptureCellBoxStyle(dynamic cell)
+        {
+            try
+            {
+                int[] edges = { 7, 8, 9, 10 }; // xlEdgeLeft, xlEdgeTop, xlEdgeBottom, xlEdgeRight
+                var borders = new (int, object?, object?, object?)[edges.Length];
+                for (int i = 0; i < edges.Length; i++)
+                {
+                    dynamic b = cell.Borders[edges[i]];
+                    borders[i] = (edges[i], b.LineStyle, b.Weight, b.Color);
+                }
+
+                bool hasHl = false;
+                try { hasHl = cell.Hyperlinks != null && cell.Hyperlinks.Count > 0; } catch { }
+
+                return new CellBoxStyleSnapshot
+                {
+                    HorizontalAlignment = cell.HorizontalAlignment,
+                    VerticalAlignment = cell.VerticalAlignment,
+                    Borders = borders,
+                    FontName = cell.Font.Name,
+                    FontSize = cell.Font.Size,
+                    FontColor = cell.Font.Color,
+                    FontBold = Convert.ToBoolean(cell.Font.Bold),
+                    SourceHasHyperlink = hasHl
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void RestoreCellBoxStyle(dynamic targetCell, CellBoxStyleSnapshot? snapshot, bool restorePlainFont)
+        {
+            const int xlCenter = -4108;
+            const int xlLineStyleNone = -4142;
+            const int xlUnderlineStyleNone = -4142;
+            const int xlColorIndexAutomatic = -4105;
+
+            try
+            {
+                if (snapshot != null)
+                {
+                    try { targetCell.HorizontalAlignment = snapshot.HorizontalAlignment; } catch { }
+                    try { targetCell.VerticalAlignment = snapshot.VerticalAlignment; } catch { }
+
+                    foreach (var (edge, lineStyle, weight, color) in snapshot.Borders)
+                    {
+                        try
+                        {
+                            dynamic b = targetCell.Borders[edge];
+                            b.LineStyle = lineStyle;
+                            if (lineStyle != null && Convert.ToInt32(lineStyle) != xlLineStyleNone)
+                            {
+                                if (weight != null) b.Weight = weight;
+                                if (color != null) b.Color = color;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (restorePlainFont)
+                    {
+                        try
+                        {
+                            if (snapshot.FontName != null) targetCell.Font.Name = snapshot.FontName;
+                            if (snapshot.FontSize != null) targetCell.Font.Size = snapshot.FontSize;
+                            targetCell.Font.Bold = snapshot.FontBold;
+                            targetCell.Font.Underline = xlUnderlineStyleNone;
+                            if (!snapshot.SourceHasHyperlink && snapshot.FontColor != null)
+                            {
+                                targetCell.Font.Color = snapshot.FontColor;
+                            }
+                            else
+                            {
+                                targetCell.Font.ColorIndex = xlColorIndexAutomatic;
+                            }
+                        }
+                        catch { }
+                    }
+                    else
+                    {
+                        // 保留超链接蓝字与下划线，但同步字号与字体名称，防止 Hyperlinks.Add 切换字体
+                        try
+                        {
+                            if (snapshot.FontName != null) targetCell.Font.Name = snapshot.FontName;
+                            if (snapshot.FontSize != null) targetCell.Font.Size = snapshot.FontSize;
+                        }
+                        catch { }
+                    }
+                }
+                else
+                {
+                    // 兜底保障至少水平居中
+                    try { targetCell.HorizontalAlignment = xlCenter; } catch { }
+                    if (restorePlainFont)
+                    {
+                        try
+                        {
+                            targetCell.Font.Underline = xlUnderlineStyleNone;
+                            targetCell.Font.ColorIndex = xlColorIndexAutomatic;
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 为【项目信息】汇总行 A 列设置/原地更新分类跳转超链接并写入序号公式，避免 Hyperlinks.Add 破坏居中与虚线边框
+        /// </summary>
+        private static void SetProjectInfoSummaryAHyperlink(dynamic infoSheet, int row, string categorySheetName, int headerRowIndex, int templateRow = -1)
+        {
+            dynamic aCell = infoSheet.Range[$"A{row}"];
+            string subAddress = $"'{categorySheetName}'!A1";
+            const string screenTip = "点击进入本分类报价清单";
+
+            if (aCell.Hyperlinks != null && aCell.Hyperlinks.Count > 0)
+            {
+                // 已有超链接时直接原地更新 SubAddress，不触发 Excel 样式重置
+                dynamic existingHl = aCell.Hyperlinks[1];
+                existingHl.Address = "";
+                existingHl.SubAddress = subAddress;
+                existingHl.ScreenTip = screenTip;
+            }
+            else
+            {
+                // 新增超链接前优先抓取当前行（或模板行）的居中与边框快照，新增后立即还原
+                CellBoxStyleSnapshot? snap = templateRow > 0
+                    ? CaptureCellBoxStyle(infoSheet.Range[$"A{templateRow}"])
+                    : CaptureCellBoxStyle(aCell);
+
+                infoSheet.Hyperlinks.Add(
+                    Anchor: aCell,
+                    Address: "",
+                    SubAddress: subAddress,
+                    ScreenTip: screenTip
+                );
+
+                RestoreCellBoxStyle(aCell, snap, restorePlainFont: false);
+            }
+
+            infoSheet.Cells[row, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
+        }
+
+        /// <summary>
+        /// 清理【项目信息】汇总行内容与超链接，保护物理行并避免 Hyperlinks.Delete() 破坏 A 列居中与虚线边框
+        /// </summary>
+        private static void ClearProjectInfoSummaryRowPreserveStyle(dynamic infoSheet, int row, int headerRowIndex, int templateRow = -1, bool writeSeqFormula = false)
+        {
+            dynamic aCell = infoSheet.Range[$"A{row}"];
+            bool aHasHyperlink = false;
+            try { aHasHyperlink = aCell.Hyperlinks != null && aCell.Hyperlinks.Count > 0; } catch { }
+
+            if (aHasHyperlink)
+            {
+                CellBoxStyleSnapshot? snap = templateRow > 0
+                    ? CaptureCellBoxStyle(infoSheet.Range[$"A{templateRow}"])
+                    : CaptureCellBoxStyle(aCell);
+
+                aCell.Hyperlinks.Delete();
+                RestoreCellBoxStyle(aCell, snap, restorePlainFont: true);
+            }
+
+            if (writeSeqFormula)
+            {
+                infoSheet.Cells[row, 1].Formula = $"=ROW()-ROW(A${headerRowIndex})";
+            }
+
+            // 清空 B~H 列内容，仅当存在残留超链接时才删除超链接，避免无谓触发样式重置
+            dynamic bhRange = infoSheet.Range[$"B{row}:H{row}"];
+            bhRange.ClearContents();
+            try
+            {
+                if (bhRange.Hyperlinks != null && bhRange.Hyperlinks.Count > 0)
+                {
+                    bhRange.Hyperlinks.Delete();
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 仅在显式修复模式下调用：以模板完好行为基准，全量治愈【项目信息】分类汇总区 A 列历史错乱的居中与虚线边框
+        /// </summary>
+        private static void HealProjectInfoColumnAStyles(dynamic infoSheet, int startRow, int subtotalRow)
+        {
+            if (infoSheet == null || subtotalRow <= startRow) return;
+
+            try
+            {
+                int templateRow = FindProjectInfoSummaryStyleTemplateRow(infoSheet, startRow, subtotalRow);
+                if (templateRow <= 0) return;
+
+                CellBoxStyleSnapshot? snap = CaptureCellBoxStyle(infoSheet.Range[$"A{templateRow}"]);
+                if (snap == null) return;
+
+                for (int r = startRow; r < subtotalRow; r++)
+                {
+                    if (r == templateRow) continue;
+                    try
+                    {
+                        dynamic aCell = infoSheet.Range[$"A{r}"];
+                        bool hasHl = aCell.Hyperlinks != null && aCell.Hyperlinks.Count > 0;
+                        RestoreCellBoxStyle(aCell, snap, restorePlainFont: !hasHl);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[HealProjectInfoColumnAStyles] 修复 A 列样式异常: {ex.Message}");
             }
         }
 
@@ -2989,359 +3266,350 @@ namespace ExcelAddInDemo
                     return new CategoryOperationResult { Success = false, Message = $"未找到目标分类工作表【{targetName}】！" };
                 }
 
-                // 进度反馈：5% 开始预检
-                progressCallback?.Invoke(5, "正在校验分类工作表并执行规则自愈...");
-
-                // 1. 规则 8 守门：强制预检并自愈两表的定义名称与规则 6 架构完整性
-                Tool.FixAndFillCabinetNamesForSheet(srcSheet, forceRebuild: false);
-                Tool.FixAndFillCabinetNamesForSheet(targetSheet, forceRebuild: false);
-                // 清洗两表中的孤立幽灵定义名称
-                Tool.PurgeGhostNamesForSheet(srcSheet);
-                Tool.PurgeGhostNamesForSheet(targetSheet);
-                // 刷新内存缓存
-                Tool.InvalidateSheetCabinetsCache(srcName);
-                Tool.InvalidateSheetCabinetsCache(targetName);
-
-                // 2. 获取源分类表中的全部有效箱柜
-                var srcCabinets = Tool.GetSheetValidCabinets((object)srcSheet, (object)wb);
-                // 若源分类表完全为空 (无任何有效箱柜)
-                if (srcCabinets == null || srcCabinets.Count == 0)
-                {
-                    // 若用户选择合并后删除源表，则直接清理源表并返回
-                    if (request.DeleteSourceCategory)
-                    {
-                        // 移除项目信息汇总行
-                        RemoveProjectInfoCategorySummary(wb, srcName);
-                        // 删除工作表
-                        srcSheet.Delete();
-                        // 规整超链接
-                        NormalizeCategorySummaryLinks(wb);
-                        // 刷新白名单缓存
-                        Tool.InvalidateProjectCategorySheetCache();
-                    }
-                    progressCallback?.Invoke(100, "合并完成！");
-                    return new CategoryOperationResult
-                    {
-                        Success = true,
-                        Message = $"源分类【{srcName}】无任何箱柜明细，已完成合并处理！",
-                        CategoryName = targetName
-                    };
-                }
-
-                // 进度反馈：10% 读取数据
-                progressCallback?.Invoke(10, $"正在读取源分类【{srcName}】全部箱柜数据快照...");
-
-                // 3. 严格按源表物理汇总行顺序对箱柜进行物理行去重并排序 (自上而下保证顺序对齐且彻底杜绝重复合并)
-                var orderedSrcCabinets = srcCabinets
-                    .GroupBy(c => c.Value.SumRow > 0 ? c.Value.SumRow : (c.Value.Sum != null ? Convert.ToInt32(c.Value.Sum.Row) : 0))
-                    .Where(g => g.Key > 0)
-                    .Select(g => g.First())
-                    .OrderBy(c => c.Value.SumRow > 0 ? c.Value.SumRow : (c.Value.Sum != null ? Convert.ToInt32(c.Value.Sum.Row) : 0))
-                    .ToList();
-
-                // 4. 规则 7: 内存批量抓取源表所有箱柜的数据快照 (二维数组装载)
-                var clips = new List<Models.CopiedCabinetContext>();
-                foreach (var pair in orderedSrcCabinets)
-                {
-                    // 抓取单个箱柜的整柜上下文模型快照
-                    var clip = CaptureCabinetContext(app, srcSheet, wb, specificK: pair.Key, isCut: false);
-                    if (clip != null)
-                    {
-                        clips.Add(clip);
-                    }
-                }
-
-                // 校验提取到的有效箱柜快照数量
-                if (clips.Count == 0)
-                {
-                    return new CategoryOperationResult { Success = false, Message = $"从源分类【{srcName}】中未提取到有效的箱柜数据！" };
-                }
-
-                // 5. 暂停 Excel 视口渲染与系统告警，开启批量加速
-                bool prevUpdating = false;
-                bool prevAlerts = false;
-                bool prevEvents = false;
-                try
-                {
-                    prevUpdating = Convert.ToBoolean(app.ScreenUpdating);
-                    prevAlerts = Convert.ToBoolean(app.DisplayAlerts);
-                    prevEvents = Convert.ToBoolean(app.EnableEvents);
-                }
-                catch { }
-
-                app.ScreenUpdating = false;
-                app.DisplayAlerts = false;
-                app.EnableEvents = false;
-
                 int mergedCount = 0;
-                int totalClips = clips.Count;
-                try
-                {
-                    // 6. 批量追加基线初始化 (循环外部只计算一次，消除 O(N^2) 全表扫描瓶颈)
-                    progressCallback?.Invoke(12, "正在准备目标分类表批量追加基准...");
 
-                    // 提取定义名称前缀配置与明细扩展行配置
+                // 统一接入 ExcelBatchScope（关闭屏幕刷新、告警、事件并切至手动计算，整次合并只在结束时触发 1 次全簿重算）
+                using (new ExcelBatchScope((object)app, disableAlerts: true, manualCalculation: true))
+                {
+                    // 进度反馈：5% 开始预检
+                    progressCallback?.Invoke(5, "正在校验分类工作表并执行规则自愈...");
+
+                    // 1. 轻量预检：优先复用现有锚点，仅当未识别到箱柜时才执行全表自愈
+                    var srcCabinets = Tool.GetSheetValidCabinets((object)srcSheet, (object)wb);
+                    if (srcCabinets == null || srcCabinets.Count == 0)
+                    {
+                        Tool.FixAndFillCabinetNamesForSheet(srcSheet, forceRebuild: false);
+                        Tool.PurgeGhostNamesForSheet(srcSheet);
+                        Tool.InvalidateSheetCabinetsCache(srcName);
+                        srcCabinets = Tool.GetSheetValidCabinets((object)srcSheet, (object)wb);
+                    }
+
+                    var targetValidCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
+                    if (targetValidCabinets == null || targetValidCabinets.Count == 0)
+                    {
+                        Tool.FixAndFillCabinetNamesForSheet(targetSheet, forceRebuild: false);
+                        Tool.PurgeGhostNamesForSheet(targetSheet);
+                        Tool.InvalidateSheetCabinetsCache(targetName);
+                        targetValidCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
+                    }
+
+                    // 2. 若源分类表完全为空 (无任何有效箱柜)
+                    if (srcCabinets == null || srcCabinets.Count == 0)
+                    {
+                        if (request.DeleteSourceCategory)
+                        {
+                            RemoveProjectInfoCategorySummary(wb, srcName, normalizeAfter: false);
+                            srcSheet.Delete();
+                            NormalizeCategorySummaryLinks(wb);
+                            Tool.InvalidateProjectCategorySheetCache();
+                        }
+                        progressCallback?.Invoke(100, "合并完成！");
+                        return new CategoryOperationResult
+                        {
+                            Success = true,
+                            Message = $"源分类【{srcName}】无任何箱柜明细，已完成合并处理！",
+                            CategoryName = targetName
+                        };
+                    }
+
+                    // 进度反馈：10% 读取数据
+                    progressCallback?.Invoke(10, $"正在读取源分类【{srcName}】全部箱柜数据快照...");
+
+                    // 3. 严格按源表物理汇总行顺序去重并排序
+                    var orderedSrcCabinets = srcCabinets
+                        .GroupBy(c => c.Value.SumRow > 0 ? c.Value.SumRow : (c.Value.Sum != null ? Convert.ToInt32(c.Value.Sum.Row) : 0))
+                        .Where(g => g.Key > 0)
+                        .Select(g => g.First())
+                        .OrderBy(c => c.Value.SumRow > 0 ? c.Value.SumRow : (c.Value.Sum != null ? Convert.ToInt32(c.Value.Sum.Row) : 0))
+                        .ToList();
+
+                    // 4. 规则 7: 批量提取源表箱柜快照
+                    var clips = new List<Models.CopiedCabinetContext>();
+                    foreach (var pair in orderedSrcCabinets)
+                    {
+                        var clip = CaptureCabinetContext(app, srcSheet, wb, specificK: pair.Key, isCut: false);
+                        if (clip != null)
+                        {
+                            clips.Add(clip);
+                        }
+                    }
+
+                    if (clips.Count == 0)
+                    {
+                        return new CategoryOperationResult { Success = false, Message = $"从源分类【{srcName}】中未提取到有效的箱柜数据！" };
+                    }
+
+                    int totalClips = clips.Count;
+
+                    // 5. 批量追加基线初始化
+                    progressCallback?.Invoke(15, "正在准备目标分类表批量追加基准...");
+
                     var cfg = ConfigManager.Instance.Current.Excel;
-                    // 读取前缀配置对象避免解构类型推断歧义
                     CabinetPrefixConfig prefixes = cfg?.Prefixes ?? CabinetPrefixConfig.Default;
                     var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = prefixes;
-                    // 读取大标题行数与底部落款行数配置
                     int headerRows = cfg?.DetailHeaderRows > 0 ? cfg.DetailHeaderRows : 3;
                     int footerRows = cfg?.DetailFooterRows > 0 ? cfg.DetailFooterRows : 3;
 
-                    // 获取目标表初始有效箱柜列表
-                    var targetValidCabinets = Tool.GetSheetValidCabinets((object)targetSheet, (object)wb);
+                    int firstSumRow = DetermineTopSummaryInsertRow(app, targetSheet, targetValidCabinets ?? new List<KeyValuePair<int, Models.CabinetAnchorModel>>(), 0, appendToEnd: true);
 
-                    // 确定首个汇总行的插入物理行号 (末尾追加模式)
-                    int curInsertSumRow = DetermineTopSummaryInsertRow(app, targetSheet, targetValidCabinets, 0, appendToEnd: true);
-
-                    // 确定首个明细块的插入物理行号 (末尾追加模式)
                     int curInsertDetRow = Math.Max(1, (cfg?.CabDetRowIndex ?? 44) - headerRows);
                     var targetIndexes = Tool.FindStandardCategoryRowIndexes((object)targetSheet, -1);
                     if (targetIndexes.cabTolsumRow > 0 && targetIndexes.cabDetRow > 0)
                     {
-                        // 紧贴现有最后一个明细块总计行后，跳过落款行并在下一行追加大标题
                         curInsertDetRow = targetIndexes.cabTolsumRow + footerRows + 1;
                     }
                     else
                     {
-                        // 目标表当前尚无明细块，取默认基准行扣除大标题行数
                         int defDetRow = cfg?.CabDetRowIndex ?? 44;
                         curInsertDetRow = Math.Max(1, defDetRow - headerRows);
                     }
 
-                    // 提取目标表当前最大分配唯一序号 startK
                     int startK = GetNextCabinetIndex(wb, targetSheet) - 1;
-
-                    // 7. 核心极速循环：依次批量追加每个箱柜 (0次重复全表扫描，0次重复自愈)
+                    var newKs = new int[totalClips];
+                    var keyMap = new Dictionary<int, int>();
                     for (int i = 0; i < totalClips; i++)
                     {
-                        var clip = clips[i];
-                        int newK = ++startK;
+                        newKs[i] = ++startK;
+                        if (clips[i].SourceCabinetK > 0 && clips[i].SourceCabinetK != newKs[i])
+                        {
+                            keyMap[clips[i].SourceCabinetK] = newKs[i];
+                        }
+                    }
 
-                        // 动态计算进度百分比 (15% ~ 80%)
-                        int progressVal = 15 + (int)Math.Round((double)i / totalClips * 65);
-                        progressCallback?.Invoke(progressVal, $"正在合并箱柜 ({i + 1}/{totalClips}): {clip.CabinetNo}...");
+                    // 6. 顶部汇总区：一次性插入全部 N 行（彻底消除循环内 N 次全表下推），并按连续段批量 Range.Copy 格式
+                    progressCallback?.Invoke(25, $"正在批量插入 {totalClips} 行顶部汇总并复制格式...");
+                    targetSheet.Rows[$"{firstSumRow}:{firstSumRow + totalClips - 1}"].Insert(-4121);
+                    // 顶部一次性插入 totalClips 行后，底表明细基准指针一次性顺移 totalClips 行
+                    curInsertDetRow += totalClips;
 
-                        // --- A. 顶部汇总行追加 ---
-                        // 在当前汇总追加指针处插入 1 行
-                        targetSheet.Rows[$"{curInsertSumRow}:{curInsertSumRow}"].Insert(-4121);
-                        dynamic dstSumRange = targetSheet.Rows[$"{curInsertSumRow}:{curInsertSumRow}"];
-
-                        // 从源表汇总行复制整行格式与样式
+                    int runIdx = 0;
+                    while (runIdx < totalClips)
+                    {
+                        int srcSumStart = clips[runIdx].SourceSumRow;
+                        if (srcSumStart <= 0)
+                        {
+                            runIdx++;
+                            continue;
+                        }
+                        int runEnd = runIdx;
+                        while (runEnd + 1 < totalClips && clips[runEnd + 1].SourceSumRow == clips[runEnd].SourceSumRow + 1)
+                        {
+                            runEnd++;
+                        }
                         try
                         {
-                            if (clip.SourceSumRow > 0)
-                            {
-                                dynamic srcSumRange = srcSheet.Rows[$"{clip.SourceSumRow}:{clip.SourceSumRow}"];
-                                srcSumRange.Copy(dstSumRange);
-                                Tool.CleanRangeFormulas(dstSumRange, clip.SourceSheetName, clip.SourceCabinetK, newK);
-                            }
+                            dynamic srcSumBlock = srcSheet.Rows[$"{srcSumStart}:{clips[runEnd].SourceSumRow}"];
+                            dynamic dstSumBlock = targetSheet.Rows[$"{firstSumRow + runIdx}:{firstSumRow + runEnd}"];
+                            srcSumBlock.Copy(dstSumBlock);
                         }
                         catch (Exception exSumCopy)
                         {
-                            LogHelper.WriteLog($"[MergeCategories] 复制汇总行格式异常: {exSumCopy.Message}");
+                            LogHelper.WriteLog($"[MergeCategories] 批量复制汇总行格式异常: {exSumCopy.Message}");
                         }
+                        runIdx = runEnd + 1;
+                    }
 
-                        // 绑定新汇总定义名称 Cab_Sum_{newK}
-                        string newSumTag = $"{sumPrefix}{newK}";
-                        dynamic sumAnchorCell = targetSheet.Cells[curInsertSumRow, 1];
-                        Tool.SafeSetSheetName(targetSheet, targetName, newSumTag, curInsertSumRow);
+                    // 单次二维数组清洗顶部新增汇总区公式
+                    Tool.CleanRangeFormulasBatch(targetSheet.Rows[$"{firstSumRow}:{firstSumRow + totalClips - 1}"], srcName, keyMap);
 
-                        // 填充箱柜基本属性与自适应序号公式
-                        sumAnchorCell.Formula = "=ROW()-ROW(A$6)"; // --硬编码: 序号公式--
-                        targetSheet.Cells[curInsertSumRow, 2].Value = clip.CabinetNo;
-                        targetSheet.Cells[curInsertSumRow, 3].Value = clip.Name;
-                        targetSheet.Cells[curInsertSumRow, 4].Value = clip.Model;
-                        targetSheet.Cells[curInsertSumRow, 5].Value = clip.Unit;
-                        targetSheet.Cells[curInsertSumRow, 6].Value = clip.Quantity;
+                    // 单次二维数组批量回填顶部汇总区 A~F 列序号公式与箱柜基本属性
+                    object[,] sumAF = new object[totalClips, 6];
+                    for (int i = 0; i < totalClips; i++)
+                    {
+                        sumAF[i, 0] = "=ROW()-ROW(A$6)"; // --硬编码: 序号公式--
+                        sumAF[i, 1] = clips[i].CabinetNo ?? "";
+                        sumAF[i, 2] = clips[i].Name ?? "";
+                        sumAF[i, 3] = clips[i].Model ?? "";
+                        sumAF[i, 4] = clips[i].Unit ?? "";
+                        sumAF[i, 5] = clips[i].Quantity;
+                    }
+                    targetSheet.Range[$"A{firstSumRow}:F{firstSumRow + totalClips - 1}"].Formula = sumAF;
 
-                        // 推进汇总行指针
-                        curInsertSumRow++;
-                        // 关键物理联动：顶部汇总区每插入 1 行，底表明细区在物理上自动被推下 1 行
-                        curInsertDetRow++;
+                    // 7. 底表明细区：末尾追加免 Insert，按连续源明细块合并为极少次 Range.Copy 整块贴入
+                    progressCallback?.Invoke(45, $"正在批量克隆 {totalClips} 台箱柜底表明细块...");
+                    int firstDetRow = curInsertDetRow;
+                    var dstDetStartRows = new int[totalClips];
+                    var detailCopySucceeded = new bool[totalClips];
 
-                        // --- B. 底表明细块追加 ---
+                    int detIdx = 0;
+                    while (detIdx < totalClips)
+                    {
+                        var clip = clips[detIdx];
                         if (clip.Kind == Models.CabinetKind.NoDetail || clip.DetailBlockRowCount <= 0)
                         {
-                            // 无明细箱柜：回写单价与成本公式
-                            int currentCabSumRow = curInsertSumRow - 1;
-                            object rawUnitPrice = (clip.SumRowValues != null && clip.SumRowValues.GetLength(1) >= 7) ? clip.SumRowValues[1, 7] : 0;
-                            object rawCostPrice = (clip.SumRowValues != null && clip.SumRowValues.GetLength(1) >= 10) ? clip.SumRowValues[1, 10] : 0;
-
-                            targetSheet.Cells[currentCabSumRow, 7].Value = rawUnitPrice;
-                            targetSheet.Cells[currentCabSumRow, 8].Formula = $"=F{currentCabSumRow}*G{currentCabSumRow}";
-                            targetSheet.Cells[currentCabSumRow, 10].Value = rawCostPrice;
-                            targetSheet.Cells[currentCabSumRow, 11].Formula = $"=F{currentCabSumRow}*J{currentCabSumRow}";
-                            targetSheet.Cells[currentCabSumRow, 12].Formula = $"=H{currentCabSumRow}-K{currentCabSumRow}";
-                            targetSheet.Cells[currentCabSumRow, 13].Formula = $"=IF(H{currentCabSumRow}=0,0,L{currentCabSumRow}/H{currentCabSumRow})";
+                            dstDetStartRows[detIdx] = 0;
+                            detIdx++;
+                            continue;
                         }
-                        else
+
+                        if (clip.SourceDetStartRow > 0 && clip.SourceDetEndRow >= clip.SourceDetStartRow)
                         {
-                            // 普通有明细箱柜：整块复制明细块
-                            int blockRowCount = clip.DetailBlockRowCount;
-                            int srcStart = clip.SourceDetStartRow;
-                            int srcEnd = clip.SourceDetEndRow;
+                            int runStart = detIdx;
+                            int runEnd = detIdx;
+                            int runSrcStart = clip.SourceDetStartRow;
+                            int runSrcEnd = clip.SourceDetEndRow;
+                            int runDstStart = curInsertDetRow;
 
-                            // 物理插入明细块空白行
-                            targetSheet.Rows[$"{curInsertDetRow}:{curInsertDetRow + blockRowCount - 1}"].Insert(-4121);
-                            dynamic dstDetailRange = targetSheet.Rows[$"{curInsertDetRow}:{curInsertDetRow + blockRowCount - 1}"];
+                            dstDetStartRows[runStart] = curInsertDetRow;
+                            curInsertDetRow += clip.DetailBlockRowCount;
 
-                            // 原生 Range.Copy 完整复刻边框、底色、合并单元格、公式与 CAD 句柄
-                            bool copyDetailOk = false;
+                            // 合并相邻且源行号连续的明细块，一次 Range.Copy 完成整段克隆
+                            while (runEnd + 1 < totalClips)
+                            {
+                                var nextClip = clips[runEnd + 1];
+                                if (nextClip.Kind == Models.CabinetKind.NoDetail || nextClip.DetailBlockRowCount <= 0) break;
+                                if (nextClip.SourceDetStartRow != runSrcEnd + 1 || nextClip.SourceDetEndRow < nextClip.SourceDetStartRow) break;
+
+                                runEnd++;
+                                dstDetStartRows[runEnd] = curInsertDetRow;
+                                runSrcEnd = nextClip.SourceDetEndRow;
+                                curInsertDetRow += nextClip.DetailBlockRowCount;
+                            }
+
                             try
                             {
-                                if (srcStart > 0 && srcEnd >= srcStart)
-                                {
-                                    dynamic srcDetailRange = srcSheet.Rows[$"{srcStart}:{srcEnd}"];
-                                    srcDetailRange.Copy(dstDetailRange);
-                                    copyDetailOk = true;
-                                }
+                                dynamic srcDetailBlock = srcSheet.Rows[$"{runSrcStart}:{runSrcEnd}"];
+                                dynamic dstDetailBlock = targetSheet.Rows[$"{runDstStart}:{curInsertDetRow - 1}"];
+                                srcDetailBlock.Copy(dstDetailBlock);
+                                for (int k = runStart; k <= runEnd; k++) detailCopySucceeded[k] = true;
                             }
                             catch (Exception exDetCopy)
                             {
-                                LogHelper.WriteLog($"[MergeCategories] Range.Copy 明细块异常: {exDetCopy.Message}");
+                                LogHelper.WriteLog($"[MergeCategories] 批量 Range.Copy 明细块异常: {exDetCopy.Message}");
                             }
 
-                            // 降级兜底数组写入
-                            if (!copyDetailOk && clip.DetailBlockValues != null)
-                            {
-                                dynamic detRange = targetSheet.Range[$"A{curInsertDetRow}:Q{curInsertDetRow + blockRowCount - 1}"];
-                                detRange.Value2 = clip.DetailBlockValues;
-                                detRange.Formula = clip.DetailBlockFormulas;
-                                Tool.CleanRangeFormulas(detRange, clip.SourceSheetName, clip.SourceCabinetK, newK);
-                            }
-                            else
-                            {
-                                Tool.CleanRangeFormulas(dstDetailRange, clip.SourceSheetName, clip.SourceCabinetK, newK);
-                            }
+                            detIdx = runEnd + 1;
+                        }
+                        else
+                        {
+                            dstDetStartRows[detIdx] = curInsertDetRow;
+                            curInsertDetRow += clip.DetailBlockRowCount;
+                            detIdx++;
+                        }
+                    }
 
-                            // 计算新明细块关键行号
-                            int newDetRow = curInsertDetRow + (clip.SourceDetRow - srcStart);
-                            int newSubsumRow = curInsertDetRow + (clip.SourceSubsumRow - srcStart);
-                            int newTolsumRow = curInsertDetRow + (clip.SourceTolsumRow - srcStart);
+                    // 降级兜底：若有明细块复制失败，用快照数组补写
+                    for (int i = 0; i < totalClips; i++)
+                    {
+                        var clip = clips[i];
+                        if (clip.Kind == Models.CabinetKind.NoDetail || clip.DetailBlockRowCount <= 0) continue;
+                        if (!detailCopySucceeded[i] && clip.DetailBlockValues != null && dstDetStartRows[i] > 0)
+                        {
+                            int rStart = dstDetStartRows[i];
+                            int rEnd = rStart + clip.DetailBlockRowCount - 1;
+                            dynamic detRange = targetSheet.Range[$"A{rStart}:Q{rEnd}"];
+                            detRange.Value2 = clip.DetailBlockValues;
+                            detRange.Formula = clip.DetailBlockFormulas;
+                        }
+                    }
+
+                    // 单次二维数组批量清洗全部新增明细块公式（含跨表前缀剥离与全部旧 Key -> 新 Key 单遍映射）
+                    if (curInsertDetRow > firstDetRow)
+                    {
+                        progressCallback?.Invoke(65, "正在批量清洗明细区公式引用...");
+                        Tool.CleanRangeFormulasBatch(targetSheet.Rows[$"{firstDetRow}:{curInsertDetRow - 1}"], srcName, keyMap);
+                    }
+
+                    // 8. 逐台注册 4 个定义名称、原地更新双向超链接、刷新计费区及绑定汇总联动公式
+                    progressCallback?.Invoke(75, "正在绑定箱柜定义名称与双向超链接...");
+                    for (int i = 0; i < totalClips; i++)
+                    {
+                        var clip = clips[i];
+                        int newK = newKs[i];
+                        int cabSumRow = firstSumRow + i;
+                        string newSumTag = $"{sumPrefix}{newK}";
+                        Tool.SafeSetSheetName(targetSheet, targetName, newSumTag, cabSumRow);
+
+                        if (clip.Kind == Models.CabinetKind.NoDetail || clip.DetailBlockRowCount <= 0)
+                        {
+                            object rawUnitPrice = (clip.SumRowValues != null && clip.SumRowValues.GetLength(1) >= 7) ? clip.SumRowValues[1, 7] : 0;
+                            object rawCostPrice = (clip.SumRowValues != null && clip.SumRowValues.GetLength(1) >= 10) ? clip.SumRowValues[1, 10] : 0;
+
+                            targetSheet.Range[$"G{cabSumRow}:H{cabSumRow}"].Formula = new object[,]
+                            {
+                                { rawUnitPrice, $"=F{cabSumRow}*G{cabSumRow}" }
+                            };
+                            targetSheet.Range[$"J{cabSumRow}:M{cabSumRow}"].Formula = new object[,]
+                            {
+                                { rawCostPrice, $"=F{cabSumRow}*J{cabSumRow}", $"=H{cabSumRow}-K{cabSumRow}", $"=IF(H{cabSumRow}=0,0,L{cabSumRow}/H{cabSumRow})" }
+                            };
+                        }
+                        else
+                        {
+                            int dstStart = dstDetStartRows[i];
+                            int srcStart = clip.SourceDetStartRow;
+                            int newDetRow = dstStart + (clip.SourceDetRow - srcStart);
+                            int newSubsumRow = dstStart + (clip.SourceSubsumRow - srcStart);
+                            int newTolsumRow = dstStart + (clip.SourceTolsumRow - srcStart);
 
                             string newDetTag = $"{detPrefix}{newK}";
                             string newSubsumTag = $"{subsumPrefix}{newK}";
                             string newTolsumTag = $"{tolsumPrefix}{newK}";
 
-                            // 注册目标表 3 个明细定义名称 (规则 6 规范)
                             Tool.SafeSetSheetName(targetSheet, targetName, newDetTag, newDetRow);
                             Tool.SafeSetSheetName(targetSheet, targetName, newSubsumTag, newSubsumRow);
                             Tool.SafeSetSheetName(targetSheet, targetName, newTolsumTag, newTolsumRow);
 
-                            // 重建双向跳转超链接
                             try
                             {
-                                int currentCabSumRow = curInsertSumRow - 1;
-                                dynamic currentSumAnchor = targetSheet.Cells[currentCabSumRow, 1];
-                                targetSheet.Hyperlinks.Add(
-                                    Anchor: currentSumAnchor,
-                                    Address: "",
-                                    SubAddress: $"'{targetName}'!{newDetTag}",
-                                    ScreenTip: "点击进入本箱柜明细表" // --硬编码: 屏幕提示文本--
-                                );
+                                dynamic currentSumAnchor = targetSheet.Cells[cabSumRow, 1];
+                                SetCabinetLinkInPlace(targetSheet, currentSumAnchor, $"'{targetName}'!{newDetTag}", "点击进入本箱柜明细表");
                                 currentSumAnchor.Formula = "=ROW()-ROW(A$6)"; // --硬编码: 序号公式--
-
-                                targetSheet.Hyperlinks.Add(
-                                    Anchor: targetSheet.Cells[newDetRow, 1],
-                                    Address: "",
-                                    SubAddress: $"'{targetName}'!{newSumTag}",
-                                    ScreenTip: "返回汇总行" // --硬编码: 屏幕提示文本--
-                                );
+                                SetCabinetLinkInPlace(targetSheet, targetSheet.Cells[newDetRow, 1], $"'{targetName}'!{newSumTag}", "返回汇总行");
                             }
                             catch { }
 
-                            // 更新明细表头柜号与序号公式
                             targetSheet.Cells[newDetRow, 2].Value = clip.CabinetNo;
-                            try
-                            {
-                                targetSheet.Cells[newDetRow + 1, 1].Formula = $"=\"序号\" & {newSumTag}"; // --硬编码: 明细表头序号公式--
-                            }
-                            catch { }
+                            try { targetSheet.Cells[newDetRow + 1, 1].Formula = $"=\"序号\" & {newSumTag}"; } catch { }
 
-                            // 刷新明细块元器件 A 列序号(=ROW()-ROW(A${headerRow}))、小计求和公式与计费区域公式 (规则 6 架构规范)
                             int compStartRow = newDetRow + 2;
                             RefreshCabinetFeeAreaFormulas(targetSheet, newDetRow, compStartRow, newSubsumRow, newTolsumRow);
 
-                            // 联动绑定明细总计行与顶部汇总行的单价、总价与成本公式，消除 #REF!
                             try
                             {
-                                // 计算当前追加箱柜对应的顶部汇总物理行号
-                                int currentCabSumRow = curInsertSumRow - 1;
-                                // 在明细总计行 F 列自动绑定联动公式指向汇总行 F 列 (台数同步)
-                                targetSheet.Cells[newTolsumRow, 6].Formula = $"=F{currentCabSumRow}";
-                                // G 列单价公式指向明细总计行单台单价 G 列
-                                targetSheet.Cells[currentCabSumRow, 7].Formula = $"=G{newTolsumRow}";
-                                // H 列总价公式 = 数量(F列) * 单价(G列)
-                                targetSheet.Cells[currentCabSumRow, 8].Formula = $"=F{currentCabSumRow}*G{currentCabSumRow}";
-                                // J 列成本总价公式指向明细总计行的成本总价 (K 列)
-                                targetSheet.Cells[currentCabSumRow, 10].Formula = $"=K{newTolsumRow}";
-                                // K 列毛利公式 = 总价(H列) - 成本总价(J列)
-                                targetSheet.Cells[currentCabSumRow, 11].Formula = $"=H{currentCabSumRow}-J{currentCabSumRow}";
-                                // L 列毛利率公式
-                                targetSheet.Cells[currentCabSumRow, 12].Formula = $"=IF(H{currentCabSumRow}=0,0,K{currentCabSumRow}/H{currentCabSumRow})";
+                                targetSheet.Cells[newTolsumRow, 6].Formula = $"=F{cabSumRow}";
+                                targetSheet.Range[$"G{cabSumRow}:H{cabSumRow}"].Formula = new object[,]
+                                {
+                                    { $"=G{newTolsumRow}", $"=F{cabSumRow}*G{cabSumRow}" }
+                                };
+                                targetSheet.Range[$"J{cabSumRow}:L{cabSumRow}"].Formula = new object[,]
+                                {
+                                    { $"=K{newTolsumRow}", $"=H{cabSumRow}-J{cabSumRow}", $"=IF(H{cabSumRow}=0,0,K{cabSumRow}/H{cabSumRow})" }
+                                };
                             }
                             catch { }
-
-                            // 推进底表明细追加指针
-                            curInsertDetRow += blockRowCount;
                         }
 
                         mergedCount++;
                     }
 
-                    // 进度反馈：85% 统一全局自愈
-                    progressCallback?.Invoke(85, "正在规整目标分类结构并清理幽灵定义名称...");
-
-                    // 8. 统一全量自愈与幽灵定义名称净化 (在批量合并完成后只执行一次)
-                    Tool.FixAndFillCabinetNamesForSheet(targetSheet, forceRebuild: false);
+                    // 进度反馈：88% 清理幽灵名称并刷新缓存
+                    progressCallback?.Invoke(88, "正在清理幽灵定义名称并刷新缓存...");
                     Tool.PurgeGhostNamesForSheet(targetSheet);
                     Tool.InvalidateSheetCabinetsCache(targetName);
 
-                    // 进度反馈：90% 更新项目信息
-                    progressCallback?.Invoke(90, "正在联动刷新【项目信息】设备汇总与超链接...");
-
-                    // 8. 联动更新【项目信息】主表中关于目标分类的设备数量、总价与成本
+                    // 进度反馈：92% 更新项目信息
+                    progressCallback?.Invoke(92, "正在联动刷新【项目信息】设备汇总与超链接...");
                     UpdateProjectInfoCategorySummary(wb, targetName);
 
                     // 9. 处理源分类工作表生命周期 (根据用户勾选选项)
                     if (request.DeleteSourceCategory)
                     {
-                        progressCallback?.Invoke(95, $"正在安全移除源分类【{srcName}】工作表...");
+                        progressCallback?.Invoke(96, $"正在安全移除源分类【{srcName}】工作表...");
 
-                        // 从【项目信息】表中物理删除源分类汇总行 (整行删除并规整超链接)
-                        RemoveProjectInfoCategorySummary(wb, srcName);
-
-                        // 物理静默删除源工作表
+                        RemoveProjectInfoCategorySummary(wb, srcName, normalizeAfter: false);
                         srcSheet.Delete();
 
-                        // 若暂存的复制分类恰好是源表，清空暂存
                         if (string.Equals(_copiedCategorySheetName, srcName, StringComparison.OrdinalIgnoreCase))
                         {
                             _copiedCategorySheetName = string.Empty;
                         }
 
-                        // 规整【项目信息】表中所有分类的超链接
                         NormalizeCategorySummaryLinks(wb);
-
-                        // 清空项目分类工作表白名单缓存
                         Tool.InvalidateProjectCategorySheetCache();
                     }
 
-                    // 进度反馈：100% 达成
                     progressCallback?.Invoke(100, "合并操作完成！");
-                }
-                finally
-                {
-                    // 10. 恢复 Excel 视口渲染与事件系统
-                    try
-                    {
-                        app.ScreenUpdating = prevUpdating;
-                        app.DisplayAlerts = prevAlerts;
-                        app.EnableEvents = prevEvents;
-                    }
-                    catch { }
                 }
 
                 // 11. 激活目标分类工作表，提供平滑的视觉反馈

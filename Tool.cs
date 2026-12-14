@@ -1255,104 +1255,185 @@ namespace ExcelAddInDemo
         /// <param name="sourceSheetNameToStrip">可选的需要从公式中剔除的源工作表纯文本名称</param>
         /// <param name="oldCabinetK">可选待替换的源箱柜定义名称序号 (例如 70)</param>
         /// <param name="newCabinetK">可选替换后的目标新箱柜序号 (例如 15)</param>
+        // 预编译跨工作簿外部路径清洗正则，避免批量公式清洗时重复构造正则对象
+        private static readonly System.Text.RegularExpressions.Regex ExternalQuotedXlsxRegex =
+            new System.Text.RegularExpressions.Regex(
+                @"\'[^\'\n\r]*?\[[^\]\n\r]+\.[xX][lL][sS][a-zA-Z0-9]*\]([^\'\n\r]*)\'!",
+                System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private static readonly System.Text.RegularExpressions.Regex ExternalBracketXlsxRegex =
+            new System.Text.RegularExpressions.Regex(
+                @"\[[^\]\n\r]+\.[xX][lL][sS][a-zA-Z0-9]*\]",
+                System.Text.RegularExpressions.RegexOptions.Compiled);
+
         public static void CleanRangeFormulas(
             dynamic targetRange,
             string? sourceSheetNameToStrip = null,
             int oldCabinetK = 0,
             int newCabinetK = 0)
         {
+            Dictionary<int, int>? keyMap = null;
+            if (oldCabinetK > 0 && newCabinetK > 0 && oldCabinetK != newCabinetK)
+            {
+                keyMap = new Dictionary<int, int> { [oldCabinetK] = newCabinetK };
+            }
+            CleanRangeFormulasBatch(targetRange, sourceSheetNameToStrip, keyMap);
+        }
+
+        /// <summary>
+        /// 高性能二维数组版公式清洗：收敛至有效列区间，单次 COM 读入内存批量清洗并整块写回（支持多组箱柜 Key 映射）
+        /// </summary>
+        public static void CleanRangeFormulasBatch(
+            dynamic targetRange,
+            string? sourceSheetNameToStrip = null,
+            Dictionary<int, int>? cabinetKeyMap = null)
+        {
             try
             {
-                // 若目标区域对象为空则直接退出
                 if (targetRange == null) return;
 
-                // 尝试提取区域内所有包含公式的单元格集合 (提升遍历效率)
-                dynamic? formulaCells = null;
+                // 1. 将目标区域收敛到工作表 UsedRange 有效列范围内，杜绝整行 Rows["r1:r2"] 扫描 16384 列
+                dynamic boundedRange = targetRange;
                 try
                 {
-                    // 获取包含公式的单元格区域 (-4123 对应 xlCellTypeFormulas)
-                    formulaCells = targetRange.SpecialCells(-4123);
+                    dynamic ws = targetRange.Worksheet;
+                    dynamic used = ws.UsedRange;
+                    int usedLastCol = Convert.ToInt32(used.Column) + Convert.ToInt32(used.Columns.Count) - 1;
+                    int r1 = Convert.ToInt32(targetRange.Row);
+                    int r2 = r1 + Convert.ToInt32(targetRange.Rows.Count) - 1;
+                    int c1 = Convert.ToInt32(targetRange.Column);
+                    int c2 = c1 + Convert.ToInt32(targetRange.Columns.Count) - 1;
+                    if (usedLastCol >= c1 && c2 > usedLastCol)
+                    {
+                        c2 = usedLastCol;
+                        boundedRange = ws.Range[ws.Cells[r1, c1], ws.Cells[r2, c2]];
+                    }
+                    else if (c2 < c1)
+                    {
+                        return;
+                    }
                 }
                 catch { }
 
-                // 若 SpecialCells 未提取到或抛出异常，兜底直接遍历 targetRange 本身
-                if (formulaCells == null)
+                // 2. 预构建源表名前缀正则与箱柜定义名称 Key 映射正则
+                System.Text.RegularExpressions.Regex? stripSheetRegex = null;
+                if (!string.IsNullOrWhiteSpace(sourceSheetNameToStrip))
                 {
-                    formulaCells = targetRange;
+                    string pattern = @"\'?" + System.Text.RegularExpressions.Regex.Escape(sourceSheetNameToStrip!) + @"\'?!";
+                    stripSheetRegex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 }
 
-                // 读取配置定义名称前缀 (零堆分配)
-                var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
-
-                // 遍历包含公式的每一个单元格
-                foreach (dynamic cell in formulaCells)
+                System.Text.RegularExpressions.Regex? keyMapRegex = null;
+                if (cabinetKeyMap != null && cabinetKeyMap.Count > 0)
                 {
-                    try
+                    var (sumPrefix, detPrefix, subsumPrefix, tolsumPrefix) = CabinetPrefixConfig.Current;
+                    string prefixPattern = $@"\b({System.Text.RegularExpressions.Regex.Escape(sumPrefix)}|{System.Text.RegularExpressions.Regex.Escape(detPrefix)}|{System.Text.RegularExpressions.Regex.Escape(subsumPrefix)}|{System.Text.RegularExpressions.Regex.Escape(tolsumPrefix)})(\d+)\b";
+                    keyMapRegex = new System.Text.RegularExpressions.Regex(prefixPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                }
+
+                // 3. 单次 COM 读取区域公式（兼容 1x1 标量与二维数组）
+                object rawFormulas = boundedRange.Formula;
+                if (rawFormulas == null) return;
+
+                if (rawFormulas is object[,] formulaArr)
+                {
+                    int rowCount = formulaArr.GetLength(0);
+                    int colCount = formulaArr.GetLength(1);
+                    bool anyChanged = false;
+                    var changedCells = new List<(int Row, int Col, string Formula)>();
+
+                    for (int r = 1; r <= rowCount; r++)
                     {
-                        // 读取单元格公式文本
-                        string formula = Convert.ToString(cell.Formula) ?? "";
-                        // 公式为空则跳过
-                        if (string.IsNullOrEmpty(formula)) continue;
-
-                        string cleanedFormula = formula;
-
-                        // 1. 若公式中明确包含 .xlsx 外部文件引用时进行精准替换
-                        if (cleanedFormula.IndexOf(".xlsx", StringComparison.OrdinalIgnoreCase) >= 0)
+                        for (int c = 1; c <= colCount; c++)
                         {
-                            // 正则匹配 '物理路径\[文件名.xlsx]工作表名'! 结构，擦除物理路径与文件名
-                            cleanedFormula = System.Text.RegularExpressions.Regex.Replace(
-                                cleanedFormula,
-                                @"\'[^\'\n\r]*?\[[^\]\n\r]+\.[xX][lL][sS][a-zA-Z0-9]*\]([^\'\n\r]*)\'!",
-                                m =>
-                                {
-                                    // 提取捕获到的纯工作表名 (如 "项目信息")
-                                    string sheetName = m.Groups[1].Value.Trim();
-                                    // 若表名有效保留 "工作表名!"，为空则返回空字符串
-                                    return string.IsNullOrEmpty(sheetName) ? "" : $"{sheetName}!";
-                                }
-                            );
+                            if (formulaArr[r, c] is not string formula || formula.Length == 0 || formula[0] != '=')
+                            {
+                                continue;
+                            }
 
-                            // 清理残留的不带单引号的中括号文件名 (如 [CabinetTemplate.xlsx])
-                            cleanedFormula = System.Text.RegularExpressions.Regex.Replace(
-                                cleanedFormula,
-                                @"\[[^\]\n\r]+\.[xX][lL][sS][a-zA-Z0-9]*\]",
-                                ""
-                            );
-                        }
-
-                        // 2. 跨表复制清洗：若指定了源表名称，剔除跨表复制产生的 '源表名'! 外部前缀
-                        if (!string.IsNullOrWhiteSpace(sourceSheetNameToStrip))
-                        {
-                            // 构造源表名匹配正则，兼容带单引号与不带单引号格式
-                            string pattern = @"\'?" + System.Text.RegularExpressions.Regex.Escape(sourceSheetNameToStrip!) + @"\'?!";
-                            // 执行正则替换抹去跨表前缀
-                            cleanedFormula = System.Text.RegularExpressions.Regex.Replace(cleanedFormula, pattern, "");
-                        }
-
-                        // 3. 定义名称旧 Key 替换：若提供了有效且不同的新旧序号，将 Cab_Sum_oldK 等自动替换为 Cab_Sum_newK
-                        if (oldCabinetK > 0 && newCabinetK > 0 && oldCabinetK != newCabinetK)
-                        {
-                            // 构造匹配 4 种箱柜定义名称旧前缀的正则表达式 (边界匹配防止误伤数字子串)
-                            string prefixPattern = $@"\b({System.Text.RegularExpressions.Regex.Escape(sumPrefix)}|{System.Text.RegularExpressions.Regex.Escape(detPrefix)}|{System.Text.RegularExpressions.Regex.Escape(subsumPrefix)}|{System.Text.RegularExpressions.Regex.Escape(tolsumPrefix)}){oldCabinetK}\b";
-                            // 将公式中引用的源箱柜旧 Key 统一动态替换为目标新 Key
-                            cleanedFormula = System.Text.RegularExpressions.Regex.Replace(
-                                cleanedFormula,
-                                prefixPattern,
-                                $"${{1}}{newCabinetK}",
-                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                        }
-
-                        // 若清洗后的公式发生改变，强制写回单元格
-                        if (!string.Equals(cleanedFormula, formula, StringComparison.Ordinal))
-                        {
-                            // 纯净回写公式
-                            cell.Formula = cleanedFormula;
+                            string cleaned = CleanSingleFormulaText(formula, stripSheetRegex, keyMapRegex, cabinetKeyMap);
+                            if (!string.Equals(cleaned, formula, StringComparison.Ordinal))
+                            {
+                                formulaArr[r, c] = cleaned;
+                                anyChanged = true;
+                                changedCells.Add((r, c, cleaned));
+                            }
                         }
                     }
-                    catch { }
+
+                    if (!anyChanged) return;
+
+                    // 优先整块单次写回；若区域含特殊数组/合并公式导致整块写回异常，则降级仅回写变更单元格
+                    try
+                    {
+                        boundedRange.Formula = formulaArr;
+                    }
+                    catch
+                    {
+                        foreach (var (r, c, f) in changedCells)
+                        {
+                            try { boundedRange.Cells[r, c].Formula = f; } catch { }
+                        }
+                    }
+                }
+                else if (rawFormulas is string singleFormula && singleFormula.Length > 0 && singleFormula[0] == '=')
+                {
+                    string cleaned = CleanSingleFormulaText(singleFormula, stripSheetRegex, keyMapRegex, cabinetKeyMap);
+                    if (!string.Equals(cleaned, singleFormula, StringComparison.Ordinal))
+                    {
+                        boundedRange.Formula = cleaned;
+                    }
                 }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 在纯内存中清洗单条公式文本（剥离外部 .xlsx 路径、源工作表前缀，并按映射表替换箱柜定义名称序号）
+        /// </summary>
+        private static string CleanSingleFormulaText(
+            string formula,
+            System.Text.RegularExpressions.Regex? stripSheetRegex,
+            System.Text.RegularExpressions.Regex? keyMapRegex,
+            Dictionary<int, int>? cabinetKeyMap)
+        {
+            string cleanedFormula = formula;
+
+            // 1. 剥离外部工作簿 .xlsx 路径引用
+            if (cleanedFormula.IndexOf(".xlsx", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                cleanedFormula = ExternalQuotedXlsxRegex.Replace(
+                    cleanedFormula,
+                    m =>
+                    {
+                        string sheetName = m.Groups[1].Value.Trim();
+                        return string.IsNullOrEmpty(sheetName) ? "" : $"{sheetName}!";
+                    });
+                cleanedFormula = ExternalBracketXlsxRegex.Replace(cleanedFormula, "");
+            }
+
+            // 2. 剥离跨表复制产生的 '源表名'! 前缀
+            if (stripSheetRegex != null)
+            {
+                cleanedFormula = stripSheetRegex.Replace(cleanedFormula, "");
+            }
+
+            // 3. 批量替换箱柜定义名称旧序号为新序号
+            if (keyMapRegex != null && cabinetKeyMap != null)
+            {
+                cleanedFormula = keyMapRegex.Replace(
+                    cleanedFormula,
+                    m =>
+                    {
+                        if (int.TryParse(m.Groups[2].Value, out int oldK) && cabinetKeyMap.TryGetValue(oldK, out int newK))
+                        {
+                            return $"{m.Groups[1].Value}{newK}";
+                        }
+                        return m.Value;
+                    });
+            }
+
+            return cleanedFormula;
         }
 
         /// <summary>
@@ -1478,11 +1559,9 @@ namespace ExcelAddInDemo
                     int rowNum = 0;
                     if (!string.IsNullOrEmpty(refersTo))
                     {
-                        // 使用正则匹配 A 列绝对引用行号
-                        var match = System.Text.RegularExpressions.Regex.Match(refersTo, @"\$[A-Za-z]+\$(\d+)");
+                        var match = _absCellRowRegex.Match(refersTo);
                         if (match.Success && int.TryParse(match.Groups[1].Value, out int parsedRow))
                         {
-                            // 成功提取出纯物理行号
                             rowNum = parsedRow;
                         }
                     }
@@ -1491,34 +1570,35 @@ namespace ExcelAddInDemo
                     dynamic? refRange = null;
                     try { refRange = name.RefersToRange; } catch { }
 
-                    // 若 COM 读取 RefersToRange 成功，校验其 Worksheet.Name 与物理行
+                    // 仅当未能从名称/RefersTo 明确确认归属表或未能解析出行号时，才回退读取 COM Worksheet.Name 与 Row（节省 66% COM 往返）
+                    bool sheetVerifiedByText = rawName.Contains("!") || refersTo.Contains("!");
                     if (refRange != null)
                     {
-                        // 校验所属工作表名称
-                        try
+                        if (!sheetVerifiedByText)
                         {
-                            // 提取 Range 所属工作表名
-                            string refSheetName = Convert.ToString(refRange.Worksheet.Name) ?? "";
-                            // 比对是否属于当前工作表
-                            if (!string.IsNullOrEmpty(refSheetName) &&
-                                !string.Equals(refSheetName, currentSheetName, StringComparison.OrdinalIgnoreCase))
+                            try
                             {
-                                continue;
+                                string refSheetName = Convert.ToString(refRange.Worksheet.Name) ?? "";
+                                if (!string.IsNullOrEmpty(refSheetName) &&
+                                    !string.Equals(refSheetName, currentSheetName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    continue;
+                                }
                             }
+                            catch { }
                         }
-                        catch { }
 
-                        // 提取 Range 的物理行号覆盖校准
-                        try
+                        if (rowNum <= 0)
                         {
-                            // 获取行号
-                            int r = Convert.ToInt32(refRange.Row);
-                            // 若行号有效则赋予
-                            if (r > 0) rowNum = r;
+                            try
+                            {
+                                int r = Convert.ToInt32(refRange.Row);
+                                if (r > 0) rowNum = r;
+                            }
+                            catch { }
                         }
-                        catch { }
                     }
-                    else if (!rawName.Contains("!") && !refersTo.Contains("!"))
+                    else if (!sheetVerifiedByText)
                     {
                         // 核心安全守门：若为工作簿级全局名称，且公式未显式限定工作表名，且 COM 无法解析其有效 Range 归属，
                         // 判定为未绑定的游离全局名称，坚决不当做当前工作表名称，防止幽灵箱柜串入
@@ -1762,6 +1842,42 @@ namespace ExcelAddInDemo
             return allNames ?? new List<dynamic>();
         }
 
+        // 预编译绝对单元格行号正则，避免高频扫描重复编译正则引擎
+        private static readonly System.Text.RegularExpressions.Regex _absCellRowRegex =
+            new System.Text.RegularExpressions.Regex(@"\$[A-Za-z]+\$(\d+)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>
+        /// 从定义名称 RefersTo 公式文本快速解析物理行号（0 COM 开销，失败时回退 RefersToRange.Row）
+        /// </summary>
+        public static int ExtractRowFromDefinedName(dynamic? nameObj)
+        {
+            if (nameObj == null) return 0;
+            try
+            {
+                string refersTo = Convert.ToString(nameObj.RefersTo) ?? string.Empty;
+                if (!string.IsNullOrEmpty(refersTo) && !refersTo.Contains("#REF"))
+                {
+                    var match = _absCellRowRegex.Match(refersTo);
+                    if (match.Success && int.TryParse(match.Groups[1].Value, out int parsedRow) && parsedRow > 0)
+                    {
+                        return parsedRow;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                dynamic? refRange = nameObj.RefersToRange;
+                if (refRange != null)
+                {
+                    int r = Convert.ToInt32(refRange.Row);
+                    if (r > 0) return r;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
         // 工作表有效箱柜映射长效内存缓存 (零 COM 耗时，配合写操作与整行事件主动失效)
         private static readonly Dictionary<string, (DateTime CacheTime, List<KeyValuePair<int, Models.CabinetAnchorModel>> Cabinets)> _sheetValidCabinetsCache =
             new Dictionary<string, (DateTime, List<KeyValuePair<int, Models.CabinetAnchorModel>>)>(StringComparer.OrdinalIgnoreCase);
@@ -1972,6 +2088,144 @@ namespace ExcelAddInDemo
             var now = DateTime.UtcNow;
             _sheetValidCabinetsCache[cacheKey] = (now, list);
             // 联动清理旧的事件行号索引缓存，保证新增箱柜即时生效
+            ExcelEventManager.InvalidateCabinetRowLookupCache(sheetName);
+        }
+
+        /// <summary>
+        /// 任意位置插入单台箱柜后增量更新内存缓存（同步偏移受影响的既有行号并追加新箱柜锚点），免除连续复制/剪切粘贴全表重扫
+        /// </summary>
+        internal static void UpdateCabinetCacheAfterInsert(
+            dynamic sheet,
+            dynamic? wb,
+            string sheetName,
+            int insertSumRow,
+            int insertDetailRow,
+            int detailBlockRowCount,
+            int newK,
+            int newDetRow,
+            int newSubsumRow,
+            int newTolsumRow)
+        {
+            if (string.IsNullOrEmpty(sheetName) || newK <= 0) return;
+
+            string wbKey = string.Empty;
+            try { wbKey = Convert.ToString(wb?.FullName) ?? Convert.ToString(wb?.Name) ?? string.Empty; } catch { }
+            string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
+
+            if (!_sheetValidCabinetsCache.TryGetValue(cacheKey, out var cached) ||
+                cached.Cabinets == null || cached.Cabinets.Count == 0)
+            {
+                InvalidateSheetCabinetsCache(sheetName);
+                return;
+            }
+
+            static int ShiftRow(int r, int sumIns, int detIns, int detCount)
+            {
+                if (r <= 0) return r;
+                if (sumIns > 0 && r >= sumIns) r += 1;
+                if (detCount > 0 && detIns > 0 && r >= detIns) r += detCount;
+                return r;
+            }
+
+            var updated = new List<KeyValuePair<int, Models.CabinetAnchorModel>>(cached.Cabinets.Count + 1);
+            foreach (var kv in cached.Cabinets)
+            {
+                if (kv.Key == newK || kv.Value == null) continue;
+                var anc = kv.Value;
+                anc.SumRow = ShiftRow(anc.SumRow, insertSumRow, insertDetailRow, detailBlockRowCount);
+                anc.DetRow = ShiftRow(anc.DetRow, insertSumRow, insertDetailRow, detailBlockRowCount);
+                anc.SubsumRow = ShiftRow(anc.SubsumRow, insertSumRow, insertDetailRow, detailBlockRowCount);
+                anc.TolsumRow = ShiftRow(anc.TolsumRow, insertSumRow, insertDetailRow, detailBlockRowCount);
+                updated.Add(kv);
+            }
+
+            var newAnchor = new Models.CabinetAnchorModel
+            {
+                SumRow = insertSumRow,
+                DetRow = newDetRow,
+                SubsumRow = newSubsumRow,
+                TolsumRow = newTolsumRow
+            };
+            try
+            {
+                if (insertSumRow > 0) newAnchor.Sum = sheet.Cells[insertSumRow, 1];
+                if (newDetRow > 0) newAnchor.Det = sheet.Cells[newDetRow, 1];
+                if (newSubsumRow > 0) newAnchor.Subsum = sheet.Cells[newSubsumRow, 1];
+                if (newTolsumRow > 0) newAnchor.Tolsum = sheet.Cells[newTolsumRow, 1];
+            }
+            catch { }
+
+            updated.Add(new KeyValuePair<int, Models.CabinetAnchorModel>(newK, newAnchor));
+            updated.Sort((a, b) =>
+            {
+                int ra = a.Value.SumRow > 0 ? a.Value.SumRow : a.Value.DetRow;
+                int rb = b.Value.SumRow > 0 ? b.Value.SumRow : b.Value.DetRow;
+                return ra.CompareTo(rb);
+            });
+
+            _sheetValidCabinetsCache[cacheKey] = (DateTime.UtcNow, updated);
+            ExcelServices.InvalidateCategoryRowCache(sheetName);
+            ExcelEventManager.InvalidateCabinetRowLookupCache(sheetName);
+        }
+
+        /// <summary>
+        /// 物理删除部分箱柜后增量更新内存缓存（移除被删箱柜并同步上移受影响的剩余箱柜行号），免除连续剪切/删除后全表重扫
+        /// </summary>
+        internal static void UpdateCabinetCacheAfterDelete(
+            dynamic? wb,
+            string sheetName,
+            HashSet<int> deletedKs,
+            List<(int SumRow, int DetailStartRow, int DetailEndRow)> deletedBlocks)
+        {
+            if (string.IsNullOrEmpty(sheetName) || deletedKs == null || deletedKs.Count == 0) return;
+
+            string wbKey = string.Empty;
+            try { wbKey = Convert.ToString(wb?.FullName) ?? Convert.ToString(wb?.Name) ?? string.Empty; } catch { }
+            string cacheKey = string.IsNullOrEmpty(wbKey) ? sheetName : $"{wbKey}::{sheetName}";
+
+            if (!_sheetValidCabinetsCache.TryGetValue(cacheKey, out var cached) ||
+                cached.Cabinets == null || cached.Cabinets.Count == 0)
+            {
+                InvalidateSheetCabinetsCache(sheetName);
+                return;
+            }
+
+            int ShiftUp(int r)
+            {
+                if (r <= 0) return r;
+                int delta = 0;
+                foreach (var blk in deletedBlocks)
+                {
+                    if (blk.SumRow > 0 && blk.SumRow < r) delta += 1;
+                    if (blk.DetailStartRow > 0 && blk.DetailEndRow >= blk.DetailStartRow && blk.DetailEndRow < r)
+                    {
+                        delta += (blk.DetailEndRow - blk.DetailStartRow + 1);
+                    }
+                }
+                return Math.Max(1, r - delta);
+            }
+
+            var updated = new List<KeyValuePair<int, Models.CabinetAnchorModel>>(cached.Cabinets.Count);
+            foreach (var kv in cached.Cabinets)
+            {
+                if (deletedKs.Contains(kv.Key) || kv.Value == null) continue;
+                var anc = kv.Value;
+                anc.SumRow = ShiftUp(anc.SumRow);
+                anc.DetRow = ShiftUp(anc.DetRow);
+                anc.SubsumRow = ShiftUp(anc.SubsumRow);
+                anc.TolsumRow = ShiftUp(anc.TolsumRow);
+                updated.Add(kv);
+            }
+
+            if (updated.Count > 0)
+            {
+                _sheetValidCabinetsCache[cacheKey] = (DateTime.UtcNow, updated);
+            }
+            else
+            {
+                _sheetValidCabinetsCache.Remove(cacheKey);
+            }
+            ExcelServices.InvalidateCategoryRowCache(sheetName);
             ExcelEventManager.InvalidateCabinetRowLookupCache(sheetName);
         }
 
@@ -2279,7 +2533,7 @@ namespace ExcelAddInDemo
                 "项目信息", "封面", "元件汇总表", "材料分布表",
                 "元件汇总分布表", "元件汇总调价清单", "屏柜汇总表", "屏柜分项表", "元器件数据管理", "汇总调价表",
                 // 包含工作簿级常驻隐藏模板表及辅助字典表，防止被误判为业务分类表
-                "采购清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签", "二次元器件汇总", "元件分布明细", "跨表查找结果", "_CabinetTemplate_",
+                "采购清单", "询价清单", "领料清单", "人工清单", "成品交接单", "尺寸安装方式", "9x41标签", "二次元器件汇总", "元件分布明细", "跨表查找结果", "_CabinetTemplate_",
                 "选择表", "云端箱柜属性"
             };
             // 匹配黑名单中的保留表名
@@ -3835,88 +4089,103 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 安全从工作表与工作簿中删除指定的定义名称 (支持前缀容错与倒序遍历，彻底根治 #REF! 残留)
+        /// 安全从工作表与工作簿中删除指定的定义名称 (O(1) 索引精准删除，彻底消除 158+ 箱柜大工程下的线性全表 COM 扫描瓶颈)
         /// </summary>
         /// <param name="sheet">目标工作表 COM 对象</param>
         /// <param name="wb">目标工作簿 COM 对象 (可选)</param>
         /// <param name="tagName">待删除的定义名称字符串 (如 Cab_Sum_2)</param>
         public static void SafeDeleteName(dynamic sheet, dynamic? wb, string tagName)
         {
-            // 校验待删除标签名是否有效
             if (string.IsNullOrWhiteSpace(tagName)) return;
-            // 兜底自适应提取所属工作簿实例
             if (wb == null && sheet != null)
             {
-                // 尝试从工作表父对象获取工作簿
                 try { wb = sheet.Parent; } catch { }
             }
             try
             {
-                // 记录删除动作日志方便排查诊断
-                LogHelper.WriteLog($"[SafeDeleteName] 正在调用删除名称: {tagName}, 工作表: {sheet?.Name}");
+                string curSheetName = string.Empty;
+                try { curSheetName = Convert.ToString(sheet?.Name) ?? string.Empty; } catch { }
 
-                // 1. 尝试从工作表级定义名称集合中安全删除
-                if (sheet != null && sheet.Names != null)
+                // 1. O(1) 精准删除工作表级定义名称（Excel 保证单表作用域内名称唯一）
+                if (sheet != null)
                 {
-                    // 通道 A: 优先尝试直接按名称提取删除
-                    try
+                    dynamic? sheetNames = null;
+                    try { sheetNames = sheet.Names; } catch { }
+                    if (sheetNames != null)
                     {
-                        dynamic existingSheetName = sheet.Names.Item(tagName);
-                        if (existingSheetName != null) existingSheetName.Delete();
-                    }
-                    catch { }
-
-                    // 通道 B: 倒序遍历工作表定义名称集合进行纯标识精准匹配删除 (彻底免疫工作表前缀与损坏引用异常)
-                    try
-                    {
-                        for (int i = sheet.Names.Count; i >= 1; i--)
+                        bool deletedSheetLocal = false;
+                        try
                         {
-                            // 提取工作表级定义名称对象
-                            dynamic singleName = sheet.Names.Item(i);
-                            string clean = ExtractCleanNameStr(Convert.ToString(singleName.Name) ?? "");
-                            // 若名称标识一致，执行物理删除
-                            if (string.Equals(clean, tagName, StringComparison.OrdinalIgnoreCase))
+                            dynamic existingSheetName = sheetNames.Item(tagName);
+                            if (existingSheetName != null)
                             {
-                                singleName.Delete();
+                                existingSheetName.Delete();
+                                deletedSheetLocal = true;
+                            }
+                        }
+                        catch { }
+
+                        if (!deletedSheetLocal && !string.IsNullOrEmpty(curSheetName))
+                        {
+                            try
+                            {
+                                dynamic existingQuoted = sheetNames.Item($"'{curSheetName}'!{tagName}");
+                                if (existingQuoted != null)
+                                {
+                                    existingQuoted.Delete();
+                                    deletedSheetLocal = true;
+                                }
+                            }
+                            catch { }
+
+                            if (!deletedSheetLocal)
+                            {
+                                try
+                                {
+                                    dynamic existingPlain = sheetNames.Item($"{curSheetName}!{tagName}");
+                                    if (existingPlain != null) existingPlain.Delete();
+                                }
+                                catch { }
                             }
                         }
                     }
-                    catch { }
                 }
 
-                // 2. 尝试从工作簿级定义名称集合中安全删除
-                if (wb != null && wb.Names != null)
+                // 2. O(1) 精准删除历史残留的同名工作簿全局定义名称（严格校验归属当前表或 #REF，绝不误删其他工作表名称）
+                if (wb != null)
                 {
-                    // 通道 A: 优先尝试直接按名称提取删除
-                    try
+                    dynamic? wbNames = null;
+                    try { wbNames = wb.Names; } catch { }
+                    if (wbNames != null)
                     {
-                        dynamic existingWbName = wb.Names.Item(tagName);
-                        if (existingWbName != null) existingWbName.Delete();
-                    }
-                    catch { }
-
-                    // 通道 B: 倒序遍历工作簿级定义名称集合进行精准匹配删除 (仅清理属于当前工作表或指向损坏的同名标签)
-                    try
-                    {
-                        string curSheetName = Convert.ToString(sheet?.Name) ?? "";
-                        for (int i = wb.Names.Count; i >= 1; i--)
+                        try
                         {
-                            // 提取工作簿级定义名称对象
-                            dynamic singleWbName = wb.Names.Item(i);
-                            string clean = ExtractCleanNameStr(Convert.ToString(singleWbName.Name) ?? "");
-                            // 校验名称是否匹配
-                            if (string.Equals(clean, tagName, StringComparison.OrdinalIgnoreCase))
+                            dynamic existingWbName = wbNames.Item(tagName);
+                            if (existingWbName != null)
                             {
-                                string refers = Convert.ToString(singleWbName.RefersTo) ?? "";
-                                // 若当前工作表为空，或引用指向当前表，或已损坏为 #REF，坚决删除
-                                if (string.IsNullOrEmpty(curSheetName) || refers.Contains($"'{curSheetName}'!") || refers.Contains($"{curSheetName}!") || refers.Contains("#REF"))
+                                string rawWbName = Convert.ToString(existingWbName.Name) ?? "";
+                                // 仅处理真正的工作簿级全局名称（不含 '!'），或作用域明确为当前表的名称
+                                bool scopeMatches = !rawWbName.Contains("!");
+                                if (!scopeMatches && !string.IsNullOrEmpty(curSheetName))
                                 {
-                                    singleWbName.Delete();
+                                    string scopeSheet = rawWbName.Substring(0, rawWbName.IndexOf('!')).Trim('\'', ' ');
+                                    scopeMatches = string.Equals(scopeSheet, curSheetName, StringComparison.OrdinalIgnoreCase);
+                                }
+                                if (scopeMatches)
+                                {
+                                    string refers = Convert.ToString(existingWbName.RefersTo) ?? "";
+                                    if (string.IsNullOrEmpty(curSheetName) ||
+                                        refers.IndexOf($"'{curSheetName}'!", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        refers.IndexOf($"{curSheetName}!", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        refers.IndexOf("#REF", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        existingWbName.Delete();
+                                    }
                                 }
                             }
                         }
+                        catch { }
                     }
-                    catch { }
                 }
             }
             catch { }
@@ -4272,45 +4541,34 @@ namespace ExcelAddInDemo
                         // 排除非法序号以及当前合规的新序号 newK
                         if (k <= 0 || k == newK) continue;
 
-                        // 读取定义名称所指向的物理区域
-                        dynamic? refRange = null;
-                        try { refRange = n.RefersToRange; } catch { }
-                        if (refRange == null) continue;
+                        // 优先通过纯文本 RefersTo 快速解析归属表与行号（0 RefersToRange COM 开销）
+                        string refersTo = Convert.ToString(n.RefersTo) ?? "";
+                        if (string.IsNullOrEmpty(refersTo) || refersTo.IndexOf("#REF", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
-                        // 核心严格防护：确保引用的物理区域必须百分之百属于当前目标表
-                        string refWsName = string.Empty;
-                        try { refWsName = Convert.ToString(refRange.Worksheet?.Name) ?? ""; } catch { }
-                        if (!string.IsNullOrEmpty(refWsName) && !string.Equals(refWsName, sheetName, StringComparison.OrdinalIgnoreCase))
+                        if (refersTo.Contains("!"))
                         {
-                            continue; // 跨表引用，坚决跳过，杜绝误杀其他工作表箱柜
+                            int start = refersTo.StartsWith("=") ? 1 : 0;
+                            int excl = refersTo.IndexOf('!');
+                            string refWsName = refersTo.Substring(start, excl - start).Trim('\'', ' ');
+                            if (!string.IsNullOrEmpty(refWsName) && !string.Equals(refWsName, sheetName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
                         }
 
-                        // 提取目标物理行号
-                        int r = Convert.ToInt32(refRange.Row);
+                        var mRow = _absCellRowRegex.Match(refersTo);
+                        if (!mRow.Success || !int.TryParse(mRow.Groups[1].Value, out int r) || r <= 0) continue;
 
-                        // 汇总行重叠检测：若非 newK 的 Cab_Sum 指向了新插入的汇总行，强力注销
-                        if (clean.StartsWith(sumPrefix, StringComparison.OrdinalIgnoreCase) && r == sumRow)
+                        bool shouldDelete =
+                            (clean.StartsWith(sumPrefix, StringComparison.OrdinalIgnoreCase) && r == sumRow) ||
+                            (clean.StartsWith(detPrefix, StringComparison.OrdinalIgnoreCase) && detRow > 0 && r == detRow) ||
+                            (clean.StartsWith(subsumPrefix, StringComparison.OrdinalIgnoreCase) && subsumRow > 0 && r == subsumRow) ||
+                            (clean.StartsWith(tolsumPrefix, StringComparison.OrdinalIgnoreCase) && tolsumRow > 0 && r == tolsumRow);
+
+                        if (shouldDelete)
                         {
-                            LogHelper.WriteLog($"[PurgeDuplicateNamesAtRow] 即时清理跨表带入的旧汇总名称: {clean} (行{r}, 合法为箱柜{newK})");
-                            SafeDeleteName(sheet, wb, clean);
-                        }
-                        // 明细行重叠检测：若非 newK 的 Cab_Det 指向了新插入的明细行，强力注销
-                        else if (clean.StartsWith(detPrefix, StringComparison.OrdinalIgnoreCase) && detRow > 0 && r == detRow)
-                        {
-                            LogHelper.WriteLog($"[PurgeDuplicateNamesAtRow] 即时清理跨表带入的旧明细名称: {clean} (行{r}, 合法为箱柜{newK})");
-                            SafeDeleteName(sheet, wb, clean);
-                        }
-                        // 小计行重叠检测：若非 newK 的 Cab_Subsum 指向了新插入的小计行，强力注销
-                        else if (clean.StartsWith(subsumPrefix, StringComparison.OrdinalIgnoreCase) && subsumRow > 0 && r == subsumRow)
-                        {
-                            LogHelper.WriteLog($"[PurgeDuplicateNamesAtRow] 即时清理跨表带入的旧小计名称: {clean} (行{r}, 合法为箱柜{newK})");
-                            SafeDeleteName(sheet, wb, clean);
-                        }
-                        // 总计行重叠检测：若非 newK 的 Cab_Tolsum 指向了新插入的总计行，强力注销
-                        else if (clean.StartsWith(tolsumPrefix, StringComparison.OrdinalIgnoreCase) && tolsumRow > 0 && r == tolsumRow)
-                        {
-                            LogHelper.WriteLog($"[PurgeDuplicateNamesAtRow] 即时清理跨表带入的旧总计名称: {clean} (行{r}, 合法为箱柜{newK})");
-                            SafeDeleteName(sheet, wb, clean);
+                            LogHelper.WriteLog($"[PurgeDuplicateNamesAtRow] 即时清理重复定义名称: {clean} (行{r}, 合法为箱柜{newK})");
+                            try { n.Delete(); } catch { SafeDeleteName(sheet, wb, clean); }
                         }
                     }
                     catch { }

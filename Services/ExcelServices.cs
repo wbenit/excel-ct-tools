@@ -46,8 +46,11 @@ namespace ExcelAddInDemo
             set => _currentUserDisplayName = value ?? string.Empty;
         }
 
-        // 保存当前用户绑定的租户工作组 ID (多租户物理分库路由关键凭证)
-        private static int _currentGroupId = 0;
+        // 保存当前会话模式（未登录 / 个人模式 / 企业工作组模式）
+        private static Models.UserSessionMode _currentSessionMode = Models.UserSessionMode.None;
+
+        // 保存当前用户绑定的租户工作组 ID（个人模式下为 null，绝不使用 0）
+        private static int? _currentGroupId = null;
 
         // 保存当前用户绑定的租户工作组企业名称
         private static string _currentGroupName = string.Empty;
@@ -56,9 +59,33 @@ namespace ExcelAddInDemo
         private static string _currentUserId = string.Empty;
 
         /// <summary>
-        /// 获取或设置当前用户绑定的工作组 ID (GroupId)
+        /// 获取或设置当前会话模式
         /// </summary>
-        public static int CurrentGroupId
+        public static Models.UserSessionMode CurrentSessionMode
+        {
+            get => _currentSessionMode;
+            set => _currentSessionMode = value;
+        }
+
+        /// <summary>
+        /// 当前是否处于个人使用模式（已登录但未加入企业工作组）
+        /// </summary>
+        public static bool IsPersonalMode =>
+            !string.IsNullOrWhiteSpace(_currentToken) && _currentSessionMode == Models.UserSessionMode.Personal;
+
+        /// <summary>
+        /// 当前是否已接入有效的企业工作组（云端项目绑定与箱柜同步前置条件）
+        /// </summary>
+        public static bool HasEnterpriseGroup =>
+            !string.IsNullOrWhiteSpace(_currentToken)
+            && _currentSessionMode == Models.UserSessionMode.Enterprise
+            && _currentGroupId.HasValue
+            && _currentGroupId.Value > 0;
+
+        /// <summary>
+        /// 获取或设置当前用户绑定的工作组 ID（个人模式或未登录时为 null）
+        /// </summary>
+        public static int? CurrentGroupId
         {
             // 读取当前工作组 ID
             get => _currentGroupId;
@@ -101,11 +128,12 @@ namespace ExcelAddInDemo
                 if (session != null && !string.IsNullOrWhiteSpace(session.Token))
                 {
                     _currentToken = session.Token;
-                    _currentGroupId = session.GroupId;
+                    _currentSessionMode = session.SessionMode;
+                    _currentGroupId = session.SessionMode == Models.UserSessionMode.Enterprise ? session.GroupId : null;
                     _currentGroupName = session.GroupName;
                     _currentUserId = session.UserId;
                     _currentUserDisplayName = session.DisplayName;
-                    LogHelper.WriteLog($"[ExcelServices] 已成功静默恢复用户登录状态: {session.DisplayName}, 租户组: {session.GroupName} (Id={session.GroupId})");
+                    LogHelper.WriteLog($"[ExcelServices] 已成功静默恢复用户登录状态: {session.DisplayName}, 模式: {session.SessionMode}, 租户组: {session.GroupName} (Id={_currentGroupId?.ToString() ?? "null"})");
                 }
             }
             catch (Exception ex)
@@ -855,8 +883,8 @@ namespace ExcelAddInDemo
 
                 try
                 {
-                    // 1. 核心对齐：先将当前分类工作表与【项目信息】主表进行双向对齐与注册
-                    AlignProjectInfoCategory(activeWb, sheetName);
+                    // 1. 核心对齐：先将当前分类工作表与【项目信息】主表进行双向对齐与注册，并治愈项目信息表 A 列历史错乱样式
+                    AlignProjectInfoCategory(activeWb, sheetName, healColumnAStyles: true);
 
                     // 2. 调度单表自愈引擎，重建四元组、自愈元器件公式与小计总计联动
                     (int fixedCabinets, int fixedComponentRows) result = RepairSingleCategorySheetInternal(activeSheet, activeWb, forceRebuild: true);
@@ -968,8 +996,8 @@ namespace ExcelAddInDemo
                         catch { }
                     }
 
-                    // 3. 核心关键步骤：全量深度双向对齐【项目信息】主表与各个分类表
-                    alignedCategoryCount = AlignProjectInfoAllCategories(activeWb);
+                    // 3. 核心关键步骤：全量深度双向对齐【项目信息】主表与各个分类表（修复模式启用 A 列样式自愈）
+                    alignedCategoryCount = AlignProjectInfoAllCategories(activeWb, healColumnAStyles: true);
 
                     // 4. 遍历所有工作表执行箱柜定义名称全量自愈与明细公式修复 (规则 6、7、8)
                     foreach (dynamic sheet in activeWb.Worksheets)
@@ -1239,8 +1267,8 @@ namespace ExcelAddInDemo
                 fileList.Add(fullName);
                 System.Windows.Forms.Clipboard.SetFileDropList(fileList);
 
-                // 弹窗反馈保存并复制成功
-                System.Windows.Forms.MessageBox.Show($"已保存并将文件复制到剪贴板：\n{fullName}", "复制成功", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
+                // 无焦点悬浮 Toast 与状态栏反馈保存并复制成功
+                ToastHelper.ShowSuccess($"已保存并复制文件到剪贴板：{System.IO.Path.GetFileName(fullName)}", app);
             }
             catch (Exception ex)
             {

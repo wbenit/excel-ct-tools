@@ -5,8 +5,21 @@ using System.Text.Json.Serialization;
 namespace ExcelAddInDemo.Models
 {
     /// <summary>
+    /// 当前插件登录会话模式（显式区分未登录、个人模式与企业工作组模式，避免占用 GroupId = 0）
+    /// </summary>
+    public enum UserSessionMode
+    {
+        /// <summary>未登录</summary>
+        None = 0,
+        /// <summary>个人使用模式（已登录且通过插件授权，无企业工作组，GroupId 为 null）</summary>
+        Personal = 1,
+        /// <summary>企业工作组模式（已加入企业工作组，GroupId 为正整数）</summary>
+        Enterprise = 2
+    }
+
+    /// <summary>
     /// 本地持久化用户会话凭据数据结构模型
-    /// 保存在 %AppData%\CTtools\user_session.json 中以支持免密静默登录
+    /// 保存在 %AppData%\CTtools\user_session.dat 中以支持免密静默登录
     /// </summary>
     public class UserSessionConfig
     {
@@ -26,11 +39,15 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("displayName")]
         public string DisplayName { get; set; } = string.Empty;
 
-        // 当前用户绑定的云端工作组租户 ID (GroupId)
-        [JsonPropertyName("groupId")]
-        public int GroupId { get; set; }
+        // 当前会话模式（个人使用模式 / 企业工作组模式）
+        [JsonPropertyName("sessionMode")]
+        public UserSessionMode SessionMode { get; set; } = UserSessionMode.None;
 
-        // 当前用户绑定的云端工作组租户名称
+        // 当前用户绑定的云端工作组租户 ID（个人模式下为 null，绝不使用 0）
+        [JsonPropertyName("groupId")]
+        public int? GroupId { get; set; }
+
+        // 当前用户绑定的云端工作组租户名称（个人模式下为"个人使用模式"）
         [JsonPropertyName("groupName")]
         public string GroupName { get; set; } = string.Empty;
 

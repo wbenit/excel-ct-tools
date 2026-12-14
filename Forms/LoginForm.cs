@@ -239,6 +239,7 @@ namespace ExcelAddInDemo
                         UserId = response.UserId,
                         DisplayName = response.DisplayName,
                         NeedSelectGroup = response.NeedSelectGroup,
+                        IsPersonalMode = response.IsPersonalMode,
                         SelectedGroupId = response.SelectedGroupId,
                         SelectedGroupName = response.SelectedGroupName,
                         Groups = response.Groups

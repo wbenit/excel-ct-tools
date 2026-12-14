@@ -72,8 +72,11 @@ namespace ExcelAddInDemo.Controllers
         // 是否需要用户手动选择工作组 (当存在多个工作组时为 true)
         public bool NeedSelectGroup { get; set; }
 
-        // 当前选定的工作组 ID
-        public int SelectedGroupId { get; set; }
+        // 是否处于个人使用模式（未加入企业工作组时为 true）
+        public bool IsPersonalMode { get; set; }
+
+        // 当前选定的工作组 ID（个人模式下为 null，绝不使用 0）
+        public int? SelectedGroupId { get; set; }
 
         // 当前选定的工作组名称
         public string SelectedGroupName { get; set; } = string.Empty;
@@ -139,17 +142,37 @@ namespace ExcelAddInDemo.Controllers
             // 缓存工作组列表
             _cachedGroups = groups ?? new List<CompanyGroupDto>();
 
-            // 场景 1：用户无任何工作组
+            // 场景 1：用户未加入任何企业工作组，直接进入个人使用模式（GroupId 为 null，不占用 0）
             if (_cachedGroups.Count == 0)
             {
+                const string personalModeName = "个人使用模式";
+                DrawCodeApiClient.BindActiveSession(
+                    token,
+                    userId,
+                    request.Username.Trim(),
+                    displayName,
+                    UserSessionMode.Personal,
+                    null,
+                    personalModeName,
+                    request.RememberMe
+                );
+
                 return new LoginResponse
                 {
-                    Success = false,
-                    Message = "登录成功，但当前账号尚未加入任何工作组，请联系企业管理员分配！"
+                    Success = true,
+                    Message = "登录成功！当前以个人使用模式运行",
+                    Token = token,
+                    UserId = userId,
+                    DisplayName = displayName,
+                    NeedSelectGroup = false,
+                    IsPersonalMode = true,
+                    SelectedGroupId = null,
+                    SelectedGroupName = personalModeName,
+                    Groups = _cachedGroups
                 };
             }
 
-            // 场景 2：用户只有一个工作组，自动完成绑定
+            // 场景 2：用户只有一个工作组，自动完成企业模式绑定
             if (_cachedGroups.Count == 1)
             {
                 var onlyGroup = _cachedGroups[0];
@@ -159,6 +182,7 @@ namespace ExcelAddInDemo.Controllers
                     userId,
                     request.Username.Trim(),
                     displayName,
+                    UserSessionMode.Enterprise,
                     onlyGroup.Id,
                     onlyGroup.GroupName,
                     request.RememberMe
@@ -172,6 +196,7 @@ namespace ExcelAddInDemo.Controllers
                     UserId = userId,
                     DisplayName = displayName,
                     NeedSelectGroup = false,
+                    IsPersonalMode = false,
                     SelectedGroupId = onlyGroup.Id,
                     SelectedGroupName = onlyGroup.GroupName,
                     Groups = _cachedGroups
@@ -216,12 +241,13 @@ namespace ExcelAddInDemo.Controllers
                 groupName = found?.GroupName ?? $"工作组 #{request.GroupId}";
             }
 
-            // 调用客户端绑定会话并根据 RememberMe 加密持久化落盘
+            // 调用客户端绑定企业工作组会话并根据 RememberMe 加密持久化落盘
             DrawCodeApiClient.BindActiveSession(
                 request.Token,
                 request.UserId,
                 request.UserName,
                 request.DisplayName,
+                UserSessionMode.Enterprise,
                 request.GroupId,
                 groupName,
                 request.RememberMe
@@ -236,6 +262,7 @@ namespace ExcelAddInDemo.Controllers
                 UserId = request.UserId,
                 DisplayName = request.DisplayName,
                 NeedSelectGroup = false,
+                IsPersonalMode = false,
                 SelectedGroupId = request.GroupId,
                 SelectedGroupName = groupName,
                 Groups = _cachedGroups
@@ -250,6 +277,9 @@ namespace ExcelAddInDemo.Controllers
             return new
             {
                 IsLogged = !string.IsNullOrWhiteSpace(ExcelServices.CurrentToken),
+                SessionMode = ExcelServices.CurrentSessionMode.ToString(),
+                IsPersonalMode = ExcelServices.IsPersonalMode,
+                HasEnterpriseGroup = ExcelServices.HasEnterpriseGroup,
                 UserId = ExcelServices.CurrentUserId,
                 DisplayName = ExcelServices.CurrentUserDisplayName,
                 GroupId = ExcelServices.CurrentGroupId,
@@ -266,11 +296,12 @@ namespace ExcelAddInDemo.Controllers
             Auth.PluginAuthService.Instance.Logout();
             // 清理本地持久化
             DrawCodeApiClient.ClearSession();
-            // 重置运行内存
+            // 重置运行内存（GroupId 置为 null，不置为 0）
             ExcelServices.CurrentToken = string.Empty;
             ExcelServices.CurrentUserId = string.Empty;
             ExcelServices.CurrentUserDisplayName = "未登录";
-            ExcelServices.CurrentGroupId = 0;
+            ExcelServices.CurrentSessionMode = UserSessionMode.None;
+            ExcelServices.CurrentGroupId = null;
             ExcelServices.CurrentGroupName = string.Empty;
         }
     }

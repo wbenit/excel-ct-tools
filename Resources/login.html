@@ -229,7 +229,7 @@
 
         <div style="margin-top: 2px;">
           <el-checkbox v-model="formData.rememberMe" size="small" :disabled="loading">
-            记住登录配置与工作组（15天内免登）
+            记住登录状态（15天内免登）
           </el-checkbox>
         </div>
 
@@ -281,8 +281,10 @@
             <span class="kv-val">{{ sessionInfo.displayName || authStatus.account }}</span>
           </div>
           <div class="kv-row">
-            <span class="kv-key">接入工作组</span>
-            <span class="kv-val">{{ sessionInfo.groupName }} (ID: {{ sessionInfo.groupId }})</span>
+            <span class="kv-key">{{ sessionInfo.isPersonalMode ? '使用模式' : '接入工作组' }}</span>
+            <span class="kv-val">
+              {{ sessionInfo.isPersonalMode ? '个人使用模式（未加入工作组）' : `${sessionInfo.groupName} (ID: ${sessionInfo.groupId})` }}
+            </span>
           </div>
           <div class="kv-row">
             <span class="kv-key">绑定计算机</span>
@@ -340,9 +342,10 @@
 
         const sessionInfo = reactive({
           isLogged: false,
+          isPersonalMode: false,
           displayName: '',
           groupName: '',
-          groupId: 0
+          groupId: null
         });
 
         const authStatus = reactive({
@@ -402,11 +405,13 @@
 
               if (res.action === 'sessionInfo') {
                 const data = res.data;
-                if (data && data.IsLogged && data.GroupId > 0 && authStatus.isAuthorized) {
+                const hasValidSession = data && data.IsLogged && (data.IsPersonalMode || (data.GroupId != null && data.GroupId > 0));
+                if (hasValidSession && authStatus.isAuthorized) {
                   sessionInfo.isLogged = true;
+                  sessionInfo.isPersonalMode = !!data.IsPersonalMode;
                   sessionInfo.displayName = data.DisplayName;
                   sessionInfo.groupName = data.GroupName;
-                  sessionInfo.groupId = data.GroupId;
+                  sessionInfo.groupId = data.GroupId ?? null;
                   currentStep.value = 'logged';
                 } else {
                   currentStep.value = 'login';

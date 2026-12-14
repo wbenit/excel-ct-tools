@@ -318,15 +318,21 @@ namespace ExcelAddInDemo.Services
         }
 
         /// <summary>
-        /// 绑定用户选定的工作组，并更新全局状态及可选持久化
+        /// 绑定用户当前会话（支持个人使用模式与企业工作组模式），并更新全局状态及可选持久化
         /// </summary>
-        public static void BindActiveSession(string token, string userId, string userName, string displayName, int groupId, string groupName, bool rememberMe)
+        public static void BindActiveSession(string token, string userId, string userName, string displayName, UserSessionMode sessionMode, int? groupId, string groupName, bool rememberMe)
         {
+            // 个人模式下强制 GroupId 为 null，避免占用或透传 GroupId = 0
+            int? normalizedGroupId = sessionMode == UserSessionMode.Enterprise && groupId.HasValue && groupId.Value > 0
+                ? groupId
+                : null;
+
             // 更新 ExcelServices 静态运行内存
             ExcelServices.CurrentToken = token;
             ExcelServices.CurrentUserId = userId;
             ExcelServices.CurrentUserDisplayName = displayName;
-            ExcelServices.CurrentGroupId = groupId;
+            ExcelServices.CurrentSessionMode = sessionMode;
+            ExcelServices.CurrentGroupId = normalizedGroupId;
             ExcelServices.CurrentGroupName = groupName;
 
             // 若勾选记住我，通过 Windows DPAPI 加密落盘
@@ -338,7 +344,8 @@ namespace ExcelAddInDemo.Services
                     UserId = userId,
                     UserName = userName,
                     DisplayName = displayName,
-                    GroupId = groupId,
+                    SessionMode = sessionMode,
+                    GroupId = normalizedGroupId,
                     GroupName = groupName,
                     RememberMe = true,
                     ExpireTime = DateTime.UtcNow.AddDays(15) // 会话有效期设为 15 天
@@ -450,17 +457,21 @@ namespace ExcelAddInDemo.Services
             var list = new List<ProjectSummaryDto>();
             try
             {
-                // 校验身份凭据与工作组绑定状态
+                // 校验身份凭据与企业工作组绑定状态（个人模式拦截，绝不透传 groupId=0）
                 string token = ExcelServices.CurrentToken;
-                int groupId = ExcelServices.CurrentGroupId;
-                if (string.IsNullOrWhiteSpace(token) || groupId <= 0)
+                int? groupId = ExcelServices.CurrentGroupId;
+                if (string.IsNullOrWhiteSpace(token))
                 {
-                    return (false, "请先登录并绑定工作组后再查询项目列表！", list);
+                    return (false, "请先登录后再查询项目列表！", list);
+                }
+                if (!ExcelServices.HasEnterpriseGroup || !groupId.HasValue || groupId.Value <= 0)
+                {
+                    return (false, "当前为个人使用模式，云端项目查询需加入企业工作组后使用！", list);
                 }
 
-                // 拼装请求 URL（必须携带 groupId 用于多租户分库路由）
+                // 拼装请求 URL（必须携带有效企业 groupId 用于多租户分库路由）
                 string baseUrl = GetBaseUrl();
-                string url = $"{baseUrl}/Project/GetProjectList?groupId={groupId}";
+                string url = $"{baseUrl}/Project/GetProjectList?groupId={groupId.Value}";
 
                 // 构造分页与过滤查询参数
                 var reqBody = new
@@ -597,13 +608,19 @@ namespace ExcelAddInDemo.Services
             var result = new CloudImportResultDto();
             try
             {
-                // 校验身份凭据与工作组绑定状态
+                // 校验身份凭据与企业工作组绑定状态（个人模式拦截，绝不透传 groupId=0）
                 string token = ExcelServices.CurrentToken;
-                int groupId = ExcelServices.CurrentGroupId;
-                if (string.IsNullOrWhiteSpace(token) || groupId <= 0)
+                int? groupId = ExcelServices.CurrentGroupId;
+                if (string.IsNullOrWhiteSpace(token))
                 {
                     result.Success = false;
-                    result.Message = "未登录或未绑定工作组，无法推送箱柜！";
+                    result.Message = "未登录，无法推送箱柜！";
+                    return result;
+                }
+                if (!ExcelServices.HasEnterpriseGroup || !groupId.HasValue || groupId.Value <= 0)
+                {
+                    result.Success = false;
+                    result.Message = "当前为个人使用模式，推送箱柜至云端需加入企业工作组后使用！";
                     return result;
                 }
 
@@ -614,9 +631,9 @@ namespace ExcelAddInDemo.Services
                     return result;
                 }
 
-                // 拼装请求 URL（显式携带 groupId 供 CtmoGroupIdFilterAttribute 分库路由）
+                // 拼装请求 URL（显式携带有效企业 groupId 供 CtmoGroupIdFilterAttribute 分库路由）
                 string baseUrl = GetBaseUrl();
-                string url = $"{baseUrl}/Project/ImportExcelData?groupId={groupId}";
+                string url = $"{baseUrl}/Project/ImportExcelData?groupId={groupId.Value}";
 
                 // 序列化请求体
                 string jsonBody = JsonSerializer.Serialize(importDto, JsonOpts);
@@ -701,19 +718,23 @@ namespace ExcelAddInDemo.Services
                     return (false, "用户未登录，无法拉取项目模板", labels);
                 }
 
-                // 2. 确定请求的目标工作组 ID
-                int targetGroupId = groupId ?? ExcelServices.CurrentGroupId;
+                // 2. 确定请求的目标企业工作组 ID（个人模式无工作组直接拦截，绝不透传 0）
+                int? targetGroupId = groupId ?? ExcelServices.CurrentGroupId;
+                if (!targetGroupId.HasValue || targetGroupId.Value <= 0)
+                {
+                    return (false, "当前为个人使用模式，拉取云端项目模板需加入企业工作组后使用", labels);
+                }
 
                 // 3. 构造请求 URL: /Project/GetProjectTemplate?projectId={projectId}&groupId={targetGroupId}
                 string baseUrl = GetBaseUrl();
-                string url = $"{baseUrl}/Project/GetProjectTemplate?projectId={projectId}&groupId={targetGroupId}";
+                string url = $"{baseUrl}/Project/GetProjectTemplate?projectId={projectId}&groupId={targetGroupId.Value}";
 
                 // 4. 创建 HTTP GET 请求对象
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 // 附加 Bearer Token 认证头
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 // 附加工作组切库 Header
-                request.Headers.Add("ctmo-group-id", targetGroupId.ToString());
+                request.Headers.Add("ctmo-group-id", targetGroupId.Value.ToString());
 
                 // 5. 设置 15 秒超时防护
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -834,14 +855,16 @@ namespace ExcelAddInDemo.Services
                 string token = ExcelServices.CurrentToken;
                 if (string.IsNullOrWhiteSpace(token)) return 0;
 
-                int targetGroupId = groupId ?? ExcelServices.CurrentGroupId;
+                int? targetGroupId = groupId ?? ExcelServices.CurrentGroupId;
+                if (!targetGroupId.HasValue || targetGroupId.Value <= 0) return 0;
+
                 string baseUrl = GetBaseUrl();
                 // 构造请求 URL: /Project/GetProduceOrdersShow?projectId={projectId}&groupId={targetGroupId}
-                string url = $"{baseUrl}/Project/GetProduceOrdersShow?projectId={projectId}&groupId={targetGroupId}";
+                string url = $"{baseUrl}/Project/GetProduceOrdersShow?projectId={projectId}&groupId={targetGroupId.Value}";
 
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                request.Headers.Add("ctmo-group-id", targetGroupId.ToString());
+                request.Headers.Add("ctmo-group-id", targetGroupId.Value.ToString());
 
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 using var response = await _httpClient.SendAsync(request, cts.Token);

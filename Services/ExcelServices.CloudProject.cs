@@ -976,6 +976,28 @@ namespace ExcelAddInDemo
         {
             try
             {
+                // 未登录时引导登录
+                if (string.IsNullOrWhiteSpace(CurrentToken))
+                {
+                    var res = System.Windows.Forms.MessageBox.Show("尚未登录云端账号，是否立即登录？", "身份认证提醒", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
+                    if (res == System.Windows.Forms.DialogResult.Yes)
+                    {
+                        ShowLoginDialog();
+                    }
+                    return;
+                }
+
+                // 个人使用模式拦截云端企业项目绑定
+                if (!HasEnterpriseGroup)
+                {
+                    System.Windows.Forms.MessageBox.Show(
+                        "当前为个人使用模式（未加入企业工作组），云端项目绑定功能需加入企业工作组后使用。",
+                        "个人模式提示",
+                        System.Windows.Forms.MessageBoxButtons.OK,
+                        System.Windows.Forms.MessageBoxIcon.Information);
+                    return;
+                }
+
                 // 以非模态方式展示项目绑定窗口，保持 Excel 处于可交互编辑状态
                 ShowModelessForm(ref _projectBindFormInstance, () => new Forms.ProjectBindForm());
             }
@@ -992,15 +1014,26 @@ namespace ExcelAddInDemo
         {
             try
             {
-                // 先校验是否登录
-                if (string.IsNullOrWhiteSpace(CurrentToken) || CurrentGroupId <= 0)
+                // 未登录时引导登录
+                if (string.IsNullOrWhiteSpace(CurrentToken))
                 {
                     // 弹出提示并唤起登录
-                    var res = System.Windows.Forms.MessageBox.Show("尚未登录云端或未选择工作组，是否立即登录？", "身份认证提醒", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
+                    var res = System.Windows.Forms.MessageBox.Show("尚未登录云端账号，是否立即登录？", "身份认证提醒", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
                     if (res == System.Windows.Forms.DialogResult.Yes)
                     {
                         ShowLoginDialog();
                     }
+                    return;
+                }
+
+                // 个人使用模式拦截企业云端箱柜推送
+                if (!HasEnterpriseGroup)
+                {
+                    System.Windows.Forms.MessageBox.Show(
+                        "当前为个人使用模式（未加入企业工作组），推送箱柜至云端功能需加入企业工作组后使用。",
+                        "个人模式提示",
+                        System.Windows.Forms.MessageBoxButtons.OK,
+                        System.Windows.Forms.MessageBoxIcon.Information);
                     return;
                 }
 
