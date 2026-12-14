@@ -1284,11 +1284,11 @@ namespace ExcelAddInDemo
                         comp.HasRealDimensions = false;
                         if (dwgEntries.Count == 1)
                         {
-                            calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列图纸【{missingSubLabels[0]}】未能从 CAD 提取到确定的外形尺寸，已拒绝使用经验尺寸兜底！");
+                            calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列图纸【{missingSubLabels[0]}】未能从 CAD 提取到确定的外形尺寸，需打开AUTOCAD！");
                         }
                         else
                         {
-                            calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列组合图纸【{comp.DwgName}】中子图【{string.Join("、", missingSubLabels)}】未能从 CAD 提取到确定的外形尺寸，已拒绝使用经验尺寸兜底！");
+                            calcWarnings.Add($"第 {comp.RowIndex} 行【{comp.Name} {comp.Model}】AA列组合图纸【{comp.DwgName}】中子图【{string.Join("、", missingSubLabels)}】未能从 CAD 提取到确定的外形尺寸，需打开AUTOCAD！");
                         }
                     }
                 }
@@ -4471,8 +4471,8 @@ namespace ExcelAddInDemo
                     // 视口水平滚动回 A 列
                     app.ActiveWindow.ScrollColumn = 1;
 
-                        // 规范化列名 (默认 W 列)
-                        string colName = string.IsNullOrWhiteSpace(targetCol) ? "W" : targetCol.Trim();
+                    // 规范化列名 (默认 W 列)
+                    string colName = string.IsNullOrWhiteSpace(targetCol) ? "W" : targetCol.Trim();
                     // 显式精准选中目标单元格 (例如 W1072)
                     Range targetCell = ws.Range[$"{colName}{targetRow}"];
                     // 激活选中单元格
