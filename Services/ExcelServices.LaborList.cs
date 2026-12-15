@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using ExcelDna.Integration;
 using ExcelAddInDemo.Models;
@@ -488,213 +489,247 @@ namespace ExcelAddInDemo
                         try { templateWb.Close(false); } catch { }
                     }
 
-                    // 10. 解析模板第 7 行占位符与列定义 (自适应零硬编码)
-                    var colMap = new LaborListTemplateColumnMap();
+                    // 10. 自适应解析模板结构：自动识别数据模板行、有效列宽与底部合计行 (去硬编码)
+                    int startRow = 7; // 兜底数据模板起始行
+                    int maxCol = 8; // 兜底有效最大列宽
+                    int defaultTemplateRows = 6; // 兜底预留行数
+                    bool hasTotalRow = false;
+
                     try
                     {
-                        dynamic row7Range = laborSheet.Range["A7:H7"];
-                        object[,] row7Matrix = (object[,])row7Range.Value2;
-
-                        for (int col = 1; col <= 8; col++)
+                        int scanRows = 40;
+                        int scanCols = 26;
+                        try
                         {
-                            string cellText = Convert.ToString(row7Matrix[1, col])?.Trim() ?? "";
+                            dynamic used = laborSheet.UsedRange;
+                            int usedLastRow = Convert.ToInt32(used.Row) + Convert.ToInt32(used.Rows.Count) - 1;
+                            int usedLastCol = Convert.ToInt32(used.Column) + Convert.ToInt32(used.Columns.Count) - 1;
+                            if (usedLastRow > scanRows) scanRows = Math.Min(usedLastRow, 80);
+                            if (usedLastCol > scanCols) scanCols = Math.Min(usedLastCol, 40);
+                        }
+                        catch { }
 
-                            if (cellText.Contains("[箱柜序号]") || cellText.Contains("[序号]"))
+                        object[,] scanMatrix = (object[,])laborSheet.Range[laborSheet.Cells[1, 1], laborSheet.Cells[scanRows, scanCols]].Formula;
+
+                        // 10.1 定位数据模板行 (首个包含已知行级 [] 占位符的行)
+                        for (int r = 1; r <= scanRows; r++)
+                        {
+                            bool rowMatched = false;
+                            for (int c = 1; c <= scanCols; c++)
                             {
-                                colMap.IndexCol = col;
+                                string cellText = Convert.ToString(scanMatrix[r, c])?.Trim() ?? "";
+                                if (HasKnownLaborRowPlaceholder(cellText))
+                                {
+                                    startRow = r;
+                                    rowMatched = true;
+                                    break;
+                                }
                             }
-                            else if (cellText.Contains("[箱柜名称]") || cellText.Contains("[名称]"))
+                            if (rowMatched) break;
+                        }
+
+                        // 10.2 定位数据模板行下方的底部合计行 (含 SUM 公式或“合计/总计”且非大写金额行)
+                        int detectedTotalRow = -1;
+                        for (int r = startRow + 1; r <= scanRows; r++)
+                        {
+                            for (int c = 1; c <= scanCols; c++)
                             {
-                                colMap.NameCol = col;
+                                string cellText = Convert.ToString(scanMatrix[r, c])?.Trim() ?? "";
+                                if (string.IsNullOrEmpty(cellText)) continue;
+
+                                bool isSumFormula = cellText.StartsWith("=") && cellText.IndexOf("SUM(", StringComparison.OrdinalIgnoreCase) >= 0;
+                                bool isTotalLabel = !cellText.StartsWith("=")
+                                    && (cellText.Contains("合计") || cellText.Contains("总计"))
+                                    && cellText.IndexOf("RMB", StringComparison.OrdinalIgnoreCase) < 0
+                                    && !cellText.Contains("大写");
+
+                                if (isSumFormula || isTotalLabel)
+                                {
+                                    detectedTotalRow = r;
+                                    break;
+                                }
                             }
-                            else if (cellText.Contains("[柜号]") || cellText.Contains("[型号]"))
+                            if (detectedTotalRow > 0) break;
+                        }
+
+                        if (detectedTotalRow > startRow)
+                        {
+                            hasTotalRow = true;
+                            defaultTemplateRows = detectedTotalRow - startRow;
+                        }
+
+                        // 10.3 探测有效最大列宽 (覆盖表头行、数据模板行与合计行，自动适配 A~I 及任意扩展列)
+                        int headerCheckStart = Math.Max(1, startRow - 1);
+                        int colCheckEndRow = hasTotalRow ? detectedTotalRow : startRow;
+                        int detectedMaxCol = 0;
+                        for (int r = headerCheckStart; r <= colCheckEndRow; r++)
+                        {
+                            for (int c = scanCols; c >= 1; c--)
                             {
-                                colMap.ModelCol = col;
-                            }
-                            else if (cellText.Contains("[数量]"))
-                            {
-                                colMap.QuantityCol = col;
-                            }
-                            else if (cellText.Contains("[单位]") || cellText.Equals("台"))
-                            {
-                                colMap.UnitCol = col;
-                            }
-                            else if (cellText.Contains("[人工费]") || cellText.Contains("[单价]"))
-                            {
-                                colMap.UnitPriceCol = col;
+                                string cellText = Convert.ToString(scanMatrix[r, c])?.Trim() ?? "";
+                                if (!string.IsNullOrEmpty(cellText))
+                                {
+                                    if (c > detectedMaxCol) detectedMaxCol = c;
+                                    break;
+                                }
                             }
                         }
+                        if (detectedMaxCol > 0) maxCol = detectedMaxCol;
                     }
                     catch (Exception exMap)
                     {
-                        LogHelper.WriteLog($"[人工清单] 模板列动态解析容错: {exMap.Message}");
+                        LogHelper.WriteLog($"[人工清单] 模板结构自适应解析容错: {exMap.Message}");
                     }
 
-                    // 11. 替换表头项目名称与第一/二行[公司名称]占位符
-                    try
+                    // 11. 替换表头全局占位符 ([公司名称]/[[公司名称]]、[项目名称]/[[项目名称]])，无 [] 保持原内容不动
+                    if (startRow > 1)
                     {
-                        // 规则 7: 一次性读取表头 A1:E5 区域文本至内存二维数组
-                        dynamic headerRange = laborSheet.Range["A1:E5"];
-                        object[,] headerMatrix = (object[,])headerRange.Value2;
-                        bool headerChanged = false;
-
-                        // 遍历表头 5 行 5 列检索并替换占位符
-                        for (int r = 1; r <= 5; r++)
-                        {
-                            // 遍历各列单元格
-                            for (int c = 1; c <= 5; c++)
-                            {
-                                // 获取单元格文本内容
-                                string cellText = Convert.ToString(headerMatrix[r, c]) ?? "";
-                                if (string.IsNullOrWhiteSpace(cellText)) continue;
-
-                                // 检查并替换公司名称占位符 (支持 [公司名称] 与 [[公司名称]])
-                                if (!string.IsNullOrWhiteSpace(companyName) && (cellText.Contains("[公司名称]") || cellText.Contains("[[公司名称]]")))
-                                {
-                                    // 执行公司名称占位符文本替换
-                                    cellText = cellText.Replace("[[公司名称]]", companyName).Replace("[公司名称]", companyName);
-                                    headerMatrix[r, c] = cellText;
-                                    headerChanged = true;
-                                }
-
-                                // 检查并替换项目名称占位符 (支持 [项目名称] 与 [[项目名称]])
-                                if (!string.IsNullOrWhiteSpace(projectName) && (cellText.Contains("[项目名称]") || cellText.Contains("[[项目名称]]")))
-                                {
-                                    // 执行项目名称占位符文本替换
-                                    cellText = cellText.Replace("[[项目名称]]", projectName).Replace("[项目名称]", projectName);
-                                    headerMatrix[r, c] = cellText;
-                                    headerChanged = true;
-                                }
-                            }
-                        }
-
-                        // 若表头占位符发生替换变动，批量一次性回写 (规则 7)
-                        if (headerChanged)
-                        {
-                            // 批量回写更新后的表头文字
-                            headerRange.Value2 = headerMatrix;
-                        }
-                    }
-                    catch (Exception exHeader)
-                    {
-                        // 记录表头占位符替换微小容错
-                        LogHelper.WriteLog($"[人工清单] 替换表头信息容错: {exHeader.Message}");
+                        ReplaceLaborGlobalPlaceholders(laborSheet, 1, startRow - 1, maxCol, companyName, projectName);
                     }
 
-                    // 12. 自适应排版扩展 (模板预留 6 行: 7~12 行)
+                    // 12. 自适应排版扩展 (当数据行数超出模板预留行时，在合计行上方插入差额行)
                     int itemCount = laborItems.Count;
-                    int startRow = 7; // 首个数据行 --硬编码: 首行--
-                    int defaultTemplateRows = 6; // 默认预留 6 行 --硬编码: 预留行数--
+                    double templateRowHeight = 0;
+                    try { templateRowHeight = Convert.ToDouble(laborSheet.Rows[startRow].RowHeight); } catch { }
 
                     if (itemCount > defaultTemplateRows)
                     {
                         int needInsert = itemCount - defaultTemplateRows;
-                        int insertStartRow = startRow + defaultTemplateRows; // 第 13 行 (合计行)
+                        int insertStartRow = startRow + defaultTemplateRows;
                         int insertEndRow = insertStartRow + needInsert - 1;
 
                         // 整块向下推挤插入空行 (xlShiftDown = -4121)
                         dynamic insertRows = laborSheet.Rows[$"{insertStartRow}:{insertEndRow}"];
                         insertRows.Insert(-4121);
 
-                        // 复制第 7 行单元格格式 (xlPasteFormats = -4122)
-                        laborSheet.Rows[7].Copy();
+                        // 复制数据模板行单元格格式 (xlPasteFormats = -4122)
+                        laborSheet.Rows[startRow].Copy();
                         dynamic formatTarget = laborSheet.Rows[$"{insertStartRow}:{insertEndRow}"];
                         formatTarget.PasteSpecial(-4122);
+                        if (templateRowHeight > 0)
+                        {
+                            try { formatTarget.RowHeight = templateRowHeight; } catch { }
+                        }
                         app.CutCopyMode = 0;
                     }
 
                     // 计算数据实际末行与合计行行号
                     int endDataRow = startRow + Math.Max(itemCount, defaultTemplateRows) - 1;
                     int actualItemEndRow = startRow + itemCount - 1;
-                    int totalRow = endDataRow + 1; // 合计行物理行号
-                    int upperRow = totalRow + 1; // 大写金额行物理行号
+                    int finalTotalRow = endDataRow + 1;
 
-                    // 13. 构造数据写入二维矩阵并注入超链接与算价公式
-                    // 矩阵大小: actualItemCount 行 x 8 列
-                    object[,] writeMatrix = new object[itemCount, 8];
+                    // 13. 模板行向下延展 (保留所有非 [] 静态值、公式自动随行号递增与原样式)，仅替换含已知 [] 占位符的列
+                    object[,] templateRowFormulas = (object[,])laborSheet.Range[
+                        laborSheet.Cells[startRow, 1],
+                        laborSheet.Cells[startRow, maxCol]].Formula;
 
-                    for (int i = 0; i < itemCount; i++)
+                    if (itemCount > 1)
                     {
-                        var it = laborItems[i];
-                        int curRow = startRow + i;
+                        dynamic srcTemplateRow = laborSheet.Range[
+                            laborSheet.Cells[startRow, 1],
+                            laborSheet.Cells[startRow, maxCol]];
+                        dynamic dstDataRows = laborSheet.Range[
+                            laborSheet.Cells[startRow + 1, 1],
+                            laborSheet.Cells[actualItemEndRow, maxCol]];
+                        srcTemplateRow.Copy(dstDataRows);
+                        app.CutCopyMode = 0;
 
-                        // A 列 (序号 + 超链接公式，选项 B)
-                        // 例如: =HYPERLINK("#'分类1'!A44:H70", 1)
-                        string linkFormula = $"=HYPERLINK(\"#'{it.SheetName}'!A{it.DetailStartRow}:H{it.DetailEndRow}\", {it.Index})";
-                        writeMatrix[i, 0] = linkFormula;
-
-                        // B 列 (名称: 配电箱)
-                        writeMatrix[i, 1] = it.Name;
-
-                        // C 列 (柜号/型号)
-                        writeMatrix[i, 2] = it.Model;
-
-                        // D 列 (数量台数)
-                        writeMatrix[i, 3] = it.Quantity;
-
-                        // E 列 (单位: 台)
-                        writeMatrix[i, 4] = it.Unit;
-
-                        // F 列 (单价: 人工费单价)
-                        writeMatrix[i, 5] = it.UnitPrice;
-
-                        // G 列 (金额公式: =F*D)
-                        writeMatrix[i, 6] = $"=F{curRow}*D{curRow}";
-
-                        // H 列 (备注: 留空)
-                        writeMatrix[i, 7] = it.Remark;
+                        if (templateRowHeight > 0)
+                        {
+                            try
+                            {
+                                laborSheet.Rows[$"{startRow + 1}:{actualItemEndRow}"].RowHeight = templateRowHeight;
+                            }
+                            catch { }
+                        }
                     }
 
-                    // 规则 7: 内存二维矩阵一次性回写数据与公式 (通过 Formula 属性保证公式生效)
-                    dynamic targetDataRange = laborSheet.Range[laborSheet.Cells[startRow, 1], laborSheet.Cells[actualItemEndRow, 8]];
-                    targetDataRange.Formula = writeMatrix;
+                    // 逐列检查模板行：仅对含已知 [] 占位符且非公式的列批量写入替换值；不含 [] 或未知 [xxx] 保持原内容不动
+                    for (int col = 1; col <= maxCol; col++)
+                    {
+                        string rawTemplate = Convert.ToString(templateRowFormulas[1, col]) ?? "";
+                        if (!HasKnownLaborRowPlaceholder(rawTemplate)) continue;
 
-                    // 若实际数据小于预留的 6 行，清空剩余预留行的占位符内容，保持网格线纯净
+                        string trimmed = rawTemplate.Trim();
+                        bool isPureIndex = IsPurePlaceholder(trimmed, "箱柜序号", "序号");
+                        bool isPureQuantity = IsPurePlaceholder(trimmed, "数量");
+                        bool isPureUnitPrice = IsPurePlaceholder(trimmed, "人工费", "单价");
+
+                        object[,] colMatrix = new object[itemCount, 1];
+                        for (int i = 0; i < itemCount; i++)
+                        {
+                            var it = laborItems[i];
+                            if (isPureIndex)
+                            {
+                                string escapedSheet = (it.SheetName ?? "").Replace("'", "''");
+                                colMatrix[i, 0] = $"=HYPERLINK(\"#'{escapedSheet}'!A{it.DetailStartRow}:H{it.DetailEndRow}\", {it.Index})";
+                            }
+                            else if (isPureQuantity)
+                            {
+                                colMatrix[i, 0] = it.Quantity;
+                            }
+                            else if (isPureUnitPrice)
+                            {
+                                colMatrix[i, 0] = it.UnitPrice;
+                            }
+                            else
+                            {
+                                colMatrix[i, 0] = ReplaceKnownLaborRowPlaceholders(rawTemplate, it);
+                            }
+                        }
+
+                        dynamic targetColRange = laborSheet.Range[
+                            laborSheet.Cells[startRow, col],
+                            laborSheet.Cells[actualItemEndRow, col]];
+                        if (isPureIndex)
+                        {
+                            targetColRange.Formula = colMatrix;
+                        }
+                        else
+                        {
+                            targetColRange.Value2 = colMatrix;
+                        }
+                    }
+
+                    // 若实际数据小于预留行数，清空多余预留行的内容 (避免残留静态文本或 #VALUE!)，保留边框与格式
                     if (itemCount < defaultTemplateRows)
                     {
                         int cleanStartRow = actualItemEndRow + 1;
-                        dynamic cleanRange = laborSheet.Range[laborSheet.Cells[cleanStartRow, 1], laborSheet.Cells[endDataRow, 8]];
+                        dynamic cleanRange = laborSheet.Range[
+                            laborSheet.Cells[cleanStartRow, 1],
+                            laborSheet.Cells[endDataRow, maxCol]];
                         cleanRange.ClearContents();
                     }
 
-                    // 14. 批量设置行高、边框与文本对齐样式
-                    try
+                    // 14. 保护底部合计行与表尾公式：不硬编码覆盖，仅动态修正合计行已有 SUM(...) 公式的结束行号
+                    if (hasTotalRow)
                     {
-                        dynamic allDataRange = laborSheet.Range[laborSheet.Cells[startRow, 1], laborSheet.Cells[endDataRow, 8]];
-                        allDataRange.Borders.LineStyle = 1; // 细实线边框
-                        allDataRange.Borders.Weight = 2;
-                        allDataRange.RowHeight = 28; // 舒适行高
+                        try
+                        {
+                            object[,] totalFormulas = (object[,])laborSheet.Range[
+                                laborSheet.Cells[finalTotalRow, 1],
+                                laborSheet.Cells[finalTotalRow, maxCol]].Formula;
 
-                        // 居中对齐列: A 列(序号), D 列(数量), E 列(单位) (xlCenter = -4108)
-                        laborSheet.Range[laborSheet.Cells[startRow, 1], laborSheet.Cells[endDataRow, 1]].HorizontalAlignment = -4108;
-                        laborSheet.Range[laborSheet.Cells[startRow, 4], laborSheet.Cells[endDataRow, 4]].HorizontalAlignment = -4108;
-                        laborSheet.Range[laborSheet.Cells[startRow, 5], laborSheet.Cells[endDataRow, 5]].HorizontalAlignment = -4108;
-                        // 右对齐列: F 列(单价), G 列(金额) (xlRight = -4152)
-                        laborSheet.Range[laborSheet.Cells[startRow, 6], laborSheet.Cells[endDataRow, 6]].HorizontalAlignment = -4152;
-                        laborSheet.Range[laborSheet.Cells[startRow, 7], laborSheet.Cells[endDataRow, 7]].HorizontalAlignment = -4152;
-                    }
-                    catch (Exception exStyle)
-                    {
-                        LogHelper.WriteLog($"[人工清单] 样式设置容错: {exStyle.Message}");
+                            for (int c = 1; c <= maxCol; c++)
+                            {
+                                string f = Convert.ToString(totalFormulas[1, c]) ?? "";
+                                if (!f.StartsWith("=") || f.IndexOf("SUM(", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                                string updated = AdjustSumFormulaEndRow(f, startRow, endDataRow);
+                                if (!string.Equals(updated, f, StringComparison.Ordinal))
+                                {
+                                    laborSheet.Cells[finalTotalRow, c].Formula = updated;
+                                }
+                            }
+                        }
+                        catch (Exception exFormula)
+                        {
+                            LogHelper.WriteLog($"[人工清单] 合计公式自适应修正容错: {exFormula.Message}");
+                        }
                     }
 
-                    // 15. 自适应刷新合计行与大写 RMB 金额公式
-                    try
-                    {
-                        // D 列数量合计公式: =SUM(D6:D{endDataRow})
-                        laborSheet.Range[$"D{totalRow}"].Formula = $"=SUM(D6:D{endDataRow})";
-
-                        // G 列金额合计公式: =ROUND(SUM(G6:G{endDataRow}),0)
-                        laborSheet.Range[$"G{totalRow}"].Formula = $"=ROUND(SUM(G6:G{endDataRow}),0)";
-
-                        // A 列大写人民币联动公式更新 (自适应引用当前合计行单元格 G{totalRow})
-                        string rmbFormula = $"=\"合计RMB：\"& TEXT(SUBSTITUTE(IF(G{totalRow}=\"\",\"\",IF(MOD(G{totalRow},1)=0,TEXT(INT(G{totalRow}),\"[DBNum2][$-804]G/通用格式元整\"),(TEXT(INT(G{totalRow}),\"[DBNum2][$-804]G/通用格式元\")&TEXT((INT(G{totalRow}*10)-INT(G{totalRow})*10),\"[DBNum2][$-804]G/通用格式角\")&TEXT((INT(G{totalRow}*100)-INT(G{totalRow}*10)*10),\"[DBNum2][$-804]G/通用格式分\")))),\"零角\",\"零\"),)";
-                        laborSheet.Range[$"A{upperRow}"].Formula = rmbFormula;
-                    }
-                    catch (Exception exFormula)
-                    {
-                        LogHelper.WriteLog($"[人工清单] 合计公式自适应更新容错: {exFormula.Message}");
-                    }
+                    // 15. 同步检查表尾区域的全局占位符 (如 [公司名称]/[项目名称])，无 [] 保持原内容不动
+                    ReplaceLaborGlobalPlaceholders(laborSheet, finalTotalRow, finalTotalRow + 10, maxCol, companyName, projectName);
 
                     // 16. 平滑聚焦与激活人工清单工作表
                     try
@@ -728,6 +763,143 @@ namespace ExcelAddInDemo
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 判断模板单元格文本是否包含已知的人工清单行级 [] 占位符 (跳过以 '=' 开头的公式)
+        /// </summary>
+        private static bool HasKnownLaborRowPlaceholder(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string t = text!.Trim();
+            if (t.StartsWith("=") || !t.Contains("[")) return false;
+
+            string[] knownTokens = new[]
+            {
+                "[箱柜序号]", "[序号]",
+                "[箱柜名称]", "[名称]",
+                "[柜号]", "[型号]",
+                "[数量]",
+                "[单位]",
+                "[人工费]", "[单价]",
+                "[备注]"
+            };
+
+            foreach (string token in knownTokens)
+            {
+                if (t.Contains(token)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 判断单元格是否仅包含指定的单个占位符 (兼容单括号 [...] 与双括号 [[...]])
+        /// </summary>
+        private static bool IsPurePlaceholder(string trimmedText, params string[] names)
+        {
+            foreach (string name in names)
+            {
+                if (string.Equals(trimmedText, $"[{name}]", StringComparison.Ordinal) ||
+                    string.Equals(trimmedText, $"[[{name}]]", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 替换行级模板文本中所有已知 [] 占位符 (空值置空，未识别的 [xxx] 保持原样不动)
+        /// </summary>
+        private static string ReplaceKnownLaborRowPlaceholders(string templateText, LaborListItem item)
+        {
+            string result = templateText;
+            result = ReplacePlaceholderToken(result, "箱柜序号", item.Index.ToString());
+            result = ReplacePlaceholderToken(result, "序号", item.Index.ToString());
+            result = ReplacePlaceholderToken(result, "箱柜名称", item.Name ?? "");
+            result = ReplacePlaceholderToken(result, "名称", item.Name ?? "");
+            result = ReplacePlaceholderToken(result, "柜号", item.Model ?? "");
+            result = ReplacePlaceholderToken(result, "型号", item.Model ?? "");
+            result = ReplacePlaceholderToken(result, "数量", item.Quantity.ToString());
+            result = ReplacePlaceholderToken(result, "单位", item.Unit ?? "");
+            result = ReplacePlaceholderToken(result, "人工费", item.UnitPrice.ToString());
+            result = ReplacePlaceholderToken(result, "单价", item.UnitPrice.ToString());
+            result = ReplacePlaceholderToken(result, "备注", item.Remark ?? "");
+            return result;
+        }
+
+        /// <summary>
+        /// 替换指定占位符 (优先替换双括号 [[name]]，再替换单括号 [name])
+        /// </summary>
+        private static string ReplacePlaceholderToken(string text, string placeholderName, string value)
+        {
+            string dbl = $"[[{placeholderName}]]";
+            string sgl = $"[{placeholderName}]";
+            if (text.Contains(dbl)) text = text.Replace(dbl, value);
+            if (text.Contains(sgl)) text = text.Replace(sgl, value);
+            return text;
+        }
+
+        /// <summary>
+        /// 扫描指定区域并替换全局占位符 ([公司名称]/[项目名称])，空值置空，无 [] 或未知 [xxx] 保持原样不动
+        /// 仅对发生变化的单个单元格写回，100% 兼容合并单元格与公式单元格
+        /// </summary>
+        private static void ReplaceLaborGlobalPlaceholders(dynamic sheet, int startR, int endR, int maxCol, string companyName, string projectName)
+        {
+            if (endR < startR || maxCol < 1) return;
+
+            try
+            {
+                object[,] matrix = (object[,])sheet.Range[sheet.Cells[startR, 1], sheet.Cells[endR, maxCol]].Formula;
+                int rowCount = endR - startR + 1;
+                string safeCompany = companyName ?? "";
+                string safeProject = projectName ?? "";
+
+                for (int r = 1; r <= rowCount; r++)
+                {
+                    for (int c = 1; c <= maxCol; c++)
+                    {
+                        string cellText = Convert.ToString(matrix[r, c]) ?? "";
+                        if (string.IsNullOrWhiteSpace(cellText) || cellText.StartsWith("=") || !cellText.Contains("["))
+                        {
+                            continue;
+                        }
+
+                        string updated = cellText;
+                        updated = ReplacePlaceholderToken(updated, "公司名称", safeCompany);
+                        updated = ReplacePlaceholderToken(updated, "项目名称", safeProject);
+
+                        if (!string.Equals(updated, cellText, StringComparison.Ordinal))
+                        {
+                            sheet.Cells[startR + r - 1, c].Value2 = updated;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[人工清单] 替换全局占位符容错: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 自适应修正合计行 SUM(...) 公式的结束行号，保留模板原有列与外层函数 (如 ROUND)
+        /// </summary>
+        private static string AdjustSumFormulaEndRow(string formula, int dataStartRow, int dataEndRow)
+        {
+            return Regex.Replace(
+                formula,
+                @"(?i)(SUM\(\s*\$?[A-Z]+\$?)(\d+)(\s*:\s*\$?[A-Z]+\$?)(\d+)(\s*\))",
+                m =>
+                {
+                    if (int.TryParse(m.Groups[2].Value, out int r1) &&
+                        int.TryParse(m.Groups[4].Value, out int r2) &&
+                        r1 <= dataStartRow && r2 >= dataStartRow)
+                    {
+                        return $"{m.Groups[1].Value}{r1}{m.Groups[3].Value}{dataEndRow}{m.Groups[5].Value}";
+                    }
+                    return m.Value;
+                });
         }
     }
 }
