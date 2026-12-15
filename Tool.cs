@@ -1270,14 +1270,15 @@ namespace ExcelAddInDemo
             dynamic targetRange,
             string? sourceSheetNameToStrip = null,
             int oldCabinetK = 0,
-            int newCabinetK = 0)
+            int newCabinetK = 0,
+            string? sourceWorkbookNameToStrip = null)
         {
             Dictionary<int, int>? keyMap = null;
             if (oldCabinetK > 0 && newCabinetK > 0 && oldCabinetK != newCabinetK)
             {
                 keyMap = new Dictionary<int, int> { [oldCabinetK] = newCabinetK };
             }
-            CleanRangeFormulasBatch(targetRange, sourceSheetNameToStrip, keyMap);
+            CleanRangeFormulasBatch(targetRange, sourceSheetNameToStrip, keyMap, sourceWorkbookNameToStrip);
         }
 
         /// <summary>
@@ -1286,7 +1287,8 @@ namespace ExcelAddInDemo
         public static void CleanRangeFormulasBatch(
             dynamic targetRange,
             string? sourceSheetNameToStrip = null,
-            Dictionary<int, int>? cabinetKeyMap = null)
+            Dictionary<int, int>? cabinetKeyMap = null,
+            string? sourceWorkbookNameToStrip = null)
         {
             try
             {
@@ -1315,7 +1317,20 @@ namespace ExcelAddInDemo
                 }
                 catch { }
 
-                // 2. 预构建源表名前缀正则与箱柜定义名称 Key 映射正则
+                // 2. 预构建源工作簿/表名前缀正则与箱柜定义名称 Key 映射正则
+                System.Text.RegularExpressions.Regex? stripQuotedWorkbookRegex = null;
+                System.Text.RegularExpressions.Regex? stripBracketWorkbookRegex = null;
+                if (!string.IsNullOrWhiteSpace(sourceWorkbookNameToStrip))
+                {
+                    string escapedWb = System.Text.RegularExpressions.Regex.Escape(sourceWorkbookNameToStrip!.Trim());
+                    stripQuotedWorkbookRegex = new System.Text.RegularExpressions.Regex(
+                        @"\'[^\'\n\r]*?\[" + escapedWb + @"\]([^\'\n\r]*)\'!",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    stripBracketWorkbookRegex = new System.Text.RegularExpressions.Regex(
+                        @"\[" + escapedWb + @"\]",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                }
+
                 System.Text.RegularExpressions.Regex? stripSheetRegex = null;
                 if (!string.IsNullOrWhiteSpace(sourceSheetNameToStrip))
                 {
@@ -1351,7 +1366,13 @@ namespace ExcelAddInDemo
                                 continue;
                             }
 
-                            string cleaned = CleanSingleFormulaText(formula, stripSheetRegex, keyMapRegex, cabinetKeyMap);
+                            string cleaned = CleanSingleFormulaText(
+                                formula,
+                                stripSheetRegex,
+                                keyMapRegex,
+                                cabinetKeyMap,
+                                stripQuotedWorkbookRegex,
+                                stripBracketWorkbookRegex);
                             if (!string.Equals(cleaned, formula, StringComparison.Ordinal))
                             {
                                 formulaArr[r, c] = cleaned;
@@ -1378,7 +1399,13 @@ namespace ExcelAddInDemo
                 }
                 else if (rawFormulas is string singleFormula && singleFormula.Length > 0 && singleFormula[0] == '=')
                 {
-                    string cleaned = CleanSingleFormulaText(singleFormula, stripSheetRegex, keyMapRegex, cabinetKeyMap);
+                    string cleaned = CleanSingleFormulaText(
+                        singleFormula,
+                        stripSheetRegex,
+                        keyMapRegex,
+                        cabinetKeyMap,
+                        stripQuotedWorkbookRegex,
+                        stripBracketWorkbookRegex);
                     if (!string.Equals(cleaned, singleFormula, StringComparison.Ordinal))
                     {
                         boundedRange.Formula = cleaned;
@@ -1395,13 +1422,29 @@ namespace ExcelAddInDemo
             string formula,
             System.Text.RegularExpressions.Regex? stripSheetRegex,
             System.Text.RegularExpressions.Regex? keyMapRegex,
-            Dictionary<int, int>? cabinetKeyMap)
+            Dictionary<int, int>? cabinetKeyMap,
+            System.Text.RegularExpressions.Regex? stripQuotedWorkbookRegex = null,
+            System.Text.RegularExpressions.Regex? stripBracketWorkbookRegex = null)
         {
             string cleanedFormula = formula;
 
-            // 1. 剥离外部工作簿 .xlsx 路径引用
-            if (cleanedFormula.IndexOf(".xlsx", StringComparison.OrdinalIgnoreCase) >= 0)
+            // 1. 剥离外部工作簿路径/名称引用 (兼容 .xlsx/.xlsm/.xlsb/.xls 及未保存工作簿如 [工作簿1])
+            if (cleanedFormula.IndexOf('[') >= 0)
             {
+                if (stripQuotedWorkbookRegex != null)
+                {
+                    cleanedFormula = stripQuotedWorkbookRegex.Replace(
+                        cleanedFormula,
+                        m =>
+                        {
+                            string sheetName = m.Groups[1].Value.Trim();
+                            return string.IsNullOrEmpty(sheetName) ? "" : $"{sheetName}!";
+                        });
+                }
+                if (stripBracketWorkbookRegex != null)
+                {
+                    cleanedFormula = stripBracketWorkbookRegex.Replace(cleanedFormula, "");
+                }
                 cleanedFormula = ExternalQuotedXlsxRegex.Replace(
                     cleanedFormula,
                     m =>
@@ -1675,8 +1718,16 @@ namespace ExcelAddInDemo
             dynamic? app = explicitApp ?? ExcelDnaSafeAccessor.GetApplication();
             if (app == null) return null;
 
-            // 获取当前激活的工作簿对象
-            dynamic? wb = app.ActiveWorkbook;
+            // 获取目标工作簿对象 (当外部显式传入工作表时，优先反推其所属工作簿以支持跨工作簿后台操作)
+            dynamic? wb = null;
+            if (explicitSheet != null)
+            {
+                try { wb = explicitSheet.Parent; } catch { }
+            }
+            if (wb == null)
+            {
+                wb = app.ActiveWorkbook;
+            }
             if (wb == null) return null;
 
             // 获取目标工作表对象 (优先使用传入工作表，回退活动工作表)

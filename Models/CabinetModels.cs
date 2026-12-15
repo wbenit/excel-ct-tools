@@ -727,6 +727,10 @@ namespace ExcelAddInDemo.Models
         public bool IsCut { get; set; }
         // 来源工作表名称
         public string SourceSheetName { get; set; } = string.Empty;
+        // 来源工作簿名称 (如 "报价单A.xlsx" 或未保存的 "工作簿1"，用于跨工作簿复制/剪切定位)
+        public string SourceWorkbookName { get; set; } = string.Empty;
+        // 来源工作簿完整路径 (用于精确区分同名不同路径工作簿，未保存时与名称一致)
+        public string SourceWorkbookFullName { get; set; } = string.Empty;
         // 顶部汇总行的一维/二维值数组快照
         public object[,] SumRowValues { get; set; } = new object[0, 0];
         // 顶部汇总行的公式数组快照
