@@ -314,6 +314,11 @@
     <Copy SourceFiles="@(ConfigFile)" DestinationFolder="$(TargetDir)publish\" SkipUnchangedFiles="true" />
   </Target>
 
+  <!-- 嵌入与 xingren-portal 1:1 同步的 64x64 高清透明 Ribbon PNG 图标资源 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\RibbonIcons\*.png" />
+  </ItemGroup>
+
   <!-- 仅在传入 -p:ObfuscateBeforePack=true 时在 ExcelDnaPack 之前执行 Obfuscar 混淆并覆盖主程序集 -->
   <Target Name="ObfuscateBeforeExcelDnaPack" AfterTargets="ExcelDnaBuild" BeforeTargets="ExcelDnaPack" Condition="'$(ObfuscateBeforePack)' == 'true'">
     <Exec Command="obfuscar.console &quot;$(MSBuildProjectDirectory)\obfuscar.xml&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />

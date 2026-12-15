@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using ExcelDna.Integration.CustomUI;
@@ -17,6 +21,48 @@ namespace ExcelAddInDemo
         private IRibbonUI? _ribbon;
         // 静态缓存 Ribbon UI 控制接口，支持跨类触发 Ribbon 状态重绘
         private static IRibbonUI? _ribbonInstance;
+        // 缓存已解码的 Ribbon 图标位图（与 xingren-portal 同源 SVG 渲染的 64x64 透明 PNG）
+        private static readonly ConcurrentDictionary<string, Bitmap> _ribbonIconCache = new(StringComparer.OrdinalIgnoreCase);
+        // 缓存当前程序集内所有 RibbonIcons 嵌入资源清单名
+        private static readonly Lazy<string[]> _embeddedIconResourceNames = new(() =>
+            Assembly.GetExecutingAssembly()
+                .GetManifestResourceNames()
+                .Where(n => n.IndexOf(".RibbonIcons.", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                            n.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                .ToArray());
+
+        /// <summary>
+        /// CustomUI loadImage 统一回调：按图标名称从嵌入资源加载与官网 1:1 一致的 PNG 位图
+        /// </summary>
+        public Bitmap? OnLoadImage(string imageName)
+        {
+            if (string.IsNullOrWhiteSpace(imageName)) return null;
+            if (_ribbonIconCache.TryGetValue(imageName, out var cached)) return cached;
+
+            try
+            {
+                string suffix = $".RibbonIcons.{imageName}.png";
+                string? resName = _embeddedIconResourceNames.Value
+                    .FirstOrDefault(n => n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+                if (string.IsNullOrEmpty(resName)) return null;
+
+                using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resName);
+                if (stream == null) return null;
+
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                ms.Position = 0;
+                using var tempBmp = new Bitmap(ms);
+                // 克隆为独立 GDI+ Bitmap，避免底层流释放后绘制异常
+                var standaloneBmp = new Bitmap(tempBmp);
+                _ribbonIconCache[imageName] = standaloneBmp;
+                return standaloneBmp;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         /// <summary>
         /// 全局静态触发 Ribbon 界面状态刷新
@@ -37,257 +83,257 @@ namespace ExcelAddInDemo
         public override string GetCustomUI(string ribbonId)
         {
             // 返回 100% 符合 Office CustomUI 规范的标准 Ribbon UI XML 定义
-            return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui' onLoad='OnRibbonLoad'>
+            return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui' onLoad='OnRibbonLoad' loadImage='OnLoadImage'>
   <ribbon>
     <tabs>
       <tab id='tabDemo' label='XR成套报价'>
         <!-- 账户控件分组 -->
         <group id='grpAccount' label='账户'>
           <!-- “我的” 下拉菜单控件 (使用 Office 标准账户菜单图标 AccountMenu) -->
-          <menu id='menuUser' label='我的' imageMso='AccountMenu' size='large'>
+          <menu id='menuUser' label='我的' image='AccountMenu' size='large'>
             <!-- 企业设置按钮 (使用标准企业组织架构图标) -->
-            <button id='btnEnterprise' label='企业设置' imageMso='OrganizationChartLayoutStandard' onAction='OnMenuAction' />
+            <button id='btnEnterprise' label='企业设置' image='OrganizationChartLayoutStandard' onAction='OnMenuAction' />
             <!-- 我的资料按钮 (使用标准个人资料名片图标) -->
-            <button id='btnProfile' label='我的资料' imageMso='GroupPersonalInfo' onAction='OnMenuAction' />
+            <button id='btnProfile' label='我的资料' image='GroupPersonalInfo' onAction='OnMenuAction' />
           </menu>
         </group>
         <!-- “我的项目” 功能分组 -->
         <group id='grpProjects' label='我的项目'>
           <!-- 本机项目 (切换大按钮：动态呈现当前工作簿是否已收录在控制台表格中) -->
-          <toggleButton id='tglLocalProject' label='本机项目' imageMso='Folder' size='large' getPressed='GetLocalProjectPressed' onAction='OnLocalProjectToggleAction' screentip='本机项目 (本地文件管理控制台)' supertip='点击唤起本地文件管理控制台。若当前活动工作簿已在控制台表格中收录登记，此按钮将自动保持高亮按压状态。' />
+          <toggleButton id='tglLocalProject' label='本机项目' image='Folder' size='large' getPressed='GetLocalProjectPressed' onAction='OnLocalProjectToggleAction' screentip='本机项目 (本地文件管理控制台)' supertip='点击唤起本地文件管理控制台。若当前活动工作簿已在控制台表格中收录登记，此按钮将自动保持高亮按压状态。' />
           <!-- 云项目下拉菜单 -->
-          <menu id='menuCloudProject' label='云项目' imageMso='ServerProperties' size='large'>
+          <menu id='menuCloudProject' label='云项目' image='ServerProperties' size='large'>
             <!-- 绑定云端项目按钮 -->
-            <button id='btnBindCloudProject' label='绑定云端项目...' imageMso='ServerConnection' onAction='OnMenuAction' screentip='绑定云端项目' supertip='将当前 Excel 工作簿绑定至 DrawCode 云端工程项目，实现数据互联互通。' />
+            <button id='btnBindCloudProject' label='绑定云端项目...' image='ServerConnection' onAction='OnMenuAction' screentip='绑定云端项目' supertip='将当前 Excel 工作簿绑定至 DrawCode 云端工程项目，实现数据互联互通。' />
             <!-- 推送箱柜至云端按钮 -->
-            <button id='btnSyncCabinetsToCloud' label='推送到云端箱柜...' imageMso='ExportTextFile' onAction='OnMenuAction' screentip='推送到云端箱柜' supertip='将当前工程所有箱柜提取并直推同步至 DrawCode 云端系统图箱柜库，支持按 2-1 复合序号精准匹配并可选择覆盖。' />
+            <button id='btnSyncCabinetsToCloud' label='推送到云端箱柜...' image='ExportTextFile' onAction='OnMenuAction' screentip='推送到云端箱柜' supertip='将当前工程所有箱柜提取并直推同步至 DrawCode 云端系统图箱柜库，支持按 2-1 复合序号精准匹配并可选择覆盖。' />
           </menu>
           <!-- 快捷文件操作小按钮组 (垂直堆叠 2 个小图标：打开目录、复制) -->
           <box id='boxProjectFileQuickActions' boxStyle='vertical'>
             <!-- 打开目录小按钮 -->
-            <button id='btnOpenWorkbookDir' label='打开目录' imageMso='Folder' screentip='打开目录' supertip='在 Windows 资源管理器中打开当前打开文件的所在目录并选中该文件' onAction='OnMenuAction' />
+            <button id='btnOpenWorkbookDir' label='打开目录' image='Folder' screentip='打开目录' supertip='在 Windows 资源管理器中打开当前打开文件的所在目录并选中该文件' onAction='OnMenuAction' />
             <!-- 保存并复制文件到剪贴板小按钮 -->
-            <button id='btnSaveAndCopyWorkbook' label='复制' imageMso='Copy' screentip='保存并复制文件' supertip='先保存当前打开的文件，再将文件本身复制到系统剪贴板' onAction='OnMenuAction' />
+            <button id='btnSaveAndCopyWorkbook' label='复制' image='Copy' screentip='保存并复制文件' supertip='先保存当前打开的文件，再将文件本身复制到系统剪贴板' onAction='OnMenuAction' />
           </box>
         </group>
         <!-- ①建项目→ 功能分组 -->
         <group id='grpBuildProject' label='①建项目→'>
           <!-- 新建项目按钮 -->
-          <button id='btnNewProject' label='新建项目' imageMso='FileNew' size='large' onAction='OnMenuAction' />
+          <button id='btnNewProject' label='新建项目' image='FileNew' size='large' onAction='OnMenuAction' />
           <!-- 分类功能按钮 (SplitButton 支持大图标与下拉菜单，完整对齐 ExWinner 布局) -->
           <splitButton id='splitCategory' size='large'>
             <!-- 顶部大图标一键直接触发新建分类 -->
-            <button id='btnCategorySub' label='分类' imageMso='GroupOutline' onAction='OnMenuAction' />
+            <button id='btnCategorySub' label='分类' image='GroupOutline' onAction='OnMenuAction' />
             <!-- 下拉菜单列表 (配置分组大纲图标) -->
-            <menu id='menuCategory' label='分类' imageMso='GroupOutline'>
+            <menu id='menuCategory' label='分类' image='GroupOutline'>
               <!-- 1. 新建分类 -->
-              <button id='btnNewCategory' label='新建分类' imageMso='GroupOutline' onAction='OnMenuAction' />
+              <button id='btnNewCategory' label='新建分类' image='GroupOutline' onAction='OnMenuAction' />
               <!-- 2. 编辑分类 (使用标准设计编辑图标) -->
-              <button id='btnEditCategory' label='编辑分类' imageMso='DesignMode' onAction='OnMenuAction' />
+              <button id='btnEditCategory' label='编辑分类' image='DesignMode' onAction='OnMenuAction' />
               <!-- 3. 复制分类 -->
-              <button id='btnCopyCategory' label='复制分类' imageMso='Copy' onAction='OnMenuAction' />
+              <button id='btnCopyCategory' label='复制分类' image='Copy' onAction='OnMenuAction' />
               <!-- 4. 插入复制的分类 -->
-              <button id='btnInsertCopiedCategory' label='插入复制的分类' imageMso='Paste' onAction='OnMenuAction' />
+              <button id='btnInsertCopiedCategory' label='插入复制的分类' image='Paste' onAction='OnMenuAction' />
               <!-- 5. 合并分类 -->
-              <button id='btnMergeCategory' label='合并分类' imageMso='MergeCells' screentip='合并分类' supertip='将指定分类的所有箱柜明细完整迁移合并到目标分类中，并自动更新项目汇总。' onAction='OnMenuAction' />
+              <button id='btnMergeCategory' label='合并分类' image='MergeCells' screentip='合并分类' supertip='将指定分类的所有箱柜明细完整迁移合并到目标分类中，并自动更新项目汇总。' onAction='OnMenuAction' />
               <!-- 6. 删除分类 -->
-              <button id='btnDeleteCategory' label='删除分类' imageMso='Delete' onAction='OnMenuAction' />
+              <button id='btnDeleteCategory' label='删除分类' image='Delete' onAction='OnMenuAction' />
               <!-- 分割线 -->
               <menuSeparator id='sepCategoryCleanup' />
               <!-- 7. 删除无数量的箱柜 -->
-              <button id='btnDeleteZeroQuantityCabinets' label='删除无数量的箱柜' imageMso='TableRowsDelete' screentip='删除无数量的箱柜' supertip='一键扫描当前分类表中顶部汇总行数量为 0 或未填写的箱柜，批量安全删除其汇总行、底表明细块及定义名称。' onAction='OnMenuAction' />
+              <button id='btnDeleteZeroQuantityCabinets' label='删除无数量的箱柜' image='TableRowsDelete' screentip='删除无数量的箱柜' supertip='一键扫描当前分类表中顶部汇总行数量为 0 或未填写的箱柜，批量安全删除其汇总行、底表明细块及定义名称。' onAction='OnMenuAction' />
             </menu>
           </splitButton>
           <!-- 箱柜下拉菜单 -->
-          <menu id='menuCabinet' label='箱柜' imageMso='CreateForm' size='large'>
+          <menu id='menuCabinet' label='箱柜' image='CreateForm' size='large'>
             <!-- 1. 新建箱柜按钮 -->
-            <button id='btnNewCabinet' label='新建箱柜' imageMso='CreateForm' onAction='OnMenuAction' />
+            <button id='btnNewCabinet' label='新建箱柜' image='CreateForm' onAction='OnMenuAction' />
             <!-- 2. 新建无明细箱柜按钮 (配置单行表格插入图标) -->
-            <button id='btnNewCabinetNoDetail' label='新建无明细箱柜' imageMso='TableInsert' onAction='OnMenuAction' />
+            <button id='btnNewCabinetNoDetail' label='新建无明细箱柜' image='TableInsert' onAction='OnMenuAction' />
             <!-- 3. 批建箱柜按钮 (配置多项表单批量创建图标) -->
-            <button id='btnBatchNewCabinet' label='批建箱柜' imageMso='CreateFormWithMultipleItems' onAction='OnMenuAction' />
+            <button id='btnBatchNewCabinet' label='批建箱柜' image='CreateFormWithMultipleItems' onAction='OnMenuAction' />
             <!-- 4. 编辑箱柜信息按钮 (使用标准设计编辑图标) -->
-            <button id='btnEditCabinet' label='编辑箱柜信息' imageMso='DesignMode' onAction='OnMenuAction' />
+            <button id='btnEditCabinet' label='编辑箱柜信息' image='DesignMode' onAction='OnMenuAction' />
             <!-- 5. 剪切箱柜按钮 -->
-            <button id='btnCutCabinet' label='剪切箱柜' imageMso='Cut' onAction='OnMenuAction' />
+            <button id='btnCutCabinet' label='剪切箱柜' image='Cut' onAction='OnMenuAction' />
             <!-- 6. 复制箱柜按钮 -->
-            <button id='btnCopyCabinet' label='复制箱柜' imageMso='Copy' onAction='OnMenuAction' />
+            <button id='btnCopyCabinet' label='复制箱柜' image='Copy' onAction='OnMenuAction' />
             <!-- 7. 插入复制的箱柜按钮 -->
-            <button id='btnInsertCopiedCabinet' label='插入复制的箱柜' imageMso='Paste' onAction='OnMenuAction' />
+            <button id='btnInsertCopiedCabinet' label='插入复制的箱柜' image='Paste' onAction='OnMenuAction' />
             <!-- 8. 删除箱柜按钮 -->
-            <button id='btnDeleteCabinet' label='删除箱柜' imageMso='Delete' onAction='OnMenuAction' />
+            <button id='btnDeleteCabinet' label='删除箱柜' image='Delete' onAction='OnMenuAction' />
             <!-- 9. 箱柜调序按钮 (使用标准升序排序图标) -->
-            <button id='btnReorderCabinet' label='箱柜调序' imageMso='SortUp' onAction='OnMenuAction' />
+            <button id='btnReorderCabinet' label='箱柜调序' image='SortUp' onAction='OnMenuAction' />
             <!-- 10. 导入箱柜BOM按钮 -->
-            <button id='btnImportCabinetBOM' label='导入箱柜BOM' imageMso='ImportTextFile' onAction='OnMenuAction' />
+            <button id='btnImportCabinetBOM' label='导入箱柜BOM' image='ImportTextFile' onAction='OnMenuAction' />
             <!-- 11. 智能导入箱柜BOM按钮 (使用标准XML导入图标) -->
-            <button id='btnSmartImportCabinetBOM' label='智能导入箱柜BOM' imageMso='XmlImport' onAction='OnMenuAction' />
+            <button id='btnSmartImportCabinetBOM' label='智能导入箱柜BOM' image='XmlImport' onAction='OnMenuAction' />
             <!-- 12. 推送箱柜至云端系统图库按钮 -->
-            <button id='btnSyncCabinetsToCloudMenu' label='推送到云端箱柜...' imageMso='ExportTextFile' onAction='OnMenuAction' screentip='推送到云端箱柜' supertip='将当前工程所有箱柜提取并直推同步至 DrawCode 云端系统图箱柜库，支持按 2-1 复合序号精准匹配并可选择覆盖。' />
+            <button id='btnSyncCabinetsToCloudMenu' label='推送到云端箱柜...' image='ExportTextFile' onAction='OnMenuAction' screentip='推送到云端箱柜' supertip='将当前工程所有箱柜提取并直推同步至 DrawCode 云端系统图箱柜库，支持按 2-1 复合序号精准匹配并可选择覆盖。' />
           </menu>
         </group>
         <!-- ②录元件 功能分组 -->
         <group id='grpInputComponents' label='②录元件'>
           <!-- 云方案按钮 -->
-          <button id='btnCloudSolution' label='云方案' imageMso='ServerProperties' size='large' onAction='OnMenuAction' />
+          <button id='btnCloudSolution' label='云方案' image='ServerProperties' size='large' onAction='OnMenuAction' />
           <!-- 云物料功能按钮 (SplitButton 支持大图标一键直达与下拉菜单高级项，完整对齐 ExWinner 布局) -->
           <splitButton id='splitCloudMaterial' size='large'>
             <!-- 顶部大图标一键直接触发云物料一体化工作台 -->
-            <button id='btnCloudMaterialMain' label='云物料' imageMso='DatabaseSqlServer' onAction='OnMenuAction' screentip='云物料一体化工作台' supertip='打开集成了物料库、柜体计算器、母排计算器与载流量速查的云物料工作台' />
+            <button id='btnCloudMaterialMain' label='云物料' image='DatabaseSqlServer' onAction='OnMenuAction' screentip='云物料一体化工作台' supertip='打开集成了物料库、柜体计算器、母排计算器与载流量速查的云物料工作台' />
             <!-- 下拉菜单列表 (使用标准SQL企业物料数据库图标) -->
-            <menu id='menuCloudMaterial' label='云物料' imageMso='DatabaseSqlServer'>
+            <menu id='menuCloudMaterial' label='云物料' image='DatabaseSqlServer'>
               <!-- 1. 物料匹配与品牌规则按钮 -->
-              <button id='btnCloudMatchSetting' label='物料匹配与品牌规则...' imageMso='ControlProperties' screentip='物料匹配与品牌规则' supertip='配置元器件型号识别解析管道及品牌优先匹配规则' onAction='OnMenuAction' />
+              <button id='btnCloudMatchSetting' label='物料匹配与品牌规则...' image='ControlProperties' screentip='物料匹配与品牌规则' supertip='配置元器件型号识别解析管道及品牌优先匹配规则' onAction='OnMenuAction' />
               <!-- 2. 在线查价按钮 (电气天下/天工) -->
-              <button id='btnCloudOnlinePriceSearch' label='在线查价 (电气天下/天工)...' imageMso='WebPagePreview' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持一键批量回写' onAction='OnMenuAction' />
+              <button id='btnCloudOnlinePriceSearch' label='在线查价 (电气天下/天工)...' image='WebPagePreview' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持一键批量回写' onAction='OnMenuAction' />
               <!-- 3. 元器件数据管理按钮 -->
-              <button id='btnCloudComponentManage' label='元器件数据管理...' imageMso='TableInsertRowsAbove' screentip='元器件数据管理' supertip='直接在 Excel 中维护和批量管理元器件基础数据' onAction='OnMenuAction' />
+              <button id='btnCloudComponentManage' label='元器件数据管理...' image='TableInsertRowsAbove' screentip='元器件数据管理' supertip='直接在 Excel 中维护和批量管理元器件基础数据' onAction='OnMenuAction' />
               <!-- 4. 选配配套附件按钮 (按用户要求排在最后一项) -->
-              <button id='btnCloudComponentAttachment' label='选配配套附件...' imageMso='AccessFormWizard' screentip='选配配套附件' supertip='打开当前元器件选配配套附件工作台' onAction='OnMenuAction' />
+              <button id='btnCloudComponentAttachment' label='选配配套附件...' image='AccessFormWizard' screentip='选配配套附件' supertip='打开当前元器件选配配套附件工作台' onAction='OnMenuAction' />
             </menu>
           </splitButton>
         </group>
         <!-- ③调价格→ 功能分组 -->
         <group id='grpAdjustPrice' label='③调价格→'>
           <!-- 元件批调下拉菜单 -->
-          <menu id='menuBatchAdjust' label='元件批调' imageMso='AutoSum' size='large'>
+          <menu id='menuBatchAdjust' label='元件批调' image='AutoSum' size='large'>
             <!-- 1. 汇总调价按钮 -->
-            <button id='btnSummaryAdjustPrice' label='汇总调价' imageMso='AutoSum' screentip='汇总调价' supertip='汇总项目元件，快速调改名称、型号、...、价格...' onAction='OnMenuAction' />
+            <button id='btnSummaryAdjustPrice' label='汇总调价' image='AutoSum' screentip='汇总调价' supertip='汇总项目元件，快速调改名称、型号、...、价格...' onAction='OnMenuAction' />
             <!-- 2. 分布调价按钮 -->
-            <button id='btnDistributedAdjustPrice' label='分布调价' imageMso='PivotTableInsert' onAction='OnMenuAction' />
+            <button id='btnDistributedAdjustPrice' label='分布调价' image='PivotTableInsert' onAction='OnMenuAction' />
             <!-- 2.5 总价一键调整按钮 (与费用设定双向联动入口) -->
-            <button id='btnOneKeyAdjustTotalBatch' label='总价一键调整' imageMso='CalculateNow' screentip='总价一键调整' supertip='按目标总价倒推反算，支持元件加价/报出系数与计费区域比例系数按权重联动调整' onAction='OnMenuAction' />
+            <button id='btnOneKeyAdjustTotalBatch' label='总价一键调整' image='CalculateNow' screentip='总价一键调整' supertip='按目标总价倒推反算，支持元件加价/报出系数与计费区域比例系数按权重联动调整' onAction='OnMenuAction' />
             <!-- 4. 一键匹配价格按钮 (使用官方标准箭头选择指针图标) -->
-            <button id='btnAutoMatchPrice' label='一键匹配价格' imageMso='ObjectsSelect' onAction='OnMenuAction' />
+            <button id='btnAutoMatchPrice' label='一键匹配价格' image='ObjectsSelect' onAction='OnMenuAction' />
             <!-- 5. 在线查价按钮 (电气天下/天工矩阵) -->
-            <button id='btnOnlinePriceSearch' label='在线查价 (电气天下/天工)' imageMso='WebPagePreview' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持框选一键静默批量回写与自主选择回填列' onAction='OnMenuAction' />
+            <button id='btnOnlinePriceSearch' label='在线查价 (电气天下/天工)' image='WebPagePreview' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持框选一键静默批量回写与自主选择回填列' onAction='OnMenuAction' />
             <!-- 6. 母排用量一键预估按钮 -->
-            <button id='btnEstimateBusbarUsage' label='母排用量一键预估' imageMso='ChartInsert' onAction='OnMenuAction' />
+            <button id='btnEstimateBusbarUsage' label='母排用量一键预估' image='ChartInsert' onAction='OnMenuAction' />
             <!-- 7. 箱体尺寸一键预估级联菜单 (使用官方标准标尺测量图标) -->
-            <menu id='menuEstimateCabinetSize' label='箱体尺寸一键预估' imageMso='ShowRuler'>
+            <menu id='menuEstimateCabinetSize' label='箱体尺寸一键预估' image='ShowRuler'>
               <!-- 箱体尺寸一键预估子项 (配置标尺测量标准图标) -->
-              <button id='btnEstimateCabinetSizeSub' label='箱体尺寸一键预估' imageMso='ShowRuler' onAction='OnMenuAction' />
+              <button id='btnEstimateCabinetSizeSub' label='箱体尺寸一键预估' image='ShowRuler' onAction='OnMenuAction' />
             </menu>
             <!-- 8. 母排一键改价按钮 -->
-            <button id='btnBusbarBatchPrice' label='母排一键改价' imageMso='TableInsertRowsAbove' onAction='OnMenuAction' />
+            <button id='btnBusbarBatchPrice' label='母排一键改价' image='TableInsertRowsAbove' onAction='OnMenuAction' />
             <!-- 9. 箱体一键改价按钮 (使用标准矩形柜体图标) -->
-            <button id='btnCabinetBatchPrice' label='箱体一键改价' imageMso='ShapeRectangle' onAction='OnMenuAction' />
+            <button id='btnCabinetBatchPrice' label='箱体一键改价' image='ShapeRectangle' onAction='OnMenuAction' />
             <!-- 10. 多方案报价级联菜单 -->
-            <menu id='menuMultiPlanQuote' label='多方案报价' imageMso='FileNew'>
+            <menu id='menuMultiPlanQuote' label='多方案报价' image='FileNew'>
               <!-- 多方案报价子项 (配置多页方案对比标准图标) -->
-              <button id='btnMultiPlanQuoteSub' label='多方案报价' imageMso='MultiplePages' onAction='OnMenuAction' />
+              <button id='btnMultiPlanQuoteSub' label='多方案报价' image='MultiplePages' onAction='OnMenuAction' />
             </menu>
             <!-- 11. 报价智能核验项 (排查同型号价格冲突、公式破坏、AA/AB图纸参数缺失与价格倒挂) -->
-            <button id='btnQuotationCheckSub' label='报价智能核验' imageMso='ReviewAcceptChange' onAction='OnMenuAction' screentip='报价智能核验' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' />
+            <button id='btnQuotationCheckSub' label='报价智能核验' image='ReviewAcceptChange' onAction='OnMenuAction' screentip='报价智能核验' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' />
           </menu>
           <!-- 型号识别(提取极数与电流) 拆分按钮 (主按钮一键直接识别回填，下拉菜单打开设置界面) -->
           <splitButton id='splitModelParamParser' size='large'>
             <!-- 主按钮：点击直接读取已保存规则识别当前选中单列并写回 Excel -->
-            <button id='btnModelParamParser' label='识别极数电流' imageMso='Filter' screentip='识别极数电流' supertip='读取已保存的识别规则，直接对 Excel 当前选中单列源型号执行识别并按工作表固定列写回结果' onAction='OnMenuAction' />
+            <button id='btnModelParamParser' label='识别极数电流' image='Filter' screentip='识别极数电流' supertip='读取已保存的识别规则，直接对 Excel 当前选中单列源型号执行识别并按工作表固定列写回结果' onAction='OnMenuAction' />
             <!-- 下拉菜单：仅保留“设置”项弹出原配置界面 -->
-            <menu id='menuModelParamParser' label='识别极数电流' imageMso='Filter'>
+            <menu id='menuModelParamParser' label='识别极数电流' image='Filter'>
               <!-- 打开原元器件型号参数识别设置界面 -->
-              <button id='btnModelParamParserSettings' label='设置' imageMso='PropertySheet' screentip='型号参数识别设置' supertip='打开元器件型号参数识别设置窗口，配置分类词库、正则规则与白名单并进行沙盒测试' onAction='OnMenuAction' />
+              <button id='btnModelParamParserSettings' label='设置' image='PropertySheet' screentip='型号参数识别设置' supertip='打开元器件型号参数识别设置窗口，配置分类词库、正则规则与白名单并进行沙盒测试' onAction='OnMenuAction' />
             </menu>
           </splitButton>
           <!-- 二次元件组拆分按钮 (主按钮直接生成当前分类，下拉菜单提供绑定二次、当前箱柜、全部分类与生成设置) -->
           <splitButton id='splitComponentGroupRule' size='large'>
             <!-- 主按钮：直接对当前分类表全部箱柜生成二次元件 -->
-            <button id='btnComponentGroupRule' label='生成二次元件' imageMso='TableFormulaDialog' screentip='生成二次元件（当前分类）' supertip='按已保存的二次元件规则管道，立即为当前活动分类表的全部箱柜生成二次元件组并写入套数' onAction='OnMenuAction' />
+            <button id='btnComponentGroupRule' label='生成二次元件' image='TableFormulaDialog' screentip='生成二次元件（当前分类）' supertip='按已保存的二次元件规则管道，立即为当前活动分类表的全部箱柜生成二次元件组并写入套数' onAction='OnMenuAction' />
             <!-- 下拉菜单：绑定二次、范围直达与生成设置 -->
-            <menu id='menuComponentGroupRule' label='生成二次元件选项' imageMso='TableFormulaDialog'>
+            <menu id='menuComponentGroupRule' label='生成二次元件选项' image='TableFormulaDialog'>
               <!-- 1. 绑定二次：独立弹出二次图绑定工作台 (支持分类多选) -->
-              <button id='btnSecondaryDwgBinding' label='绑定二次' imageMso='Folder' screentip='二次图绑定' supertip='打开二次图绑定工作台，支持按分类明细单选或多选绑定二次回路图号到 Excel 第 32 列 (AF)' onAction='OnMenuAction' />
+              <button id='btnSecondaryDwgBinding' label='绑定二次' image='Folder' screentip='二次图绑定' supertip='打开二次图绑定工作台，支持按分类明细单选或多选绑定二次回路图号到 Excel 第 32 列 (AF)' onAction='OnMenuAction' />
               <!-- 2. 仅生成当前箱柜 -->
-              <button id='btnComponentGroupCurrentCabinet' label='仅生成当前箱柜' imageMso='ObjectsSelect' screentip='仅生成当前箱柜' supertip='按已保存的二次元件规则，仅对当前光标所在的单个箱柜生成二次元件组' onAction='OnMenuAction' />
+              <button id='btnComponentGroupCurrentCabinet' label='仅生成当前箱柜' image='ObjectsSelect' screentip='仅生成当前箱柜' supertip='按已保存的二次元件规则，仅对当前光标所在的单个箱柜生成二次元件组' onAction='OnMenuAction' />
               <!-- 3. 生成全部项目分类 -->
-              <button id='btnComponentGroupAllCategories' label='生成全部项目分类' imageMso='GroupOutline' screentip='生成全部项目分类' supertip='按已保存的二次元件规则，遍历当前工程的全部标准分类明细表批量生成二次元件组（执行前弹窗确认）' onAction='OnMenuAction' />
+              <button id='btnComponentGroupAllCategories' label='生成全部项目分类' image='GroupOutline' screentip='生成全部项目分类' supertip='按已保存的二次元件规则，遍历当前工程的全部标准分类明细表批量生成二次元件组（执行前弹窗确认）' onAction='OnMenuAction' />
               <!-- 分割线 -->
               <menuSeparator id='sepComponentGroupSetting' />
               <!-- 4. 生成设置 (弹出原规则管道构建器窗口) -->
-              <button id='btnComponentGroupSetting' label='生成设置' imageMso='ControlProperties' screentip='二次元件生成设置' supertip='打开二次元件组规则管道构建器，配置匹配规则、智能匹配组、列映射及沙盒测试' onAction='OnMenuAction' />
+              <button id='btnComponentGroupSetting' label='生成设置' image='ControlProperties' screentip='二次元件生成设置' supertip='打开二次元件组规则管道构建器，配置匹配规则、智能匹配组、列映射及沙盒测试' onAction='OnMenuAction' />
             </menu>
           </splitButton>
 
           <!-- 智能算料/辅材壳体填写 拆分按钮 (主按钮打开更新当前分类确认小窗，下拉菜单含当前箱柜填写、更新当前/所有分类及设置) -->
           <splitButton id='splitCabinetAuxCalc' size='large'>
             <!-- 主按钮：打开「更新当前分类」参数确认小窗 -->
-            <button id='btnCabinetAuxCalc' label='辅材壳体填写' imageMso='CalculateNow' screentip='辅材壳体填写（更新当前分类）' supertip='打开参数确认小窗，快速核对加点系数、铜价与 PZ30 优先后一键更新当前分类表的全部箱柜' onAction='OnMenuAction' />
+            <button id='btnCabinetAuxCalc' label='辅材壳体填写' image='CalculateNow' screentip='辅材壳体填写（更新当前分类）' supertip='打开参数确认小窗，快速核对加点系数、铜价与 PZ30 优先后一键更新当前分类表的全部箱柜' onAction='OnMenuAction' />
             <!-- 下拉菜单：当前箱柜填写、更新范围直达及原设置界面 -->
-            <menu id='menuCabinetAuxCalc' label='辅材壳体填写选项' imageMso='CalculateNow'>
+            <menu id='menuCabinetAuxCalc' label='辅材壳体填写选项' image='CalculateNow'>
               <!-- 1. 当前箱柜填写：弹出 360x700 伴随式瀑布流小窗 -->
-              <button id='btnCabinetAuxCurrentCabinet' label='当前箱柜填写' imageMso='ObjectsSelect' screentip='当前箱柜填写' supertip='打开 360×700 伴随式瀑布流小窗，随 Excel 鼠标选区联动刷新并一键写入当前箱柜的壳体、铜排、辅材与人工' onAction='OnMenuAction' />
+              <button id='btnCabinetAuxCurrentCabinet' label='当前箱柜填写' image='ObjectsSelect' screentip='当前箱柜填写' supertip='打开 360×700 伴随式瀑布流小窗，随 Excel 鼠标选区联动刷新并一键写入当前箱柜的壳体、铜排、辅材与人工' onAction='OnMenuAction' />
               <!-- 2. 更新当前分类 -->
-              <button id='btnCabinetAuxUpdateCurrent' label='更新当前分类' imageMso='CalculateNow' screentip='更新当前分类' supertip='核对加点系数、铜价与 PZ30 优先后，直接更新当前活动分类表的全部箱柜' onAction='OnMenuAction' />
+              <button id='btnCabinetAuxUpdateCurrent' label='更新当前分类' image='CalculateNow' screentip='更新当前分类' supertip='核对加点系数、铜价与 PZ30 优先后，直接更新当前活动分类表的全部箱柜' onAction='OnMenuAction' />
               <!-- 3. 更新所有分类 -->
-              <button id='btnCabinetAuxUpdateAll' label='更新所有分类' imageMso='GroupOutline' screentip='更新所有分类' supertip='核对加点系数、铜价与 PZ30 优先后，批量更新当前工程所有分类表的全部箱柜' onAction='OnMenuAction' />
+              <button id='btnCabinetAuxUpdateAll' label='更新所有分类' image='GroupOutline' screentip='更新所有分类' supertip='核对加点系数、铜价与 PZ30 优先后，批量更新当前工程所有分类表的全部箱柜' onAction='OnMenuAction' />
               <!-- 分割线 -->
               <menuSeparator id='sepCabinetAuxSetting' />
               <!-- 4. 设置 (弹出原辅材壳体计算中心大界面) -->
-              <button id='btnCabinetAuxSettings' label='设置' imageMso='PropertySheet' screentip='辅材壳体计算设置' supertip='打开完整的智能辅材与壳体计算中心，配置定额规则、铜排/导线参数与全柜报警监控' onAction='OnMenuAction' />
+              <button id='btnCabinetAuxSettings' label='设置' image='PropertySheet' screentip='辅材壳体计算设置' supertip='打开完整的智能辅材与壳体计算中心，配置定额规则、铜排/导线参数与全柜报警监控' onAction='OnMenuAction' />
             </menu>
           </splitButton>
           <!-- 报价核验大图标直达按钮 (全面排查同型号价格冲突、公式破坏、AA/AB图纸参数缺失与价格倒挂) -->
-          <button id='btnQuotationCheck' label='报价核验' imageMso='ReviewAcceptChange' size='large' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
+          <button id='btnQuotationCheck' label='报价核验' image='ReviewAcceptChange' size='large' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
           <!-- 费用设定下拉菜单 (使用 Office 经典会计货币标准图标 AccountingFormat，确保各版本大图标均能正常显现) -->
-          <menu id='menuFeeSetting' label='费用设定' imageMso='AccountingFormat' size='large'>
+          <menu id='menuFeeSetting' label='费用设定' image='AccountingFormat' size='large'>
             <!-- 1. 公式法调费按钮 (对应图二样式与提示) -->
-            <button id='btnFormulaAdjustFee' label='公式法调费' imageMso='Calculator' screentip='公式法调费' supertip='按明细总价，套用公式算成套费(管理费、利润等)。' onAction='OnMenuAction' />
+            <button id='btnFormulaAdjustFee' label='公式法调费' image='Calculator' screentip='公式法调费' supertip='按明细总价，套用公式算成套费(管理费、利润等)。' onAction='OnMenuAction' />
             <!-- 2. 系数法调费按钮 (使用官方标准百分比符号图标) -->
-            <button id='btnCoefficientAdjustFee' label='系数法调费' imageMso='PercentStyle' onAction='OnMenuAction' />
+            <button id='btnCoefficientAdjustFee' label='系数法调费' image='PercentStyle' onAction='OnMenuAction' />
             <!-- 3. 智能算料按钮 -->
-            <button id='btnSmartMaterial' label='智能算料' imageMso='AutoSum' onAction='OnMenuAction' />
+            <button id='btnSmartMaterial' label='智能算料' image='AutoSum' onAction='OnMenuAction' />
             <!-- 4. 费用公式转值按钮 (使用官方标准数值与选择性粘贴图标) -->
-            <button id='btnFormulaToValue' label='费用公式转值' imageMso='PasteSpecialDialog' onAction='OnMenuAction' />
+            <button id='btnFormulaToValue' label='费用公式转值' image='PasteSpecialDialog' onAction='OnMenuAction' />
             <!-- 5. 总价一键调整按钮 (使用官方标准计算器即时重算图标) -->
-            <button id='btnOneKeyAdjustTotal' label='总价一键调整' imageMso='CalculateNow' onAction='OnMenuAction' />
+            <button id='btnOneKeyAdjustTotal' label='总价一键调整' image='CalculateNow' onAction='OnMenuAction' />
             <!-- 6. 总价高级调整按钮 (使用官方高级筛选与调控图标) -->
-            <button id='btnAdvancedAdjustTotal' label='总价高级调整' imageMso='SortAndFilterAdvanced' onAction='OnMenuAction' />
+            <button id='btnAdvancedAdjustTotal' label='总价高级调整' image='SortAndFilterAdvanced' onAction='OnMenuAction' />
             <!-- 默认费用设定子菜单选项 (同样配置 AccountingFormat 图标) -->
-            <button id='btnFeeSettingSub' label='费用设定' imageMso='AccountingFormat' onAction='OnMenuAction' />
+            <button id='btnFeeSettingSub' label='费用设定' image='AccountingFormat' onAction='OnMenuAction' />
           </menu>
           <!-- 撤销/还原下拉菜单 (动态标记撤销与还原内容，不绑定快捷键) -->
-          <menu id='menuUndoRedo' label='撤销/还原' imageMso='Undo' size='large'>
+          <menu id='menuUndoRedo' label='撤销/还原' image='Undo' size='large'>
             <!-- 1. 撤销指令 (动态显示可撤销内容，禁用快捷键) -->
-            <button id='btnUndoAction' getLabel='GetUndoLabel' imageMso='Undo' getScreentip='GetUndoScreentip' getSupertip='GetUndoSupertip' getEnabled='GetUndoEnabled' onAction='OnMenuAction' />
+            <button id='btnUndoAction' getLabel='GetUndoLabel' image='Undo' getScreentip='GetUndoScreentip' getSupertip='GetUndoSupertip' getEnabled='GetUndoEnabled' onAction='OnMenuAction' />
             <!-- 2. 还原/重做指令 (动态显示可还原内容，禁用快捷键) -->
-            <button id='btnRedoAction' getLabel='GetRedoLabel' imageMso='Redo' getScreentip='GetRedoScreentip' getSupertip='GetRedoSupertip' getEnabled='GetRedoEnabled' onAction='OnMenuAction' />
+            <button id='btnRedoAction' getLabel='GetRedoLabel' image='Redo' getScreentip='GetRedoScreentip' getSupertip='GetRedoSupertip' getEnabled='GetRedoEnabled' onAction='OnMenuAction' />
             <!-- 分割线 -->
             <menuSeparator id='sepUndoRedo' />
             <!-- 3. 清空历史记录 -->
-            <button id='btnClearUndoHistory' label='清空撤销历史' imageMso='Delete' screentip='清空撤销历史' supertip='清空当前已记录的全部撤销与重做历史记录' getEnabled='GetClearHistoryEnabled' onAction='OnMenuAction' />
+            <button id='btnClearUndoHistory' label='清空撤销历史' image='Delete' screentip='清空撤销历史' supertip='清空当前已记录的全部撤销与重做历史记录' getEnabled='GetClearHistoryEnabled' onAction='OnMenuAction' />
           </menu>
         </group>
         <!-- ④出报表 功能分组 -->
         <group id='grpExportReports' label='④出报表'>
           <!-- 报价分析大屏 (大图标直达，ECharts 5 全维度绚丽可视化大屏) -->
-          <button id='btnQuoteAnalysis' label='报价分析大屏' imageMso='ChartInsert' size='large' screentip='报价全景分析大屏' supertip='基于 ECharts 5 绚丽呈现工程报价全貌，包含成本结构双环旭日图、箱柜玫瑰图、价值排布帕累托分析、元器件树图及动态利润测算模拟器' onAction='OnMenuAction' />
+          <button id='btnQuoteAnalysis' label='报价分析大屏' image='ChartInsert' size='large' screentip='报价全景分析大屏' supertip='基于 ECharts 5 绚丽呈现工程报价全貌，包含成本结构双环旭日图、箱柜玫瑰图、价值排布帕累托分析、元器件树图及动态利润测算模拟器' onAction='OnMenuAction' />
           <!-- 标书报表下拉菜单 (使用官方标准报表与打印预览图标，支持多级级联导出) -->
-          <menu id='menuTenderReport' label='标书报表' imageMso='FilePrintPreview' size='large'>
+          <menu id='menuTenderReport' label='标书报表' image='FilePrintPreview' size='large'>
             <!-- 甲方投标报表 级联子菜单 -->
-            <menu id='menuPartyAReport' label='甲方投标报表' imageMso='FileSaveAsExcelXlsx'>
+            <menu id='menuPartyAReport' label='甲方投标报表' image='FileSaveAsExcelXlsx'>
               <!-- 常规样式报表 (核心实施项，使用官方标准电子表格图标) -->
-              <button id='btnReportRegular' label='常规样式报表' imageMso='TableExcelSpreadsheetInsert' onAction='OnMenuAction' screentip='常规样式报表' supertip='生成标准甲方商务投标报表，包含《封面》、《屏柜汇总表》及《屏柜分项表》' />
+              <button id='btnReportRegular' label='常规样式报表' image='TableExcelSpreadsheetInsert' onAction='OnMenuAction' screentip='常规样式报表' supertip='生成标准甲方商务投标报表，包含《封面》、《屏柜汇总表》及《屏柜分项表》' />
               <!-- 用户定制报表 (暂未配置模板) -->
-              <button id='btnReportCustomUser' label='用户定制报表' imageMso='FileNew' enabled='false' onAction='OnMenuAction' />
+              <button id='btnReportCustomUser' label='用户定制报表' image='FileNew' enabled='false' onAction='OnMenuAction' />
             </menu>
           </menu>
           <!-- 材料统计下拉菜单 -->
-          <menu id='menuMaterialStat' label='材料统计' imageMso='ChartInsert' size='large'>
+          <menu id='menuMaterialStat' label='材料统计' image='ChartInsert' size='large'>
             <!-- 材料统计项 (配置图表插入统计图标) -->
-            <button id='btnMaterialStatSub' label='材料统计' imageMso='ChartInsert' onAction='OnMenuAction' />
+            <button id='btnMaterialStatSub' label='材料统计' image='ChartInsert' onAction='OnMenuAction' />
             <!-- 领料清单项 (基于采购清单生成成套设备装配领料单) -->
-            <button id='btnPickListSub' label='领料清单' imageMso='CreateForm' onAction='OnMenuAction' screentip='导出装配领料单' supertip='直接基于现有【采购清单】及其 J 列库存标记，快速生成成套设备装配领料单' />
+            <button id='btnPickListSub' label='领料清单' image='CreateForm' onAction='OnMenuAction' screentip='导出装配领料单' supertip='直接基于现有【采购清单】及其 J 列库存标记，快速生成成套设备装配领料单' />
             <!-- 人工清单项 (基于各分类表明细生成成套设备装配人工清单，使用标准人员信息图标 GroupPersonalInfo) -->
-            <button id='btnLaborListSub' label='人工清单' imageMso='GroupPersonalInfo' onAction='OnMenuAction' screentip='导出装配人工清单' supertip='基于各分类表明细中箱柜台套与人工费，一键导出成套设备制作与装配人工清单' />
+            <button id='btnLaborListSub' label='人工清单' image='GroupPersonalInfo' onAction='OnMenuAction' screentip='导出装配人工清单' supertip='基于各分类表明细中箱柜台套与人工费，一键导出成套设备制作与装配人工清单' />
             <!-- 成品交接单项 (基于各分类表明细中箱柜台套、型号、主进线电流及防护等级生成成品交接单，使用标准交付图标) -->
-            <button id='btnFinishedHandoverSub' label='成品交接单' imageMso='FileSendMenu' onAction='OnMenuAction' screentip='生成成品交接单' supertip='基于各分类表明细中的箱柜台套、型号、主进线开关整定电流及防护等级，一键生成成品出厂交接单' />
+            <button id='btnFinishedHandoverSub' label='成品交接单' image='FileSendMenu' onAction='OnMenuAction' screentip='生成成品交接单' supertip='基于各分类表明细中的箱柜台套、型号、主进线开关整定电流及防护等级，一键生成成品出厂交接单' />
             <!-- 尺寸安装方式项 (基于各分类表明细中箱柜台套、外形尺寸与安装方式生成尺寸安装方式表，使用标准标尺测量图标 ShowRuler) -->
-            <button id='btnDimensionsInstallModeSub' label='尺寸安装方式' imageMso='ShowRuler' onAction='OnMenuAction' screentip='生成尺寸安装方式表' supertip='基于各分类表明细中的箱柜台套、外形尺寸(宽高深)与安装方式，一键生成尺寸安装方式表' />
+            <button id='btnDimensionsInstallModeSub' label='尺寸安装方式' image='ShowRuler' onAction='OnMenuAction' screentip='生成尺寸安装方式表' supertip='基于各分类表明细中的箱柜台套、外形尺寸(宽高深)与安装方式，一键生成尺寸安装方式表' />
             <!-- 门板标签项 (统计所选分类明细中绑定元件组的门板标签，生成 9x41 标签打印页及数量汇总表) -->
-            <button id='btnDoorLabelsSub' label='门板标签' imageMso='TagMarkComplete' onAction='OnMenuAction' screentip='统计门板标签' supertip='统计所选分类明细中绑定二次方案的元件组门板标签（乘以数量），并在最后一页生成 9x41标签 排版与统计表' />
+            <button id='btnDoorLabelsSub' label='门板标签' image='TagMarkComplete' onAction='OnMenuAction' screentip='统计门板标签' supertip='统计所选分类明细中绑定二次方案的元件组门板标签（乘以数量），并在最后一页生成 9x41标签 排版与统计表' />
             <!-- 二次元器件汇总项 (展开所选分类明细中绑定元件组的二次方案子 BOM，生成二次元器件汇总采购表) -->
-            <button id='btnSecondaryComponentsSub' label='二次元器件汇总' imageMso='TableSelectAll' onAction='OnMenuAction' screentip='二次元器件汇总' supertip='统计所选分类明细中绑定二次方案的元件组内全部子元器件（乘以台数与套数），并在最后一页生成【二次元器件汇总】工作表' />
+            <button id='btnSecondaryComponentsSub' label='二次元器件汇总' image='TableSelectAll' onAction='OnMenuAction' screentip='二次元器件汇总' supertip='统计所选分类明细中绑定二次方案的元件组内全部子元器件（乘以台数与套数），并在最后一页生成【二次元器件汇总】工作表' />
           </menu>
         </group>
         <!-- 辅助项 功能分组 -->
@@ -295,55 +341,55 @@ namespace ExcelAddInDemo
           <!-- 聚光灯复合分割按钮 (快速开关 + 样式设置与模式选择菜单) -->
           <splitButton id='splitSpotlight' size='large'>
             <!-- 上半部主按钮：快速开启/关闭聚光灯 (使用官方标准荧光高亮图标) -->
-            <toggleButton id='btnToggleSpotlight' label='聚光灯' imageMso='ReviewHighlightChanges' getPressed='GetSpotlightPressed' onAction='OnSpotlightAction' screentip='行列聚光灯 (Ctrl+Alt+L)' supertip='点击快速开启/关闭聚光灯。以半透明柔和色彩高亮选中单元格所在行与列，无损Excel撤销重做(Ctrl+Z)且零文件修改' />
+            <toggleButton id='btnToggleSpotlight' label='聚光灯' image='ReviewHighlightChanges' getPressed='GetSpotlightPressed' onAction='OnSpotlightAction' screentip='行列聚光灯 (Ctrl+Alt+L)' supertip='点击快速开启/关闭聚光灯。以半透明柔和色彩高亮选中单元格所在行与列，无损Excel撤销重做(Ctrl+Z)且零文件修改' />
             <!-- 下半部下拉菜单：模式切换与个性化外观设置 (配置属性设置图标) -->
-            <menu id='menuSpotlightOptions' itemSize='normal' imageMso='PropertySheet'>
-              <button id='btnSpotlightSettings' label='⚙️ 聚光灯设置...' imageMso='PropertySheet' onAction='OnMenuAction' screentip='聚光灯外观设置' supertip='打开聚光灯设置面板，自定义颜色、透明度、模式及活动单元格镂空效果' />
+            <menu id='menuSpotlightOptions' itemSize='normal' image='PropertySheet'>
+              <button id='btnSpotlightSettings' label='⚙️ 聚光灯设置...' image='PropertySheet' onAction='OnMenuAction' screentip='聚光灯外观设置' supertip='打开聚光灯设置面板，自定义颜色、透明度、模式及活动单元格镂空效果' />
               <!-- 高亮模式分割线 -->
               <menuSeparator id='sepSpotlightModes' title='高亮模式' />
               <!-- 十字高亮模式 (使用官方标准交叉表交叉十字图标) -->
-              <button id='btnSpotlightModeCross' label='十字高亮 (行+列)' imageMso='QueryCrosstab' onAction='OnMenuAction' />
-              <button id='btnSpotlightModeRow' label='仅高亮当前行' imageMso='TableRowSelect' onAction='OnMenuAction' />
-              <button id='btnSpotlightModeCol' label='仅高亮当前列' imageMso='TableColumnSelect' onAction='OnMenuAction' />
+              <button id='btnSpotlightModeCross' label='十字高亮 (行+列)' image='QueryCrosstab' onAction='OnMenuAction' />
+              <button id='btnSpotlightModeRow' label='仅高亮当前行' image='TableRowSelect' onAction='OnMenuAction' />
+              <button id='btnSpotlightModeCol' label='仅高亮当前列' image='TableColumnSelect' onAction='OnMenuAction' />
             </menu>
           </splitButton>
           <!-- 修复功能拆分按钮 (大图标一键修复当前活动表分类，下拉菜单选择修复全部) -->
           <splitButton id='splitRepairDefinedNames' size='large'>
             <!-- 主按钮：点击直接修复当前活动表分类并对齐项目信息表 -->
-            <button id='btnRepairCurrentCategory' label='修复' imageMso='AutoCorrect' onAction='OnMenuAction' screentip='修复当前活动分类表' supertip='一键检查并修复当前活动分类表中的箱柜定义名称(Cab_Sum/Det/Subsum/Tolsum)、双向超链接、底部明细元器件行计算公式(A/G/H/J/K列)与小计总计公式，并深度对齐项目信息表' />
+            <button id='btnRepairCurrentCategory' label='修复' image='AutoCorrect' onAction='OnMenuAction' screentip='修复当前活动分类表' supertip='一键检查并修复当前活动分类表中的箱柜定义名称(Cab_Sum/Det/Subsum/Tolsum)、双向超链接、底部明细元器件行计算公式(A/G/H/J/K列)与小计总计公式，并深度对齐项目信息表' />
             <!-- 下拉菜单：提供当前分类表与全量分类表修复选项 -->
-            <menu id='menuRepairDefinedNames' label='修复选项' imageMso='AutoCorrect'>
-              <button id='btnRepairCurrentCategorySub' label='修复当前分类表' imageMso='AutoCorrect' onAction='OnMenuAction' screentip='修复当前分类表' supertip='仅对当前处于活动状态的分类明细表执行箱柜拓扑校准与公式自愈，并深度对齐项目信息表' />
-              <button id='btnRepairAllCategories' label='修复全部' imageMso='ReviewAcceptChange' onAction='OnMenuAction' screentip='修复全部 (所有分类表)' supertip='全面检查并修复当前工作簿中的所有分类表，深度对齐【项目信息】主表与各个分类表的汇总映射、公式体系及双向超链接，并全量清理失效死链' />
+            <menu id='menuRepairDefinedNames' label='修复选项' image='AutoCorrect'>
+              <button id='btnRepairCurrentCategorySub' label='修复当前分类表' image='AutoCorrect' onAction='OnMenuAction' screentip='修复当前分类表' supertip='仅对当前处于活动状态的分类明细表执行箱柜拓扑校准与公式自愈，并深度对齐项目信息表' />
+              <button id='btnRepairAllCategories' label='修复全部' image='ReviewAcceptChange' onAction='OnMenuAction' screentip='修复全部 (所有分类表)' supertip='全面检查并修复当前工作簿中的所有分类表，深度对齐【项目信息】主表与各个分类表的汇总映射、公式体系及双向超链接，并全量清理失效死链' />
             </menu>
           </splitButton>
           <!-- AutoCAD 5:5 均等分屏按钮 -->
-          <button id='btnToggleCadTaskPane' label='CAD分屏' imageMso='ViewSideBySide' size='large' screentip='AutoCAD 5:5 均等分屏' supertip='一键将当前 Excel 与 AutoCAD 在屏幕上 5:5 均等并排排列，再次点击还原 Excel 全屏最大化' onAction='OnMenuAction' />
+          <button id='btnToggleCadTaskPane' label='CAD分屏' image='ViewSideBySide' size='large' screentip='AutoCAD 5:5 均等分屏' supertip='一键将当前 Excel 与 AutoCAD 在屏幕上 5:5 均等并排排列，再次点击还原 Excel 全屏最大化' onAction='OnMenuAction' />
           <!-- 联动CAD夹点显示切换按钮 -->
-          <toggleButton id='btnToggleCadSync' label='联动CAD' imageMso='SelectionPane' size='large' getPressed='GetCadSyncPressed' onAction='OnCadSyncAction' screentip='联动AutoCAD夹点' supertip='选中行时自动读取AA列句柄，在AutoCAD中即时高亮并激活夹点显示' />
+          <toggleButton id='btnToggleCadSync' label='联动CAD' image='SelectionPane' size='large' getPressed='GetCadSyncPressed' onAction='OnCadSyncAction' screentip='联动AutoCAD夹点' supertip='选中行时自动读取AA列句柄，在AutoCAD中即时高亮并激活夹点显示' />
           <!-- 右键菜单模式切换按钮 (按下高亮=业务专属右键菜单，弹起=Excel原生右键菜单) -->
-          <toggleButton id='btnToggleContextMenuMode' label='右键菜单模式' imageMso='ControlsGallery' size='large' getPressed='GetContextMenuModePressed' onAction='OnContextMenuModeAction' screentip='切换右键菜单模式' supertip='按下高亮启用【业务专属右键菜单】，弹起切换为【Excel 原生右键菜单】' />
+          <toggleButton id='btnToggleContextMenuMode' label='右键菜单模式' image='ControlsGallery' size='large' getPressed='GetContextMenuModePressed' onAction='OnContextMenuModeAction' screentip='切换右键菜单模式' supertip='按下高亮启用【业务专属右键菜单】，弹起切换为【Excel 原生右键菜单】' />
           <!-- 项目工具下拉菜单 (使用标准工具箱图标 ControlToolboxOutlook，解决大图标空白问题) -->
-          <menu id='menuProjectTools' label='项目工具' imageMso='ControlToolboxOutlook' size='large'>
+          <menu id='menuProjectTools' label='项目工具' image='ControlToolboxOutlook' size='large'>
             <!-- 修复当前分类表项 (在项目工具下拉菜单中同步提供快捷入口) -->
-            <button id='btnRepairCurrentInTools' label='修复当前分类表' imageMso='AutoCorrect' onAction='OnMenuAction' screentip='修复当前分类表' supertip='仅对当前处于活动状态的分类明细表执行箱柜拓扑校准与公式自愈，并深度对齐项目信息表' />
+            <button id='btnRepairCurrentInTools' label='修复当前分类表' image='AutoCorrect' onAction='OnMenuAction' screentip='修复当前分类表' supertip='仅对当前处于活动状态的分类明细表执行箱柜拓扑校准与公式自愈，并深度对齐项目信息表' />
             <!-- 修复全部项 (在项目工具下拉菜单中同步提供快捷入口) -->
-            <button id='btnRepairAllInTools' label='修复全部' imageMso='ReviewAcceptChange' onAction='OnMenuAction' screentip='修复全部 (所有分类表)' supertip='全面检查并修复当前工作簿中的所有分类表，深度对齐【项目信息】主表与各个分类表' />
+            <button id='btnRepairAllInTools' label='修复全部' image='ReviewAcceptChange' onAction='OnMenuAction' screentip='修复全部 (所有分类表)' supertip='全面检查并修复当前工作簿中的所有分类表，深度对齐【项目信息】主表与各个分类表' />
             <!-- 母排铜排计算按钮 (根据W列电流与X列极数计算并插入明细行) -->
-            <button id='btnCopperBusbarCalc' label='母排铜排计算' imageMso='ChartInsert' screentip='母排铜排智能计算' supertip='根据W列电流与X列级数智能计算各箱柜主母排与分支排用量，一键安全插入元器件明细行' onAction='OnMenuAction' />
+            <button id='btnCopperBusbarCalc' label='母排铜排计算' image='ChartInsert' screentip='母排铜排智能计算' supertip='根据W列电流与X列级数智能计算各箱柜主母排与分支排用量，一键安全插入元器件明细行' onAction='OnMenuAction' />
             <!-- 智能输入按钮 -->
-            <button id='btnSmartInput' label='智能输入' imageMso='SmartArtInsert' screentip='智能输入' supertip='配置元器件去重词库与C列输入智能联动选项' onAction='OnMenuAction' />
+            <button id='btnSmartInput' label='智能输入' image='SmartArtInsert' screentip='智能输入' supertip='配置元器件去重词库与C列输入智能联动选项' onAction='OnMenuAction' />
             <!-- 三箱型号添写按钮 (使用标准属性规则图标 ControlProperties) -->
-            <button id='btnCabinetModelPipeline' label='三箱型号添写' imageMso='ControlProperties' screentip='三箱型号添写' supertip='根据箱体高度、深度及内部元器件特征，在管道中智能推导并批量添写三箱型号(PZ30/JXF/XL-21/ATS等)' onAction='OnMenuAction' />
+            <button id='btnCabinetModelPipeline' label='三箱型号添写' image='ControlProperties' screentip='三箱型号添写' supertip='根据箱体高度、深度及内部元器件特征，在管道中智能推导并批量添写三箱型号(PZ30/JXF/XL-21/ATS等)' onAction='OnMenuAction' />
             <!-- 报价智能核验按钮 -->
-            <button id='btnQuotationCheckTools' label='报价智能核验' imageMso='ReviewAcceptChange' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
+            <button id='btnQuotationCheckTools' label='报价智能核验' image='ReviewAcceptChange' screentip='报价智能核验与防错' supertip='全面排查全表同型号价格冲突、公式覆写破坏、面价漏填、AA/AB图纸参数缺失及价格倒挂，支持一键自愈修复' onAction='OnMenuAction' />
             <!-- 图纸参数匹配按钮 (元器件图纸参数匹配 200x800 伴随式侧边浮窗) -->
-            <button id='btnComponentParamMatch' label='图纸参数匹配' imageMso='ShapesInsertGallery' screentip='图纸参数匹配' supertip='打开元器件图纸参数匹配伴随式侧边浮窗，浏览或自动扫描DWG图纸几何尺寸与安装进深并回写' onAction='OnMenuAction' />
+            <button id='btnComponentParamMatch' label='图纸参数匹配' image='ShapesInsertGallery' screentip='图纸参数匹配' supertip='打开元器件图纸参数匹配伴随式侧边浮窗，浏览或自动扫描DWG图纸几何尺寸与安装进深并回写' onAction='OnMenuAction' />
             <!-- 跨表查找按钮 (支持多工作簿/多表/行列区域查找及按列展示跳转) -->
-            <button id='btnCrossSheetFind' label='跨表查找' imageMso='FindDialog' screentip='跨表查找' supertip='支持同时选择多个已打开工作簿、本地文件或文件夹，按表/列/行/区域查找内容，自定义列列出结果并一键跳转查看' onAction='OnMenuAction' />
+            <button id='btnCrossSheetFind' label='跨表查找' image='FindDialog' screentip='跨表查找' supertip='支持同时选择多个已打开工作簿、本地文件或文件夹，按表/列/行/区域查找内容，自定义列列出结果并一键跳转查看' onAction='OnMenuAction' />
           </menu>
           <!-- 设置按钮 (使用标准应用程序选项齿轮图标 ApplicationOptionsDialog，彻底解决大图标空白) -->
-          <button id='btnSettings' label='设置' imageMso='ApplicationOptionsDialog' size='large' onAction='OnMenuAction' />
+          <button id='btnSettings' label='设置' image='ApplicationOptionsDialog' size='large' onAction='OnMenuAction' />
         </group>
       </tab>
     </tabs>
