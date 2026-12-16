@@ -197,6 +197,12 @@ namespace ExcelAddInDemo.Forms
                             var saveCfg = JsonSerializer.Deserialize<ComponentMatchFilterConfig>(saveCfgProp.GetRawText(), JsonOptions);
                             if (saveCfg != null)
                             {
+                                // 若设置弹窗未显式提交 autoShowAttachments，则保留磁盘中已持久化的附件弹窗开关状态
+                                if (!saveCfgProp.TryGetProperty("autoShowAttachments", out _))
+                                {
+                                    var existingCfg = _controller.LoadConfig();
+                                    saveCfg.AutoShowAttachments = existingCfg.AutoShowAttachments;
+                                }
                                 // 持久化保存配置至本地磁盘
                                 _controller.SaveConfig(saveCfg);
                                 // 同步热刷新物料匹配浮窗配置 (使多品牌与搜索设置即时生效)
@@ -217,6 +223,12 @@ namespace ExcelAddInDemo.Forms
                             var autoSaveCfg = JsonSerializer.Deserialize<ComponentMatchFilterConfig>(autoSaveCfgProp.GetRawText(), JsonOptions);
                             if (autoSaveCfg != null)
                             {
+                                // 若设置弹窗未显式提交 autoShowAttachments，则保留磁盘中已持久化的附件弹窗开关状态
+                                if (!autoSaveCfgProp.TryGetProperty("autoShowAttachments", out _))
+                                {
+                                    var existingCfg = _controller.LoadConfig();
+                                    autoSaveCfg.AutoShowAttachments = existingCfg.AutoShowAttachments;
+                                }
                                 // 持久化保存配置至本地磁盘
                                 _controller.SaveConfig(autoSaveCfg);
                                 // 同步热刷新物料匹配浮窗配置

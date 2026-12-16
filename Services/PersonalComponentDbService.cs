@@ -209,6 +209,7 @@ namespace ExcelAddInDemo.Services
                             param2      TEXT,
                             order_number TEXT,
                             current     INTEGER,
+                            frame_current INTEGER,
                             poles       TEXT,
                             tripping    TEXT,
                             ics         TEXT,
@@ -432,6 +433,15 @@ namespace ExcelAddInDemo.Services
                     alterIcsCmd.ExecuteNonQuery();
                     LogHelper.WriteLog("[PersonalDb] 成功为 components 表追加 ics 分断能力列");
                 }
+
+                // 若缺少 frame_current 壳架电流列，执行热迁移追加
+                if (!existingCols.Contains("frame_current"))
+                {
+                    // 执行追加壳架电流整型列指令
+                    using var alterFrameCmd = new SQLiteCommand("ALTER TABLE components ADD COLUMN frame_current INTEGER;", conn); // --硬编码: 迁移DDL--
+                    alterFrameCmd.ExecuteNonQuery();
+                    LogHelper.WriteLog("[PersonalDb] 成功为 components 表追加 frame_current 壳架电流列");
+                }
             }
             catch (Exception ex)
             {
@@ -596,7 +606,7 @@ namespace ExcelAddInDemo.Services
 
                     // 构建 SQL 基础查询
                     var sb = new StringBuilder(@"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
                         FROM components 
                         WHERE 1=1 
                     "); // --硬编码-- 查询字段列表
@@ -707,7 +717,7 @@ namespace ExcelAddInDemo.Services
 
                     // 构建查询
                     var sb = new StringBuilder(@"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
                         FROM components 
                         WHERE 1=1 
                     ");
@@ -823,7 +833,7 @@ namespace ExcelAddInDemo.Services
                     if (result.Count == 0 && !string.IsNullOrWhiteSpace(searchKeyword))
                     {
                         var fallbackSb = new StringBuilder(@"
-                            SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
+                            SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
                             FROM components 
                             WHERE 1=1 
                         ");
@@ -945,7 +955,7 @@ namespace ExcelAddInDemo.Services
                     conn.Open();
                     // 构造查询语句，严格精确匹配品牌与型号规格 (不区分大小写)
                     string sql = @"
-                        SELECT id, brand, original_id, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
+                        SELECT id, brand, original_id, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
                         FROM components 
                         WHERE UPPER(TRIM(brand)) = UPPER(TRIM(@brand)) 
                           AND UPPER(TRIM(model)) = UPPER(TRIM(@model)) 
@@ -976,7 +986,9 @@ namespace ExcelAddInDemo.Services
                             // 映射订货号字段
                             OrderNumber = Convert.ToString(reader["order_number"]),
                             // 映射 Ics 分断能力字段
-                            Ics = Convert.ToString(reader["ics"])
+                            Ics = Convert.ToString(reader["ics"]),
+                            // 映射壳架电流字段
+                            FrameCurrent = reader["frame_current"] == DBNull.Value ? null : Convert.ToInt32(reader["frame_current"])
                         };
                     }
                 }
@@ -1011,8 +1023,8 @@ namespace ExcelAddInDemo.Services
                     using var trans = conn.BeginTransaction();
 
                     string insertSql = @"
-                        INSERT INTO components (brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, created_at, updated_at) 
-                        VALUES (@brand, @name, @model, @price, @remark, @param1, @param2, @current, @poles, @tripping, @order_number, @ics, @created_at, @updated_at);
+                        INSERT INTO components (brand, name, model, price, remark, param1, param2, current, frame_current, poles, tripping, order_number, ics, created_at, updated_at) 
+                        VALUES (@brand, @name, @model, @price, @remark, @param1, @param2, @current, @frame_current, @poles, @tripping, @order_number, @ics, @created_at, @updated_at);
                         SELECT last_insert_rowid();
                     ";
 
@@ -1043,6 +1055,8 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@param1", req.Param1 ?? string.Empty);
                         cmd.Parameters.AddWithValue("@param2", req.Param2 ?? string.Empty);
                         cmd.Parameters.AddWithValue("@current", (object?)req.Current ?? DBNull.Value);
+                        // 绑定壳架电流整型参数
+                        cmd.Parameters.AddWithValue("@frame_current", (object?)req.FrameCurrent ?? DBNull.Value);
                         cmd.Parameters.AddWithValue("@poles", req.Poles ?? string.Empty);
                         cmd.Parameters.AddWithValue("@tripping", req.Tripping ?? string.Empty);
                         // 绑定订货号参数
@@ -1066,6 +1080,8 @@ namespace ExcelAddInDemo.Services
                             Param1 = req.Param1,
                             Param2 = req.Param2,
                             Current = req.Current,
+                            // 填充返回的壳架电流
+                            FrameCurrent = req.FrameCurrent,
                             Poles = req.Poles,
                             Tripping = req.Tripping,
                             // 填充返回的订货号
@@ -1116,6 +1132,7 @@ namespace ExcelAddInDemo.Services
                             param1 = @param1,
                             param2 = @param2,
                             current = @current,
+                            frame_current = @frame_current,
                             poles = @poles,
                             tripping = @tripping,
                             order_number = @order_number,
@@ -1138,6 +1155,8 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@param1", req.Param1 ?? string.Empty);
                         cmd.Parameters.AddWithValue("@param2", req.Param2 ?? string.Empty);
                         cmd.Parameters.AddWithValue("@current", (object?)req.Current ?? DBNull.Value);
+                        // 绑定壳架电流整型参数
+                        cmd.Parameters.AddWithValue("@frame_current", (object?)req.FrameCurrent ?? DBNull.Value);
                         cmd.Parameters.AddWithValue("@poles", req.Poles ?? string.Empty);
                         cmd.Parameters.AddWithValue("@tripping", req.Tripping ?? string.Empty);
                         // 绑定更新订货号参数
@@ -1219,7 +1238,7 @@ namespace ExcelAddInDemo.Services
 
                     // 新规范: 附件标记从扩展参数1移至极数(poles) --硬编码: 附件标识--
                     string sql = @"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
                         FROM components 
                         WHERE brand = @brand AND poles = '附件' 
                         ORDER BY id DESC;
@@ -1299,7 +1318,9 @@ namespace ExcelAddInDemo.Services
                 // 提取订货号 (若字段存在)
                 OrderNumber = reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : string.Empty,
                 // 提取 Ics 分断能力 (若字段存在)
-                Ics = reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : string.Empty
+                Ics = reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : string.Empty,
+                // 提取壳架电流整型值 (若字段存在)
+                FrameCurrent = reader.FieldCount > 13 && !reader.IsDBNull(13) ? (int?)reader.GetInt32(13) : null
             };
         }
 

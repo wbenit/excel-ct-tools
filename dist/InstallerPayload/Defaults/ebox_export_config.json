@@ -18,7 +18,7 @@
   "ModelTextLayerName": "壳体",
   "IdTextLayerName": "1",
   "CustomHoleDwgDir": "D:\\CAD_Lib\\CustomHoles",
-  "SmFilePath": "E:\\BaiduNetdiskWorkspace\\BaseData\\新库\\说明.dwg",
+  "SmFilePath": "E:\\BaiduNetdiskWorkspace\\BaseData\\图集\\说明\\说明.dwg",
   "GroupDefinitions": {
     "圆2": [
       "2"

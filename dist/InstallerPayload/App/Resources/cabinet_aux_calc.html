@@ -967,6 +967,66 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
+      /* 加宽 BOM 型号自动联想下拉选择框宽度，避免长型号被截断 */
+      .bom-model-autocomplete-popper {
+        width: 480px !important;
+        max-width: 90vw !important;
+      }
+      /* BOM 表格型号联想下拉建议项弹性布局 */
+      .bom-auto-sug-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        padding: 4px 0;
+        overflow: hidden;
+      }
+      /* 下拉建议项左侧：型号与品牌标签 */
+      .bom-auto-sug-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow: hidden;
+        flex: 1;
+        min-width: 0;
+      }
+      /* 下拉建议项型号文本样式 */
+      .bom-auto-sug-model {
+        font-weight: 600;
+        color: #1e293b;
+        font-family: monospace;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      /* 下拉建议项品牌标签样式 */
+      .bom-auto-sug-tag {
+        font-size: 11px;
+        height: 18px;
+        line-height: 18px;
+        padding: 0 4px;
+        flex-shrink: 0;
+      }
+      /* 下拉建议项右侧：单价与单位 */
+      .bom-auto-sug-right {
+        text-align: right;
+        margin-left: 8px;
+        flex-shrink: 0;
+      }
+      /* 下拉建议项单价高亮（主色调 #009688） */
+      .bom-auto-sug-price {
+        color: #009688;
+        font-weight: 600;
+        font-family: monospace;
+        font-size: 12px;
+      }
+      /* 下拉建议项单位文本 */
+      .bom-auto-sug-unit {
+        color: #94a3b8;
+        font-size: 11px;
+        margin-left: 2px;
+      }
     </style>
   </head>
 
@@ -2048,6 +2108,19 @@
                   <template #default="scope">
                     <span style="color: #059669; font-weight: 600"
                       >{{ scope.row.totalWireLength }} 米</span
+                    >
+                  </template>
+                </el-table-column>
+                <!-- 单套元器件材料总价列（与写入 M 列口径一致） -->
+                <el-table-column
+                  prop="singleMaterialCost"
+                  label="单套元件"
+                  width="95"
+                  align="right"
+                >
+                  <template #default="scope">
+                    <span style="font-weight: 600; color: #0f766e"
+                      >¥ {{ scope.row.singleMaterialCost ?? 0 }}</span
                     >
                   </template>
                 </el-table-column>
@@ -5485,21 +5558,48 @@
                     </td>
                     <!-- 元件名称单元格 -->
                     <td>
-                      <!-- 元件名称输入框 -->
+                      <!-- 元件名称输入框，变更时触发本地物料库唯一匹配自动填充 -->
                       <el-input
                         v-model="item.name"
                         size="small"
                         placeholder="元件名称"
+                        @change="onBomItemNameChange(item)"
                       ></el-input>
                     </td>
                     <!-- 型号规格单元格 -->
                     <td>
-                      <!-- 型号规格输入框 -->
-                      <el-input
+                      <!-- 型号规格智能联想输入框：按元件名称筛选库中型号并级联回填参数 -->
+                      <el-autocomplete
                         v-model="item.model"
+                        :fetch-suggestions="(qs, cb) => queryModelSuggestions(qs, cb, item)"
+                        placeholder="型号规格(自动联想)"
                         size="small"
-                        placeholder="型号规格"
-                      ></el-input>
+                        style="width: 100%"
+                        popper-class="bom-model-autocomplete-popper"
+                        @select="(sel) => onSelectModelSuggestion(sel, item)"
+                        trigger-on-focus
+                        clearable
+                      >
+                        <!-- 下拉候选项模板：展示型号、品牌、参考单价与单位 -->
+                        <template #default="{ item: sug }">
+                          <div class="bom-auto-sug-item">
+                            <div class="bom-auto-sug-left">
+                              <span class="bom-auto-sug-model">{{ sug.model }}</span>
+                              <el-tag
+                                v-if="sug.brand"
+                                size="small"
+                                type="info"
+                                effect="plain"
+                                class="bom-auto-sug-tag"
+                              >{{ sug.brand }}</el-tag>
+                            </div>
+                            <div class="bom-auto-sug-right">
+                              <span class="bom-auto-sug-price">¥{{ (Number(sug.price ?? sug.quotePrice) || 0).toFixed(2) }}</span>
+                              <span class="bom-auto-sug-unit">/{{ sug.unit || '只' }}</span>
+                            </div>
+                          </div>
+                        </template>
+                      </el-autocomplete>
                     </td>
                     <!-- 分类选择/输入单元格（保留手动输入自定义分类） -->
                     <td>
@@ -7769,6 +7869,10 @@
           const materialLoading = ref(false);
           // 本地物料库检索结果数据集合
           const materialSearchResults = ref([]);
+          // 全量本地物料库缓存集合 (供 BOM 行内型号规格智能联想使用)
+          const allMaterialList = ref([]);
+          // 全量本地物料库是否已加载标志
+          const isAllMaterialsLoaded = ref(false);
 
           // 动态计算当前编辑方案的二次 BOM 材料费小计
           const secBomMaterialSubtotal = computed(() => {
@@ -9492,6 +9596,11 @@
                 materialLoading.value = false;
                 // 赋值物料列表
                 materialSearchResults.value = msg.data || [];
+              } else if (msg.action === "loadAllMaterialComponentsResult") {
+                // 接收全量本地物料库缓存供 BOM 行内型号联想使用
+                allMaterialList.value = msg.data || [];
+                // 标记全量缓存已就绪
+                isAllMaterialsLoaded.value = true;
               } else if (msg.action === "getEboxExportConfigResult") {
                 // 接收共享开孔组与圆孔元器件名称配置
                 if (msg.data) {
@@ -10646,6 +10755,8 @@
           const openEditSchemeModal = (scheme) => {
             // 每次打开编辑弹窗时请求最新的共享开孔组配置
             postToCSharp({ action: "getEboxExportConfig" });
+            // 每次打开编辑弹窗时强制刷新全量本地物料库缓存，确保新入库物料立即可选
+            ensureAllMaterialsLoaded(true);
             // 若未传入已有方案，则基于当前视口正在预览的 DWG 图纸建立新方案上下文
             const currentDwg = currentVectorDwg.value;
             // 提取图纸代号/名称 (无后缀)
@@ -10949,6 +11060,135 @@
             materialSelectorVisible.value = false;
           };
 
+          // 确保全量本地物料库已载入（支持传入 forceRefresh 强制刷新最新入库数据）
+          const ensureAllMaterialsLoaded = (forceRefresh = false) => {
+            // 非强制刷新且缓存已有数据时直接跳过请求
+            if (!forceRefresh && isAllMaterialsLoaded.value && allMaterialList.value.length > 0) {
+              return;
+            }
+            // 向 C# 宿主发送全量加载本地物料库指令
+            postToCSharp({ action: "loadAllMaterialComponents" });
+          };
+
+          // 元件名称变更时的联动处理：若型号为空且库中仅有唯一匹配则自动回填
+          const onBomItemNameChange = (item) => {
+            // 确保本地物料库缓存已就绪
+            ensureAllMaterialsLoaded();
+            // 仅在型号为空且已填写元件名称时尝试唯一匹配
+            if (item && !item.model && item.name) {
+              const rawName = item.name.trim().toLowerCase();
+              // 按名称精确或包含关系筛选候选物料
+              const matches = (allMaterialList.value || []).filter((m) => {
+                const mName = (m.name || "").toLowerCase();
+                return mName === rawName || mName.includes(rawName) || rawName.includes(mName);
+              });
+              // 若仅有唯一型号匹配，自动回填全部关联字段
+              if (matches.length === 1) {
+                onSelectModelSuggestion(matches[0], item);
+              }
+            }
+          };
+
+          // 型号规格输入联想过滤：优先按当前行元件名称筛选库中型号
+          const queryModelSuggestions = (queryString, callback, rowItem) => {
+            // 确保物料库缓存已就绪
+            ensureAllMaterialsLoaded();
+            // 提取当前行元件名称与型号输入关键字
+            const rowName = (rowItem?.name || "").trim().toLowerCase();
+            const q = (queryString || "").trim().toLowerCase();
+            const allList = allMaterialList.value || [];
+            let candidates = [];
+
+            if (rowName) {
+              // 1. 已填元件名称时，优先筛选名称匹配的库中物料
+              candidates = allList.filter((m) => {
+                const mName = (m.name || "").toLowerCase();
+                return mName.includes(rowName) || rowName.includes(mName);
+              });
+              if (candidates.length > 0) {
+                // 在该元件候选中按型号或品牌进一步过滤
+                if (q) {
+                  candidates = candidates.filter((m) => {
+                    const mModel = (m.model || "").toLowerCase();
+                    const mBrand = (m.brand || "").toLowerCase();
+                    return mModel.includes(q) || mBrand.includes(q);
+                  });
+                }
+              } else if (q) {
+                // 2. 名称未命中物料库且输入了型号时，降级使用全局模糊匹配
+                candidates = allList.filter((m) => {
+                  const mModel = (m.model || "").toLowerCase();
+                  const mName = (m.name || "").toLowerCase();
+                  return mModel.includes(q) || mName.includes(q);
+                });
+              }
+            } else if (q) {
+              // 3. 未填元件名称但输入了关键字时，按型号或名称全局匹配
+              candidates = allList.filter((m) => {
+                const mModel = (m.model || "").toLowerCase();
+                const mName = (m.name || "").toLowerCase();
+                return mModel.includes(q) || mName.includes(q);
+              });
+            } else {
+              // 4. 名称与型号均为空时展示前 30 条常用物料
+              candidates = allList.slice(0, 30);
+            }
+
+            // 截取前 50 条避免下拉渲染卡顿并构造 el-autocomplete 标准结构
+            const results = candidates.slice(0, 50).map((m) => ({
+              value: m.model || "",
+              model: m.model || "",
+              name: m.name || "",
+              brand: m.brand || "",
+              unit: m.unit || "",
+              price: Number(m.price ?? m.unitPrice ?? 0) || 0,
+              quotePrice: Number(m.price ?? m.unitPrice ?? 0) || 0,
+              param1: m.param1 || m.blockName || "",
+              param2: m.param2 || m.category || "",
+              blockName: m.param1 || m.blockName || "",
+              category: m.param2 || m.category || "",
+            }));
+            // 返回建议列表给下拉框
+            callback(results);
+          };
+
+          // 选中型号规格下拉项后，级联覆盖回填当前行参数
+          const onSelectModelSuggestion = (sel, item) => {
+            if (!sel || !item) return;
+            // 1. 回填型号规格
+            item.model = sel.model || item.model;
+            // 2. 若元件名称为空，反向从物料库补充名称
+            if (!item.name && sel.name) {
+              item.name = sel.name;
+            }
+            // 3. 回填品牌
+            if (sel.brand) {
+              item.brand = sel.brand;
+            }
+            // 4. 覆盖回填参考单价与报价（联动重算材料费合价）
+            const p = Number(sel.price ?? sel.quotePrice ?? 0) || 0;
+            item.price = p;
+            item.unitPrice = p;
+            item.quotePrice = p;
+            // 5. 覆盖回填单位（库中无单位时保持原有或默认“只”）
+            if (sel.unit) {
+              item.unit = sel.unit;
+            } else if (!item.unit) {
+              item.unit = "只";
+            }
+            // 6. 覆盖回填预设块名与分类
+            if (sel.param1 || sel.blockName) {
+              item.blockName = sel.param1 || sel.blockName;
+            }
+            if (sel.param2 || sel.category) {
+              item.category = sel.param2 || sel.category;
+            }
+            // 提示用户自动填充完成
+            ElementPlus.ElMessage.success(
+              `已自动填充【${item.name || ""} ${item.model}】的单价与参数`
+            );
+          };
+
           // 打开从成熟已有方案复制参数与 BOM 弹窗
           const openCopySchemeModal = () => {
             // 清空搜索框
@@ -10989,14 +11229,7 @@
                 editingSecScheme.value.groupName = layoutVal;
               }
 
-              // 3. 复制适用图名集合 (支持数组转换与字符串直接继承)
-              const rawCodes =
-                sourceScheme.applicableCodes || sourceScheme.ApplicableCodes;
-              if (Array.isArray(rawCodes) && rawCodes.length > 0) {
-                editingSecScheme.value.applicableCodes = rawCodes.join(",");
-              } else if (typeof rawCodes === "string" && rawCodes.trim()) {
-                editingSecScheme.value.applicableCodes = rawCodes.trim();
-              }
+              // 3. 保留当前编辑方案的适用图名集合 (applicableCodes)，复制时不覆盖修改
 
               // 4. 复制二次线跨门根数 (兼容数字与帕斯卡字段)
               const crossCount =
@@ -11047,6 +11280,16 @@
                 secBomList.value = sourceBom.map((item, idx) => {
                   const compName = item.name || item.Name || "元件";
                   const model = item.model || item.Model || "";
+                  // 提取图块分类、CAD 块名与门板标签（兼容驼峰与帕斯卡命名）
+                  const category = item.category || item.Category || "";
+                  const blockName = item.blockName || item.BlockName || "";
+                  const doorLabels = item.doorLabels || item.DoorLabels || "";
+                  // 提取门板槽位索引数组并浅拷贝防止引用共享
+                  const doorSlotIndices = Array.isArray(
+                    item.doorSlotIndices || item.DoorSlotIndices,
+                  )
+                    ? [...(item.doorSlotIndices || item.DoorSlotIndices)]
+                    : [];
                   const brand =
                     item.brand ||
                     item.Brand ||
@@ -11069,6 +11312,10 @@
                     id: Date.now() + idx,
                     name: compName,
                     model: model,
+                    category: category,
+                    blockName: blockName,
+                    doorLabels: doorLabels,
+                    doorSlotIndices: doorSlotIndices,
                     brand: brand,
                     unit: unit,
                     quantity: qty,
@@ -11262,6 +11509,10 @@
             onSearchMaterials,
             // 选用物料至 BOM
             selectMaterialToBom,
+            // BOM 元件名称变更联动与型号规格智能联想
+            onBomItemNameChange,
+            queryModelSuggestions,
+            onSelectModelSuggestion,
             // 打开复制方案弹窗
             openCopySchemeModal,
             // 刷新可复制方案

@@ -56,6 +56,9 @@ namespace ExcelAddInDemo.Models
         // 是否开启单元格点击自动弹起物料搜索框 (默认开启，提供开箱即用的智能物料联想)
         public bool EnableSearchOverlay { get; set; } = true;
 
+        // 是否在点选主体物料后自动弹出配套附件选配界面 (默认关闭：选完直接关闭悬浮窗)
+        public bool AutoShowAttachments { get; set; } = false;
+
         // 列映射配置对象
         public ComponentMatchColumnConfig ColumnConfig { get; set; } = new ComponentMatchColumnConfig();
 
@@ -200,6 +203,10 @@ namespace ExcelAddInDemo.Models
         // 额定电流数值 (如: 32, 100)
         [JsonPropertyName("current")]
         public int? Current { get; set; }
+
+        // 壳架电流数值 (单位: A，如: 63, 125, 250)
+        [JsonPropertyName("frameCurrent")]
+        public int? FrameCurrent { get; set; }
 
         // 极数 (如: "3", "4", "1+N")
         [JsonPropertyName("poles")]

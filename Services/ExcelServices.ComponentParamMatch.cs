@@ -105,11 +105,25 @@ namespace ExcelAddInDemo
                     targetColDir = hasCustomDir ? colDir!.Trim().ToUpper() : "AB";
                 }
 
-                // 将图纸名称写入当前行的目标图纸列
-                sheet.Range[$"{targetColDwg}{activeRow}"].Value2 = cleanDwgName;
+                // 读取当前行目标图纸列与目录列的既有内容，若已有内容则使用 "+" 连接追加
+                dynamic dwgCell = sheet.Range[$"{targetColDwg}{activeRow}"];
+                dynamic dirCell = sheet.Range[$"{targetColDir}{activeRow}"];
+                string existingDwg = Convert.ToString(dwgCell.Value2)?.Trim() ?? string.Empty;
+                string existingDir = Convert.ToString(dirCell.Value2)?.Trim() ?? string.Empty;
 
-                // 将目录名称写入当前行的目标目录列
-                sheet.Range[$"{targetColDir}{activeRow}"].Value2 = cleanDirName;
+                // 复用 ExcelServices 公共 "+" 拼接方法，空值不追加多余加号并自动清理重复加号
+                string finalDwgName = string.IsNullOrWhiteSpace(cleanDwgName)
+                    ? existingDwg
+                    : AppendWithPlusSeparator(existingDwg, cleanDwgName.Trim());
+                string finalDirName = string.IsNullOrWhiteSpace(cleanDirName)
+                    ? existingDir
+                    : AppendWithPlusSeparator(existingDir, cleanDirName.Trim());
+
+                // 将最终图纸名称写入当前行的目标图纸列
+                dwgCell.Value2 = finalDwgName;
+
+                // 将最终目录名称写入当前行的目标目录列
+                dirCell.Value2 = finalDirName;
 
                 // 记录下一行行号初始值
                 int nextRow = activeRow;
@@ -132,7 +146,7 @@ namespace ExcelAddInDemo
 
                 // 组装友好的回写模式提示信息
                 string tableTag = isSummarySheet ? "【元件汇总表】" : (!string.IsNullOrWhiteSpace(sheetName) ? $"【{sheetName}】" : "【分类表】");
-                return (true, $"已写入{tableTag}第 {activeRow} 行: [{targetColDwg}]={cleanDwgName}, [{targetColDir}]={cleanDirName}", nextRow, targetColDwg, targetColDir, sheetName);
+                return (true, $"已写入{tableTag}第 {activeRow} 行: [{targetColDwg}]={finalDwgName}, [{targetColDir}]={finalDirName}", nextRow, targetColDwg, targetColDir, sheetName);
             }
             catch (Exception ex)
             {

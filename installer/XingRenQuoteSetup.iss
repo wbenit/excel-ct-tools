@@ -33,11 +33,14 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 WizardStyle=modern
+SetupIconFile=XRQuote.ico
+UninstallDisplayIcon={app}\XRQuote.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
+Source: "XRQuote.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; 1. 安装核心 XLL 插件、前端 Resources、WebView2 runtimes 与 SQLite 原生库
 Source: "{#PayloadDir}\App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

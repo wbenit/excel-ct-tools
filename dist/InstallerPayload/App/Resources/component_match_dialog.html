@@ -596,6 +596,34 @@
           enableSearchOverlay: false
         });
 
+        // localStorage 键名前缀，按数据源区分：componentMatch.constraints.cloud / .personal
+        const LS_KEY_PREFIX = 'componentMatch.constraints.';
+        // 读取指定数据源的品牌与名称约束；没有记录或解析失败时返回 null
+        const readStoredConstraints = (ds) => {
+          try {
+            // 从本地存储读取对应数据源的 JSON 字符串
+            const raw = localStorage.getItem(LS_KEY_PREFIX + ds);
+            if (!raw) return null;
+            // 反序列化并校验数组字段格式
+            const obj = JSON.parse(raw);
+            return {
+              brands: Array.isArray(obj.brands) ? obj.brands : [],
+              names: Array.isArray(obj.names) ? obj.names : []
+            };
+          } catch (e) {
+            // 解析异常时回退为空，避免阻塞界面初始化
+            return null;
+          }
+        };
+        // 把当前数据源已选的品牌与名称写入 localStorage
+        const writeStoredConstraints = () => {
+          // 按当前数据源键名持久化品牌与名称约束数组
+          localStorage.setItem(LS_KEY_PREFIX + filterConfig.dataSource, JSON.stringify({
+            brands: [...filterConfig.selectedBrands],
+            names: [...filterConfig.selectedNames]
+          }));
+        };
+
         // 立即执行静默自动保存 (向宿主发送 autoSaveConfig，持久化并热刷新浮窗但不关闭窗口)
         const triggerAutoSave = () => {
           if (isInitializing.value) return;
@@ -604,6 +632,8 @@
             clearTimeout(autoSaveTimer);
             autoSaveTimer = null;
           }
+          // 同步将当前数据源已选的品牌与名称写入 localStorage 记忆
+          writeStoredConstraints();
           postToHost('autoSaveConfig', {
             config: JSON.parse(JSON.stringify(filterConfig))
           });
@@ -636,6 +666,8 @@
             dataSource: filterConfig.dataSource
           });
         };
+
+        
 
         // 判断指定名称是否已被多选
         const isNameSelected = (nameVal) => {
@@ -731,14 +763,36 @@
               }
               // 初始数据回填完毕后开启自动保存监听
               isInitializing.value = false;
+              // 以 localStorage 记忆为准覆盖当前数据源的品牌与名称
+              const storedInit = readStoredConstraints(filterConfig.dataSource);
+              if (storedInit) {
+                // 比较 localStorage 记忆与 C# 当前配置是否一致
+                const changed = JSON.stringify(storedInit.brands) !== JSON.stringify(filterConfig.selectedBrands)
+                  || JSON.stringify(storedInit.names) !== JSON.stringify(filterConfig.selectedNames);
+                if (changed) {
+                  // 不一致时以 localStorage 为准回显
+                  filterConfig.selectedBrands = [...storedInit.brands];
+                  filterConfig.selectedNames = [...storedInit.names];
+                  // 品牌变化后刷新名称列表，并立即自动保存回 C#
+                  refreshNamesBySelectedBrands();
+                  triggerAutoSave();
+                }
+              } else {
+                // localStorage 中没有记录时，用 C# 当前配置初始化记忆
+                writeStoredConstraints();
+              }
               break;
 
             case 'brandsLoaded':
               if (msg.brands) brands.value = msg.brands;
               if (Array.isArray(msg.names)) namesList.value = msg.names;
-              // 切换数据源时清空已选品牌与已选名称并自动保存
-              filterConfig.selectedBrands = [];
-              filterConfig.selectedNames = [];
+              // 读取新数据源在 localStorage 中记忆的品牌与名称约束
+              const storedDs = readStoredConstraints(filterConfig.dataSource);
+              filterConfig.selectedBrands = storedDs ? [...storedDs.brands] : [];
+              filterConfig.selectedNames = storedDs ? [...storedDs.names] : [];
+              // 按恢复的品牌重新拉取名称列表，失效名称由 namesLoaded 自动剔除
+              refreshNamesBySelectedBrands();
+              // 同步保存到 C#，让匹配立即按新库的约束生效
               triggerAutoSave();
               break;
 
@@ -780,6 +834,11 @@
 
         // 切换物料数据源 (云端公共库 vs 本地个人物料库)
         const onDataSourceChange = (val) => {
+          // 切库前取消未触发的防抖自动保存，防止将空选区误写入新库
+          if (autoSaveTimer) {
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = null;
+          }
           filterConfig.selectedBrands = [];
           filterConfig.selectedNames = [];
           postToHost('changeDataSource', { dataSource: val });

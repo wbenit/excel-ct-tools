@@ -429,6 +429,7 @@ namespace ExcelAddInDemo.Forms
                 currentModel = modelToQuery,
                 brand = brandToQuery,
                 name = nameToQuery,
+                autoShowAttachments = _filterConfig.AutoShowAttachments,
                 loading = true
             });
 
@@ -461,6 +462,7 @@ namespace ExcelAddInDemo.Forms
                             currentModel = modelToQuery,
                             brand = brandToQuery,
                             name = nameToQuery,
+                            autoShowAttachments = _filterConfig.AutoShowAttachments,
                             loading = false
                         });
                     });
@@ -499,6 +501,7 @@ namespace ExcelAddInDemo.Forms
                     filterBrands = effectiveInitBrands,
                     activeMustRules,
                     dataSource = _filterConfig.DataSource ?? "cloud",
+                    autoShowAttachments = _filterConfig.AutoShowAttachments,
                     loading = false
                 });
                 return;
@@ -514,6 +517,7 @@ namespace ExcelAddInDemo.Forms
                 filterBrands = effectiveInitBrands,
                 activeMustRules,
                 dataSource = _filterConfig.DataSource ?? "cloud",
+                autoShowAttachments = _filterConfig.AutoShowAttachments,
                 loading = true
             });
 
@@ -777,6 +781,15 @@ namespace ExcelAddInDemo.Forms
                         }
                         break;
 
+                    // 2.2.1 用户切换“选完物料后自动弹出配套附件”开关并持久化存盘
+                    case "toggleAutoShowAttachments":
+                        if (root.TryGetProperty("enabled", out var autoAttachProp))
+                        {
+                            _filterConfig.AutoShowAttachments = autoAttachProp.GetBoolean();
+                            ExcelServices.SaveComponentMatchFilterConfig(_filterConfig);
+                        }
+                        break;
+
                     // 2.3 响应前端请求启动窗口平滑拖拽移动
                     case "startDrag":
                         BeginDrag();
@@ -824,6 +837,13 @@ namespace ExcelAddInDemo.Forms
                                         row = targetRow,
                                         model = selectedItem.Model ?? string.Empty
                                     });
+                                    break;
+                                }
+
+                                // 2.1 若未开启“自动弹出配套附件”开关：回填后直接隐藏关闭悬浮窗
+                                if (!_filterConfig.AutoShowAttachments)
+                                {
+                                    SafeInvoke(this.Hide);
                                     break;
                                 }
 
