@@ -90,6 +90,10 @@
     <None Include="Resources\total_price_adjust.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 自动将按目标表调价前端 Vue 3 页面复制至构建输出路径中 -->
+    <None Include="Resources\target_price_adjust.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- 自动将新建分类前端 Vue 3 页面复制至构建输出路径中 -->
     <None Include="Resources\category.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

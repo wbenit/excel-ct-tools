@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+// 引入进程诊断命名空间用于检测 WebView2 子进程存活状态
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Text.Json;
@@ -25,6 +27,21 @@ namespace ExcelAddInDemo.Forms
 
         // WebView2 是否已完成环境初始化并可接收通信
         private bool _isWebReady = false;
+
+        // 标记 WebView2 是否正在异步初始化中，避免冷启动期间误判超时
+        private bool _isInitializing = false;
+
+        // 记录 WebView2 异步初始化开始时间，用于检测初始化卡死
+        private DateTime _initStartTime = DateTime.MinValue;
+
+        // 标记 WebView2 进程是否已退出、崩溃、导航失败或初始化异常
+        private bool _isWebViewBroken = false;
+
+        // 记录当前关联的 msedgewebview2.exe 浏览器进程 ID
+        private uint _browserProcessId = 0;
+
+        // 持有当前 WebView2 运行时环境引用，便于监听及销毁时解绑事件
+        private CoreWebView2Environment? _webViewEnv;
 
         // 缓存的待发送上下文数据包
         private object? _pendingContextData = null;
@@ -227,14 +244,40 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         private async void OnFormLoadAsync(object? sender, EventArgs e)
         {
+            // 标记开始初始化并记录起始时间戳，重置损坏标志
+            _isInitializing = true;
+            _initStartTime = DateTime.Now;
+            _isWebViewBroken = false;
+
             try
             {
                 // 1. 获取系统本地 LocalApplicationData 专有缓存目录，避免污染用户业务配置或网盘同步
                 string userDataDir = Tool.GetWebView2UserDataFolder("WebView2_ContextMenu");
                 // 2. 异步创建 WebView2 运行时环境
                 var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+                // 若等待期间窗体或控件已被释放，直接退出避免操作无效句柄
+                if (this.IsDisposed || _webView.IsDisposed) return;
+
+                // 保存环境引用并订阅浏览器主进程退出事件
+                _webViewEnv = env;
+                env.BrowserProcessExited += OnBrowserProcessExited;
+
                 // 3. 确保 WebView2 控件与环境绑定就绪
                 await _webView.EnsureCoreWebView2Async(env);
+                // 再次校验控件与 CoreWebView2 内核是否有效就绪
+                if (this.IsDisposed || _webView.IsDisposed || _webView.CoreWebView2 == null)
+                {
+                    // 内核未成功挂载，标记损坏以便下次右键重建
+                    _isWebViewBroken = true;
+                    _isWebReady = false;
+                    return;
+                }
+
+                // 记录当前底层 WebView2 浏览器进程 ID 用于后续探活
+                _browserProcessId = _webView.CoreWebView2.BrowserProcessId;
+                // 订阅进程崩溃与页面导航完成事件，实时感知渲染/浏览器异常
+                _webView.CoreWebView2.ProcessFailed += OnWebViewProcessFailed;
+                _webView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
 
                 // 禁用浏览器默认右键菜单，防止出现套娃右键
                 _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
@@ -257,12 +300,215 @@ namespace ExcelAddInDemo.Forms
                 {
                     _webView.CoreWebView2.Navigate(new Uri(htmlPath).AbsoluteUri);
                 }
+                else
+                {
+                    // 找不到菜单页面文件时记录明确错误日志并标记损坏
+                    LogHelper.WriteLog($"CustomContextMenuForm 找不到右键菜单页面文件: {htmlPath}");
+                    _isWebViewBroken = true;
+                    _isWebReady = false;
+                }
             }
             catch (Exception ex)
             {
-                // 记录初始化异常日志
+                // 记录初始化异常日志并标记 WebView2 状态损坏
                 LogHelper.WriteLog($"CustomContextMenuForm 初始化异常: {ex.Message}");
+                _isWebViewBroken = true;
+                _isWebReady = false;
             }
+            finally
+            {
+                // 无论成功或异常均结束初始化状态标记
+                _isInitializing = false;
+            }
+        }
+
+        /// <summary>
+        /// 响应 WebView2 底层浏览器主进程退出事件：标记损坏并隐匿残留空壳窗口
+        /// </summary>
+        private void OnBrowserProcessExited(object? sender, CoreWebView2BrowserProcessExitedEventArgs e)
+        {
+            // 记录浏览器进程退出详情与原 PID
+            LogHelper.WriteLog($"[CustomContextMenuForm] WebView2 浏览器进程已退出 (Reason={e.BrowserProcessExitKind}, PID={e.BrowserProcessId})");
+            // 置位损坏标志并清空就绪状态与进程 ID
+            _isWebViewBroken = true;
+            _isWebReady = false;
+            _browserProcessId = 0;
+
+            // 若当前菜单恰好处于显示状态，安全切换回 UI 线程隐藏空壳窗体
+            if (!this.IsDisposed && this.Visible)
+            {
+                SafeInvoke(() =>
+                {
+                    // 停用巡检定时器并隐藏窗口与子菜单
+                    _mouseTrackerTimer.Stop();
+                    _outOfMenuTicks = 0;
+                    this.Hide();
+                    if (CustomContextSubmenuForm.Instance.Visible) CustomContextSubmenuForm.Instance.Hide();
+                });
+            }
+        }
+
+        /// <summary>
+        /// 响应 WebView2 渲染或浏览器进程崩溃事件：标记损坏待下次右键自动重建
+        /// </summary>
+        private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            // 记录进程异常类型与退出原因
+            LogHelper.WriteLog($"[CustomContextMenuForm] WebView2 进程异常 (Kind={e.ProcessFailedKind}, Reason={e.Reason})");
+            // 标记为已损坏并取消就绪状态
+            _isWebViewBroken = true;
+            _isWebReady = false;
+
+            // 若为主浏览器进程退出，同步清零 PID
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                _browserProcessId = 0;
+            }
+
+            // 若当前菜单正处于可见状态，立即安全隐藏避免展示空白窗体
+            if (!this.IsDisposed && this.Visible)
+            {
+                SafeInvoke(() =>
+                {
+                    // 停用巡检定时器并隐藏菜单
+                    _mouseTrackerTimer.Stop();
+                    _outOfMenuTicks = 0;
+                    this.Hide();
+                    if (CustomContextSubmenuForm.Instance.Visible) CustomContextSubmenuForm.Instance.Hide();
+                });
+            }
+        }
+
+        /// <summary>
+        /// 响应页面导航完成事件：捕获 HTML 加载失败并标记为损坏状态
+        /// </summary>
+        private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            // 若导航未成功，记录具体网络/文件错误码并置位损坏标志
+            if (!e.IsSuccess)
+            {
+                LogHelper.WriteLog($"[CustomContextMenuForm] 菜单页面导航失败 (WebErrorStatus={e.WebErrorStatus})");
+                _isWebViewBroken = true;
+                _isWebReady = false;
+            }
+        }
+
+        /// <summary>
+        /// 实时探测当前 WebView2 控件及其底层浏览器进程是否健康存活
+        /// </summary>
+        private bool IsWebViewHealthy()
+        {
+            // 1. 校验窗体、控件句柄与显式损坏标记
+            if (this.IsDisposed || _webView == null || _webView.IsDisposed || _isWebViewBroken)
+            {
+                return false;
+            }
+
+            // 2. 若尚在初始化流程中，检查是否已超过卡死超时阈值
+            if (_isInitializing)
+            {
+                // 超时判定 (10秒未完成视为初始化卡死) --硬编码: WebView2 初始化超时阈值 10 秒--
+                if ((DateTime.Now - _initStartTime).TotalSeconds > 10)
+                {
+                    LogHelper.WriteLog("[CustomContextMenuForm] WebView2 初始化超过 10 秒未完成，判定失效并重建");
+                    return false;
+                }
+                // 正常冷启动等待窗口内，允许继续复用
+                return true;
+            }
+
+            // 3. 校验 CoreWebView2 内核实例是否存在
+            if (_webView.CoreWebView2 == null)
+            {
+                return false;
+            }
+
+            // 4. 读取并探测底层浏览器进程是否仍然存活
+            uint pid = 0;
+            try
+            {
+                // 获取浏览器宿主进程 ID (内核异常时可能抛出异常)
+                pid = _webView.CoreWebView2.BrowserProcessId;
+            }
+            catch
+            {
+                // 无法读取浏览器 PID，判定连接已断裂
+                return false;
+            }
+
+            // PID 为 0 代表浏览器进程尚未绑定或已退出
+            if (pid == 0) return false;
+
+            try
+            {
+                // 按 PID 查询系统进程状态并确认尚未退出
+                using var proc = Process.GetProcessById((int)pid);
+                if (proc.HasExited) return false;
+            }
+            catch
+            {
+                // 进程不存在或无法访问，说明浏览器进程已终止
+                return false;
+            }
+
+            // 全部探活校验通过
+            return true;
+        }
+
+        /// <summary>
+        /// 安全销毁已损坏的右键菜单单例，释放定时器与窗体句柄以便重建
+        /// </summary>
+        private static void ResetBrokenInstance()
+        {
+            // 取出旧实例并立即清空静态引用，防止重入
+            var broken = _instance;
+            _instance = null;
+            if (broken == null) return;
+
+            try
+            {
+                // 停用巡检定时器并隐藏旧窗口
+                broken._mouseTrackerTimer.Stop();
+                if (broken.Visible) broken.Hide();
+                // 关闭并释放窗体资源
+                broken.Close();
+                if (!broken.IsDisposed) broken.Dispose();
+            }
+            catch (Exception ex)
+            {
+                // 记录清理旧实例时的容错异常
+                LogHelper.WriteLog($"[CustomContextMenuForm] 清理失效实例异常: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 释放窗体资源时同步解绑 WebView2 环境事件与巡检定时器，防止旧实例内存滞留
+        /// </summary>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try
+                {
+                    // 停用并释放鼠标巡检定时器
+                    _mouseTrackerTimer.Stop();
+                    _mouseTrackerTimer.Dispose();
+                }
+                catch { }
+
+                try
+                {
+                    // 解除环境级别的浏览器进程退出事件订阅，避免静态/环境对象持有旧窗体引用
+                    if (_webViewEnv != null)
+                    {
+                        _webViewEnv.BrowserProcessExited -= OnBrowserProcessExited;
+                        _webViewEnv = null;
+                    }
+                }
+                catch { }
+            }
+            // 调用基类释放逻辑
+            base.Dispose(disposing);
         }
 
         /// <summary>
@@ -836,18 +1082,27 @@ namespace ExcelAddInDemo.Forms
                 try
                 {
                     // 校验 WebView 状态
-                    if (_webView?.CoreWebView2 != null)
+                    if (_webView != null && !_webView.IsDisposed && _webView.CoreWebView2 != null)
                     {
                         // 序列化上下文数据为 JSON 字符串
                         string json = JsonSerializer.Serialize(data, JsonOptions);
                         // 发送 Web 消息至前端 (使用 PostWebMessageAsString)
                         _webView.CoreWebView2.PostWebMessageAsString(json);
                     }
+                    else
+                    {
+                        // 内核已丢失时记录日志并标记损坏，触发下次弹出自动重建
+                        LogHelper.WriteLog("[CustomContextMenuForm] 推送上下文失败：CoreWebView2 为空，已标记实例失效");
+                        _isWebViewBroken = true;
+                        _isWebReady = false;
+                    }
                 }
                 catch (Exception ex)
                 {
-                    // 记录数据推送异常
+                    // 记录数据推送异常并标记损坏，防止空壳菜单残留
                     LogHelper.WriteLog($"推送上下文至右键菜单异常: {ex.Message}");
+                    _isWebViewBroken = true;
+                    _isWebReady = false;
                 }
             });
         }
@@ -874,9 +1129,16 @@ namespace ExcelAddInDemo.Forms
         {
             try
             {
-                // 确保实例已创建
-                if (_instance == null || _instance.IsDisposed)
+                // 校验实例存在、未释放且 WebView2 进程健康存活，否则自动销毁并重建
+                if (_instance == null || _instance.IsDisposed || !_instance.IsWebViewHealthy())
                 {
+                    // 若旧实例存在但健康检查失败，先写日志并彻底销毁旧实例
+                    if (_instance != null && !_instance.IsDisposed)
+                    {
+                        LogHelper.WriteLog("[CustomContextMenuForm] 检测到右键菜单 WebView2 实例已失效，正在自动重建");
+                        ResetBrokenInstance();
+                    }
+                    // 创建全新的右键菜单单例
                     _instance = new CustomContextMenuForm();
                 }
 

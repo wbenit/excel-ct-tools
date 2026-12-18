@@ -289,6 +289,8 @@ namespace ExcelAddInDemo
             <button id='btnOneKeyAdjustTotal' label='总价一键调整' image='CalculateNow' onAction='OnMenuAction' />
             <!-- 6. 总价高级调整按钮 (使用官方高级筛选与调控图标) -->
             <button id='btnAdvancedAdjustTotal' label='总价高级调整' image='SortAndFilterAdvanced' onAction='OnMenuAction' />
+            <!-- 7. 按目标表调价按钮 (按目标价格表批量比例调价并另存副本) -->
+            <button id='btnTargetSheetPriceAdjust' label='按目标表调价' image='TableFormulaDialog' screentip='按目标表调价' supertip='按当前工作簿中目标表的箱柜单价，优先调整 M 列（无联动公式时回退 H 列）并另存为副本输出调价核对报告' onAction='OnMenuAction' />
             <!-- 默认费用设定子菜单选项 (同样配置 AccountingFormat 图标) -->
             <button id='btnFeeSettingSub' label='费用设定' image='AccountingFormat' onAction='OnMenuAction' />
           </menu>
@@ -745,6 +747,12 @@ namespace ExcelAddInDemo
             {
                 // 弹出基于 WebView2 + Vue 3 的“总价一键调整”窗口
                 ExcelServices.ShowTotalPriceAdjustDialog();
+            }
+            // 响应“按目标表调价”按钮指令 (费用设定下拉子项)
+            else if (controlId == "btnTargetSheetPriceAdjust")
+            {
+                // 弹出基于 WebView2 + Vue 3 的“按目标表调价”工作台窗口
+                ExcelServices.ShowTargetPriceAdjustDialog();
             }
             // 响应“母排铜排计算”按钮指令
             else if (controlId == "btnCopperBusbarCalc")
@@ -1231,6 +1239,7 @@ namespace ExcelAddInDemo
                 "btnSmartMaterial" => "智能算料",
                 "btnFormulaToValue" => "费用公式转值",
                 "btnAdvancedAdjustTotal" => "总价高级调整",
+                "btnTargetSheetPriceAdjust" => "按目标表调价",
                 "btnFeeSettingSub" => "费用设定",
                 "btnUndoAction" => "撤销操作",
                 "btnRedoAction" => "重做操作",

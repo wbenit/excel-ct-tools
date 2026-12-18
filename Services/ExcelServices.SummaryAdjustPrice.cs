@@ -911,8 +911,9 @@ namespace ExcelAddInDemo
                         return null;
                     }
 
-                    // 统计当前分类表自动补齐 U 列原始型号的箱柜数量
+                    // 统计当前分类表自动补齐 U 列原始型号的箱柜数量与行数
                     int backfilledCabinetCount = 0;
+                    int backfilledRowCount = 0;
 
                     // 遍历当前分类表中的每个箱柜 (全内存切片提取，零 COM 开销)
                     foreach (var cab in validCabinets)
@@ -931,43 +932,55 @@ namespace ExcelAddInDemo
                         // 行号倒置则跳过当前箱柜
                         if (compEndRow < compStartRow) continue;
 
-                        // 汇总前按单个箱柜检查：若该柜所有元器件行 U 列均为空且存在 C 列型号，则用 C 列批量回填 U 列（含台数为 0 的箱柜）
-                        bool hasAnyU = false;
-                        bool hasAnyC = false;
+                        // 汇总前按行检查：只要 Q 列为“元件”、U 列为空且 C 列型号非空，即标记需要补齐 U 列（含台数为 0 的箱柜）
+                        bool needBackfillU = false;
                         for (int curR = compStartRow; curR <= compEndRow; curR++)
                         {
-                            // 提取当前行 U 列 (索引 21) 与 C 列 (索引 3) 文本
+                            // 提取当前行 Q 列 (索引 17)、U 列 (索引 21) 与 C 列 (索引 3) 文本
+                            string qValCheck = Convert.ToString(GetSheetVal(curR, 17))?.Trim() ?? string.Empty;
                             string uValCheck = Convert.ToString(GetSheetVal(curR, 21))?.Trim() ?? string.Empty;
                             string cValCheck = Convert.ToString(GetSheetVal(curR, 3))?.Trim() ?? string.Empty;
-                            // 只要发现任意一行 U 列已有内容，即跳过该箱柜回填
-                            if (!string.IsNullOrWhiteSpace(uValCheck))
+                            // 只要发现任意一行类别为元件、U 列为空且 C 列非空，即触发该柜单次批量回填
+                            if (string.Equals(qValCheck, "元件", StringComparison.Ordinal) &&
+                                string.IsNullOrWhiteSpace(uValCheck) &&
+                                !string.IsNullOrWhiteSpace(cValCheck))
                             {
-                                hasAnyU = true;
+                                needBackfillU = true;
                                 break;
-                            }
-                            // 记录是否存在至少一行 C 列非空型号
-                            if (!string.IsNullOrWhiteSpace(cValCheck))
-                            {
-                                hasAnyC = true;
                             }
                         }
 
-                        // 仅当该箱柜 U 列全空且存在 C 列型号时，执行单次数组批量回填
-                        if (!hasAnyU && hasAnyC)
+                        // 若该箱柜存在待补齐的“元件”空 U 列行，构造单列数组保留原有 U 列并补齐空行
+                        if (needBackfillU)
                         {
                             // 计算箱柜元器件总行数并构造单列回填矩阵
                             int cabCompRows = compEndRow - compStartRow + 1;
                             object[,] uFillMatrix = new object[cabCompRows, 1];
                             for (int offset = 0; offset < cabCompRows; offset++)
                             {
-                                // 提取对应行的 C 列型号文本
+                                // 计算当前物理行号并读取原有 U 列、Q 列类别与 C 列型号
                                 int curRow = compStartRow + offset;
+                                string uRaw = Convert.ToString(GetSheetVal(curRow, 21)) ?? string.Empty;
+                                string qVal = Convert.ToString(GetSheetVal(curRow, 17))?.Trim() ?? string.Empty;
                                 string cVal = Convert.ToString(GetSheetVal(curRow, 3))?.Trim() ?? string.Empty;
-                                uFillMatrix[offset, 0] = cVal;
-                                // 校验边界后同步刷新内存矩阵中的 U 列，保证后续汇总无需再次 COM 读取
-                                if (curRow >= 1 && curRow <= maxArrRow && 21 <= maxArrCol)
+                                // 仅当该行 U 列为空、Q 列为“元件”且 C 列非空时用 C 列补齐
+                                if (string.IsNullOrWhiteSpace(uRaw) &&
+                                    string.Equals(qVal, "元件", StringComparison.Ordinal) &&
+                                    !string.IsNullOrWhiteSpace(cVal))
                                 {
-                                    sheetValMatrix[curRow, 21] = cVal;
+                                    // 写入 C 列型号并累加已补齐行数
+                                    uFillMatrix[offset, 0] = cVal;
+                                    backfilledRowCount++;
+                                    // 校验边界后同步刷新内存矩阵中的 U 列，保证后续汇总无需再次 COM 读取
+                                    if (curRow >= 1 && curRow <= maxArrRow && 21 <= maxArrCol)
+                                    {
+                                        sheetValMatrix[curRow, 21] = cVal;
+                                    }
+                                }
+                                else
+                                {
+                                    // 保留原有 U 列内容不变（不覆盖已有原始型号，也不填充非元件行）
+                                    uFillMatrix[offset, 0] = uRaw;
                                 }
                             }
 
@@ -1157,8 +1170,8 @@ namespace ExcelAddInDemo
                     // 若当前分类表存在自动补齐 U 列原始型号的箱柜，记录日志并上报进度提示
                     if (backfilledCabinetCount > 0)
                     {
-                        LogHelper.WriteLog($"[汇总调价] 分类表 [{sheetName}] 检测到 {backfilledCabinetCount} 个箱柜 U 列全空，已用 C 列型号自动补齐");
-                        onProgress?.Invoke(progressVal, $"分类表 [{sheetName}] 已自动补齐 {backfilledCabinetCount} 个箱柜的 U 列原始型号...");
+                        LogHelper.WriteLog($"[汇总调价] 分类表 [{sheetName}] 检测到 {backfilledCabinetCount} 个箱柜共 {backfilledRowCount} 行（类别为元件）U 列为空，已用 C 列型号自动补齐");
+                        onProgress?.Invoke(progressVal, $"分类表 [{sheetName}] 已自动补齐 {backfilledCabinetCount} 个箱柜共 {backfilledRowCount} 行的 U 列原始型号...");
                     }
                 }
 
