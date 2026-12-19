@@ -35,6 +35,8 @@ namespace ExcelAddInDemo
         private static int _pendingStartRow = 0;
         private static int _pendingEndRow = 0;
         private static int _pendingStartCol = 0;
+        // 缓存待执行防抖选区的结束列索引，用于判定顶部汇总行是否包含 B 列
+        private static int _pendingEndCol = 0;
 
         /// <summary>
         /// 注册 Excel 全局事件（SheetChange, SheetFollowHyperlink, SheetBeforeRightClick）
@@ -272,6 +274,8 @@ namespace ExcelAddInDemo
             int startRow = _pendingStartRow;
             int endRow = _pendingEndRow;
             int startCol = _pendingStartCol;
+            // 读取选区结束列索引
+            int endCol = _pendingEndCol;
             _pendingSelectionSheet = null;
             _pendingSelectionTarget = null;
 
@@ -282,6 +286,39 @@ namespace ExcelAddInDemo
                 {
                     try
                     {
+                        // 分类明细表：优先检查首行是否命中顶部汇总行 (Cab_Sum_*)
+                        if (!isSummaryWorksheet && ExcelServices.TryGetSummaryRowCabinetLink(ws, startRow, out int sumDetRow, out string sumCabName, out string sumSourceDwg))
+                        {
+                            // 顶部汇总行仅在选区包含 B 列 (第 2 列) 时触发联动 CAD --硬编码: B列索引2--
+                            if (startCol <= 2 && endCol >= 2)
+                            {
+                                var sumHandleList = new List<string>();
+                                var sumHandleSet = new HashSet<string>(StringComparer.Ordinal);
+                                // 从对应的 Cab_Det 行 AD 列读取 2 个定位点句柄，为空时回退 AA 列
+                                string rawDetHandles = Convert.ToString(ws.Range[$"AD{sumDetRow}"].Value2)?.Trim() ?? string.Empty;
+                                if (string.IsNullOrEmpty(rawDetHandles))
+                                {
+                                    rawDetHandles = Convert.ToString(ws.Range[$"AA{sumDetRow}"].Value2)?.Trim() ?? string.Empty;
+                                }
+                                if (!string.IsNullOrEmpty(rawDetHandles))
+                                {
+                                    // 兼容两级分隔符拆分并去重收集有效句柄
+                                    string[] detParts = rawDetHandles.Split(new[] { ',', ';', '-', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                                    foreach (var p in detParts)
+                                    {
+                                        string cleanP = p.Trim();
+                                        if (!string.IsNullOrEmpty(cleanP) && sumHandleSet.Add(cleanP))
+                                        {
+                                            sumHandleList.Add(cleanP);
+                                        }
+                                    }
+                                }
+                                // 推送对应箱柜的 Det 句柄、柜名与源 DWG 路径至 CAD（多行框选仅取首行箱柜）
+                                Services.CadSyncClient.SendHandlesDebounced(sumHandleList, true, cabinetName: sumCabName, model: sumCabName, sourceDwgPath: sumSourceDwg);
+                            }
+                        }
+                        else
+                        {
                         var handleList = new List<string>();
                         // 使用 HashSet 实现 O(1) 句柄去重且保持原顺序
                         var handleSet = new HashSet<string>(StringComparer.Ordinal);
@@ -343,6 +380,7 @@ namespace ExcelAddInDemo
 
                         // 推送至 CAD 联动客户端
                         Services.CadSyncClient.SendHandlesDebounced(handleList, true, cabinetName: activeCabinetName, model: selectedModel, sourceDwgPath: activeSourceDwg);
+                        }
                     }
                     catch { }
                 }
@@ -491,6 +529,8 @@ namespace ExcelAddInDemo
                 _pendingStartRow = startRow;
                 _pendingEndRow = endRow;
                 _pendingStartCol = startCol;
+                // 记录选区结束列索引供防抖回调判断 B 列命中
+                _pendingEndCol = endCol;
                 _selectionEventVersion++;
 
                 // 懒初始化并重启 90ms 防抖定时器，合并连续移动产生的冗余事件

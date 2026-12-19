@@ -91,6 +91,18 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
+        /// 通知已打开的云方案中心窗口刷新一次/二次方案图纸目录
+        /// </summary>
+        public static void NotifyCloudSolutionDirectoriesChanged()
+        {
+            // 仅当云方案中心窗口当前处于打开且未释放状态时转发刷新通知
+            if (_cloudSolutionForm != null && !_cloudSolutionForm.IsDisposed)
+            {
+                _cloudSolutionForm.RefreshCircuitDirectories();
+            }
+        }
+
+        /// <summary>
         /// 获取云方案持久化数据文件的绝对物理路径
         /// </summary>
         private static string GetCloudSchemesFilePath()

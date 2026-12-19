@@ -536,12 +536,15 @@ namespace ExcelAddInDemo.Controllers
                 "按钮", "指示灯", "旋钮", "蜂鸣器", "信号灯", "转换开关", "急停", "钥匙开关" // --硬编码: 默认圆孔名称--
             };
 
+            // 先读取 CAD 图 1「开孔代号排序」配置（供前端单方案开孔摘要保持同源排序）
+            string? customDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
+            List<string> specificHoleOrder = LoadSpecificHoleOrderFromCadConfig(customDataDir);
+
             try
             {
                 // 构建共享配置文件候选路径列表（避免硬编码个人磁盘路径）
                 var candidatePaths = new List<string>();
                 // 优先级 1：读取全局引导配置 global_config.json 中的用户自定义共享数据目录
-                string customDataDir = Tool.GetCustomDataDirectoryFromGlobalConfig();
                 if (!string.IsNullOrWhiteSpace(customDataDir))
                 {
                     // 拼接自定义共享目录下的配置路径 --硬编码: 共享配置文件名--
@@ -586,8 +589,8 @@ namespace ExcelAddInDemo.Controllers
                         var parsedRn = JsonSerializer.Deserialize<List<string>>(rnEl.GetRawText(), JsonOptions);
                         if (parsedRn != null && parsedRn.Count > 0) roundNames = parsedRn;
                     }
-                    // 返回完整共享配置
-                    return new { groupDefinitions = groups, roundHoleNames = roundNames };
+                    // 返回完整共享配置与图 1 开孔代号排序列表
+                    return new { groupDefinitions = groups, roundHoleNames = roundNames, specificHoleOrder = specificHoleOrder };
                 }
             }
             catch (Exception ex)
@@ -596,8 +599,57 @@ namespace ExcelAddInDemo.Controllers
                 LogHelper.WriteLog($"[CloudSolutionController] GetSharedEboxExportConfig 异常: {ex.Message}");
             }
 
-            // 未命中物理文件时返回内置标准默认配置
-            return new { groupDefinitions = defaultGroups, roundHoleNames = defaultRoundHoleNames };
+            // 未命中物理文件时返回内置标准默认配置及已探测到的排序列表
+            return new { groupDefinitions = defaultGroups, roundHoleNames = defaultRoundHoleNames, specificHoleOrder = specificHoleOrder };
+        }
+
+        /// <summary>
+        /// 读取 CAD 端持久化的图 1「开孔代号排序」配置（ebox_hole_config.json -> SpecificHoleOrder）
+        /// </summary>
+        private List<string> LoadSpecificHoleOrderFromCadConfig(string? customDataDir)
+        {
+            try
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                // 依次按 CAD 用户目录、自定义共享目录、公共共享目录探测排序配置文件
+                var holeCfgCandidates = new List<string>
+                {
+                    System.IO.Path.Combine(appData, "XingRen", "XR三箱", "ebox_hole_config.json") // --硬编码: CAD开孔排序配置文件--
+                };
+                if (!string.IsNullOrWhiteSpace(customDataDir))
+                {
+                    holeCfgCandidates.Add(System.IO.Path.Combine(customDataDir, "ebox_hole_config.json")); // --硬编码: 自定义目录开孔排序配置文件--
+                }
+                holeCfgCandidates.Add(System.IO.Path.Combine(appData, "XingRen", "Shared", "ebox_hole_config.json")); // --硬编码: 共享目录开孔排序配置文件--
+
+                // 找到首个存在的配置文件并解析 SpecificHoleOrder 数组
+                foreach (var path in holeCfgCandidates)
+                {
+                    if (!System.IO.File.Exists(path)) continue;
+                    string jsonText = System.IO.File.ReadAllText(path);
+                    using var doc = JsonDocument.Parse(jsonText);
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("SpecificHoleOrder", out var orderEl) || root.TryGetProperty("specificHoleOrder", out orderEl))
+                    {
+                        // 过滤空白并去重，保持原有顺位次序
+                        var parsed = JsonSerializer.Deserialize<List<string>>(orderEl.GetRawText(), JsonOptions);
+                        if (parsed != null)
+                        {
+                            return parsed
+                                .Where(s => !string.IsNullOrWhiteSpace(s))
+                                .Select(s => s.Trim())
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToList();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 读取失败静默降级为空列表，不影响弹窗打开
+                LogHelper.WriteLog($"[CloudSolutionController] LoadSpecificHoleOrderFromCadConfig 异常: {ex.Message}");
+            }
+            return new List<string>();
         }
 
         /// <summary>

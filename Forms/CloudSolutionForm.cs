@@ -712,6 +712,12 @@ namespace ExcelAddInDemo.Forms
                         // 向前端回送删除执行结果
                         PostMessageSafe("deleteSecondarySchemeResult", new { success = sDelOk, message = sDelMsg, id = sDelId });
                         break;
+
+                    // 32. 统一打开 Ribbon 系统设置窗口（集中配置一次/二次方案图纸目录）
+                    case "openAppSettings":
+                        // 切回 UI 主线程弹出非模态系统设置窗体
+                        SafeInvoke(() => ExcelServices.ShowAppSettingsDialog());
+                        break;
                 }
             }
             catch (Exception ex)
@@ -719,6 +725,20 @@ namespace ExcelAddInDemo.Forms
                 // 记录消息分发错误
                 LogHelper.WriteLog($"[CloudSolutionForm] 消息处理异常: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 系统设置保存后，向前端推送最新一次与二次方案图纸目录配置并触发刷新
+        /// </summary>
+        public void RefreshCircuitDirectories()
+        {
+            // 读取最新生效的一次方案图纸根目录
+            string currentPrimDir = _controller.GetPrimaryCircuitDwgDir();
+            // 读取最新生效的二次方案图纸根目录
+            string currentSecDir = _controller.GetSecondaryCircuitDwgDir();
+            // 同步推送回前端触发目录树刷新
+            PostMessageSafe("getPrimaryCircuitConfigResult", new { rootDir = currentPrimDir });
+            PostMessageSafe("getSecondaryCircuitConfigResult", new { rootDir = currentSecDir });
         }
 
         /// <summary>

@@ -2799,6 +2799,175 @@
     .sec-btn-del:hover {
       background: #ffe4e6;
     }
+    /* 门板二维拖拽网格专用样式（绿蓝主题 #009688） */
+    .door-grid-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+    }
+    .door-grid-tool-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #334155;
+    }
+    .door-grid-mini-btn {
+      cursor: pointer;
+      padding: 2px 8px;
+      font-size: 12px;
+      border: 1px solid #009688;
+      color: #00796b;
+      background: #f0fdfa;
+      border-radius: 4px;
+      line-height: 1.4;
+    }
+    .door-grid-mini-btn:hover {
+      background: #ccfbf1;
+    }
+    .door-grid-pitch-input {
+      width: 58px;
+      padding: 2px 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      font-size: 12px;
+      text-align: center;
+    }
+    .door-grid-canvas {
+      display: grid;
+      gap: 8px;
+      flex: 1;
+      min-width: 0;
+    }
+    /* 逐行门板网格与居中行容器 */
+    .door-grid-rows-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+    .door-grid-row-line {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .door-row-ctrl {
+      width: 56px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 4px 2px;
+    }
+    .door-row-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+    }
+    .door-row-mode-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      border-radius: 4px;
+      font-size: 11px;
+      padding: 2px 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .door-row-mode-btn:hover {
+      border-color: #009688;
+      color: #00796b;
+    }
+    .door-row-mode-btn.is-centered {
+      background: #009688;
+      border-color: #00796b;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    /* 整行居中模式条带 */
+    .door-grid-centered-strip {
+      flex: 1;
+      min-width: 0;
+      min-height: 76px;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 4px 8px;
+      border: 1px dashed #80cbc4;
+      border-radius: 6px;
+      background: #f0fdfa;
+      box-sizing: border-box;
+    }
+    .door-grid-centered-strip.is-drag-over {
+      border: 2px dashed #0284c7;
+      background: #e0f2fe;
+    }
+    .door-grid-cell {
+      min-height: 76px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 6px;
+      background: #f8fafc;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+      transition: all 0.15s ease;
+      box-sizing: border-box;
+    }
+    .door-grid-cell.is-occupied {
+      border: 1.5px solid #009688;
+      background: #f0fdfa;
+      cursor: grab;
+    }
+    .door-grid-cell.is-readonly {
+      cursor: default;
+    }
+    .door-grid-cell.is-drag-over {
+      border: 2px dashed #0284c7;
+      background: #e0f2fe;
+    }
+    .door-grid-coord {
+      position: absolute;
+      top: 3px;
+      left: 5px;
+      font-size: 10px;
+      color: #94a3b8;
+    }
+    .door-grid-hole-badge {
+      margin-top: 4px;
+      padding: 1px 6px;
+      border-radius: 10px;
+      font-size: 10px;
+      font-weight: 600;
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+    .door-grid-hole-badge.is-special {
+      background: #ccfbf1;
+      color: #0f766e;
+      border-color: #5eead4;
+    }
   </style>
 </head>
 
@@ -3510,8 +3679,8 @@
                         card.materialCost : 0) }}</span>
                     </div>
                     <div class="sec-param-item">
-                      <span class="sec-p-label">开孔需求:</span>
-                      <span class="sec-p-val">{{ card.holeSpec}}</span>
+                      <span class="sec-p-label">开孔摘要:</span>
+                      <span class="sec-p-val">{{ resolveSchemeDisplayHoleSummary(card) || '无' }}</span>
                     </div>
                   </div>
                   <div class="sec-params-row" style="border-top: 1px dashed #f1f5f9; padding-top: 6px">
@@ -4028,42 +4197,70 @@
               </tbody>
             </table>
           </div>
-          <!-- 图三门板元器件排布纯展示预览区（存在门上元器件时自动显示） -->
-          <div v-if="detailDoorPreviewData.hasDoorItems" style="margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; max-height: 250px; overflow-y: auto; flex-shrink: 0;">
-            <!-- 排布区标题与当前匹配开孔组信息 -->
+          <!-- 图三门板元器件二维网格纯展示预览区（存在门上元器件时自动显示） -->
+          <div v-if="detailDoorPreviewData.hasDoorItems" style="margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; max-height: 280px; overflow-y: auto; flex-shrink: 0;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <span style="font-weight: 600; color: #0f172a; font-size: 13px;">🎛️ 门板元器件排布预览</span>
+              <span style="font-weight: 600; color: #0f172a; font-size: 13px;">🎛️ 门板元器件二维排布预览（{{ detailDoorPreviewData.rows }}行 × {{ detailDoorPreviewData.cols }}列）</span>
               <span style="font-size: 12px; color: #64748b;">
-                当前匹配组: <strong style="color: #009688;">{{ detailDoorPreviewData.groupKey || '默认排布' }}</strong>
-                <span v-if="detailDoorPreviewData.patternStr"> ({{ detailDoorPreviewData.patternStr }})</span>
+                共 <strong style="color: #009688;">{{ detailDoorPreviewData.totalDoorItems }}</strong> 个门上元件
+                <span v-if="detailDoorPreviewData.holeSummary"> · 自动开孔摘要: <strong style="color: #00796b;">{{ detailDoorPreviewData.holeSummary }}</strong></span>
               </span>
             </div>
-            <!-- 非圆孔元器件水平居中区（如多功能表等） -->
-            <div v-if="detailDoorPreviewData.centerItems.length > 0" style="margin-bottom: 8px; padding: 8px; background: #ffffff; border: 1px dashed #94a3b8; border-radius: 4px;">
-              <div style="font-size: 11px; color: #64748b; margin-bottom: 6px; text-align: center;">上方居中区（非圆孔门上元器件，固定水平居中）</div>
-              <div style="display: flex; justify-content: center; flex-wrap: wrap; gap: 10px;">
-                <!-- 纯展示非圆孔门上元器件卡片 -->
-                <div v-for="(cItem, cIdx) in detailDoorPreviewData.centerItems" :key="'detail-center-' + cIdx"
-                  style="padding: 6px 12px; background: #ecfeff; border: 1px solid #0891b2; border-radius: 4px; text-align: center; min-width: 90px;">
-                  <div style="font-size: 12px; font-weight: 600; color: #0e7490;">{{ cItem.label || cItem.blockName || cItem.name }}</div>
-                  <div style="font-size: 11px; color: #64748b;">图块: {{ cItem.blockName || '未填' }}</div>
+            <!-- 逐行门板排布只读预览（支持每行独立网格 / 居中展示） -->
+            <div class="door-grid-rows-wrap">
+              <div v-for="r in detailDoorPreviewData.rows" :key="'dgr-' + r" class="door-grid-row-line">
+                <div class="door-row-ctrl">
+                  <span class="door-row-label">行{{ r }}</span>
+                  <span style="font-size: 10px; color: #00796b; font-weight: 600;">
+                    {{ (detailDoorPreviewData.centeredRows || []).includes(r - 1) ? '居中' : '网格' }}
+                  </span>
                 </div>
-              </div>
-            </div>
-            <!-- 圆孔元器件按开孔组多行网格对齐纯展示区（支持 L/R/C 对齐，无调序按钮） -->
-            <div v-if="detailDoorPreviewData.roundRows.length > 0" style="overflow-x: auto; padding-bottom: 2px;">
-              <!-- 按最大列数锁定网格基准宽度并整体居中 -->
-              <div :style="{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '0 auto', width: (detailDoorPreviewData.maxCols * 100 + Math.max(0, detailDoorPreviewData.maxCols - 1) * 8 + 18) + 'px' }">
-                <!-- 单行按 align 规则执行左/右/居中对齐 -->
-                <div v-for="(rowObj, rIdx) in detailDoorPreviewData.roundRows" :key="'detail-row-' + rIdx"
-                  :style="{ display: 'flex', flexWrap: 'nowrap', gap: '8px', justifyContent: rowObj.align === 'L' ? 'flex-start' : (rowObj.align === 'R' ? 'flex-end' : 'center'), padding: '8px', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '4px', boxSizing: 'border-box', width: '100%' }">
-                  <!-- 纯展示圆孔槽位卡片 -->
-                  <div v-for="slot in rowObj.slots" :key="slot.uid"
-                    style="display: flex; flex-direction: column; align-items: center; padding: 6px 6px; background: #f0fdfa; border: 1px solid #009688; border-radius: 4px; width: 100px; flex-shrink: 0; box-sizing: border-box;">
-                    <div style="font-size: 11px; color: #64748b; margin-bottom: 2px;">槽位 #{{ slot.slotIndex + 1 }}</div>
-                    <div style="font-size: 12px; font-weight: 600; color: #0f172a; margin-bottom: 2px; text-align: center; word-break: break-all;">{{ slot.label || slot.blockName || slot.name }}</div>
-                    <div style="font-size: 11px; color: #008477; text-align: center; word-break: break-all;">{{ slot.blockName || slot.name }}</div>
+                <!-- 只读网格行 -->
+                <div
+                  v-if="!(detailDoorPreviewData.centeredRows || []).includes(r - 1)"
+                  class="door-grid-canvas"
+                  :style="{ gridTemplateColumns: 'repeat(' + detailDoorPreviewData.cols + ', minmax(104px, 1fr))' }"
+                >
+                  <div v-for="c in detailDoorPreviewData.cols" :key="'dgc-' + (r - 1) + '-' + (c - 1)"
+                    class="door-grid-cell is-readonly"
+                    :class="{ 'is-occupied': !!detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)] }">
+                    <span class="door-grid-coord">{{ r }},{{ c }}</span>
+                    <template v-if="detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)]">
+                      <div style="font-size: 12px; font-weight: 600; color: #0f172a; text-align: center; word-break: break-all; margin-top: 8px;">
+                        {{ detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].label || detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].blockName || detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].name }}
+                      </div>
+                      <div style="font-size: 11px; color: #008477; text-align: center; word-break: break-all;">
+                        图块: {{ detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].blockName || detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].name }}
+                      </div>
+                      <span class="door-grid-hole-badge"
+                        :class="{ 'is-special': !String(detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].remark || '圆23').startsWith('圆') }">
+                        {{ detailDoorPreviewData.cellMap[(r - 1) + '-' + (c - 1)].remark || '圆23' }}
+                      </span>
+                    </template>
+                    <span v-else style="font-size: 11px; color: #cbd5e1;">空位</span>
                   </div>
+                </div>
+                <!-- 只读整行居中条带 -->
+                <div v-else class="door-grid-centered-strip">
+                  <div
+                    v-for="inst in getReadonlyRowItems(detailDoorPreviewData, r - 1)"
+                    :key="'drcc-' + inst.uid"
+                    class="door-grid-cell is-readonly is-occupied"
+                    :style="{ width: 'calc((100% - ' + (Math.max(1, detailDoorPreviewData.cols) - 1) * 8 + 'px) / ' + Math.max(1, detailDoorPreviewData.cols) + ')', minWidth: '104px', maxWidth: '220px' }"
+                  >
+                    <span class="door-grid-coord">{{ r }}·居中</span>
+                    <div style="font-size: 12px; font-weight: 600; color: #0f172a; text-align: center; word-break: break-all; margin-top: 8px;">
+                      {{ inst.label || inst.blockName || inst.name }}
+                    </div>
+                    <div style="font-size: 11px; color: #008477; text-align: center; word-break: break-all;">
+                      图块: {{ inst.blockName || inst.name }}
+                    </div>
+                    <span class="door-grid-hole-badge"
+                      :class="{ 'is-special': !String(inst.remark || '圆23').startsWith('圆') }">
+                      {{ inst.remark || '圆23' }}
+                    </span>
+                  </div>
+                  <span v-if="getReadonlyRowItems(detailDoorPreviewData, r - 1).length === 0" style="font-size: 11px; color: #cbd5e1; align-self: center;">空行</span>
                 </div>
               </div>
             </div>
@@ -4149,8 +4346,8 @@
                 <div>• 元器件品牌: <b style="color: #0f172a">{{ currentDetail?.brand || '通用' }}</b></div>
                 <div v-if="currentSecondaryCard?.crossDoorCount">• 跨门接线: <b style="color: #0f172a">{{
                     currentSecondaryCard.crossDoorCount }} 根</b></div>
-                <div v-if="currentSecondaryCard?.holeSpec">• 仪表开孔: <b style="color: #0f172a">{{
-                    currentSecondaryCard.holeSpec }}</b></div>
+                <div v-if="resolveSchemeDisplayHoleSummary(currentSecondaryCard || currentDetail)">• 物理开孔摘要: <b style="color: #00796b">{{
+                    resolveSchemeDisplayHoleSummary(currentSecondaryCard || currentDetail) }}</b></div>
               </div>
             </div>
 
@@ -4206,47 +4403,6 @@
       </div>
     </div>
 
-    <!-- ① 二次回路 DWG 图纸目录设置弹窗 -->
-    <el-dialog v-model="dirSettingDialogVisible" title="设置二次回路图纸目录" width="620px" :close-on-click-modal="false"
-      append-to-body>
-      <div style="
-            font-size: 13px;
-            color: #475569;
-            margin-bottom: 14px;
-            line-height: 1.6;
-          ">
-        请选择或输入二次回路 DWG
-        图纸所在的主文件夹路径。系统会自动扫描其下的子文件夹并展示在左侧分类导航树中：
-      </div>
-
-      <div style="display: flex; gap: 8px; margin-bottom: 12px">
-        <el-input v-model="inputSecondaryDir" placeholder="例如: D:\CAD_Drawings\SecondaryCircuits" clearable></el-input>
-        <el-button type="primary" @click="onBrowseSecondaryDir">
-          <i class="fa-regular fa-folder-open" style="margin-right: 4px"></i>
-          浏览目录
-        </el-button>
-      </div>
-
-      <div style="
-            font-size: 12px;
-            color: #64748b;
-            background: #f0fdf9;
-            border: 1px dashed #99f6e4;
-            border-radius: 4px;
-            padding: 10px 12px;
-          ">
-        <i class="fa-solid fa-circle-info" style="color: #009688; margin-right: 4px"></i>
-        <strong>配置存储：</strong>目录将持久化保存至配置文件（SecondaryCircuit.CircuitDwgDirectory），下次启动自动生效。
-      </div>
-
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="dirSettingDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="onApplyManualDir">保存并扫描</el-button>
-        </span>
-      </template>
-    </el-dialog>
-
     <!-- ② 编辑二次回路方案与 BOM 弹窗 (参考附件高保真还原) -->
     <el-dialog v-model="secEditDialogOpen" width="1120px" :close-on-click-modal="false" append-to-body top="3vh"
       class="sec-edit-dialog" custom-class="sec-edit-dialog">
@@ -4297,10 +4453,27 @@
             <el-input-number v-model="editingSecScheme.crossDoorCount" :min="0" controls-position="right" size="default"
               style="width: 100%"></el-input-number>
           </div>
-          <!-- 7. 开孔要求 -->
+          <!-- 7. 自动开孔摘要（只读，随 BOM 门上元器件与物理开孔备注自动汇总） -->
           <div>
-            <div class="sec-field-label" title="开孔要求规格">开孔要求:</div>
-            <el-input v-model="editingSecScheme.holeSpec" placeholder="例如: 圆2" size="default"></el-input>
+            <div class="sec-field-label" title="根据 BOM 门上元器件物理开孔自动汇总，无需手工填写">自动开孔摘要:</div>
+            <div
+              style="
+                height: 32px;
+                line-height: 30px;
+                padding: 0 10px;
+                background: #ecfdf5;
+                border: 1px solid #80cbc4;
+                border-radius: 4px;
+                color: #00796b;
+                font-weight: 600;
+                font-size: 12.5px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              "
+              :title="autoDerivedHoleSummary || '无开孔'">
+              {{ autoDerivedHoleSummary || '无开孔' }}
+            </div>
           </div>
           <!-- 8. 装配人工工费 (元) (数字计数器，右置按钮紧凑显示) -->
           <div>
@@ -4351,6 +4524,7 @@
                 <th style="width: 115px">分类</th>
                 <th style="width: 115px">块名</th>
                 <th style="min-width: 145px">门板标签</th>
+                <th style="width: 110px">物理开孔(备注)</th>
                 <th style="width: 65px; text-align: center">数量</th>
                 <th style="width: 55px; text-align: center">单位</th>
                 <th style="width: 90px; text-align: right">物料库单价</th>
@@ -4396,7 +4570,7 @@
                 </td>
                 <!-- 分类选择/输入列，对应 SQLite param2（保留手动输入自定义分类） -->
                 <td>
-                  <el-select v-model="item.category" allow-create filterable default-first-option clearable size="small" placeholder="分类" style="width: 100%">
+                  <el-select v-model="item.category" @change="onBomCategoryChanged(item)" allow-create filterable default-first-option clearable size="small" placeholder="分类" style="width: 100%">
                     <!-- 仅保留门上元器件与二次两个常用预设选项 -->
                     <el-option label="门上元器件" value="门上元器件"></el-option>
                     <el-option label="二次" value="二次"></el-option>
@@ -4411,6 +4585,11 @@
                   <el-input v-model="item.doorLabels" size="small"
                     :class="item.category === '门上元器件' ? 'door-label-active' : ''"
                     placeholder="逗号分隔,如:低速启,高速启"></el-input>
+                </td>
+                <!-- 物理开孔备注列（允许输入中删空，失焦且为空时默认补回 圆23） -->
+                <td>
+                  <el-input v-model="item.remark" @blur="onPhysicalRemarkBlur(item)" size="small"
+                    :placeholder="item.category === '门上元器件' ? '圆23' : '物理开孔'"></el-input>
                 </td>
                 <td>
                   <el-input-number v-model="item.quantity" :min="1" size="small" :controls="false"
@@ -4439,7 +4618,7 @@
                 </td>
               </tr>
               <tr v-if="secBomList.length === 0">
-                <td colspan="11" style="text-align: center; padding: 24px; color: #94a3b8">
+                <td colspan="12" style="text-align: center; padding: 24px; color: #94a3b8">
                   暂无 BOM
                   元件明细，请点击上方按钮从本地物料库选型或添加自定义项
                 </td>
@@ -4448,46 +4627,133 @@
           </table>
         </div>
 
-        <!-- 门板元器件排布预览与槽位调序区 -->
+        <!-- 门板元器件二维拖拽网格排布区 -->
         <div v-if="doorPreviewData.hasDoorItems" style="margin-top: 12px; padding: 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <span style="font-weight: 600; color: #0f172a; font-size: 13px;">🎛️ 门板元器件排布预览与槽位调序</span>
+            <span style="font-weight: 600; color: #0f172a; font-size: 13px;">🎛️ 门板元器件二维拖拽网格（拖动卡片排序与留空，门板图/开孔图同源生成）</span>
             <span style="font-size: 12px; color: #64748b;">
-              当前匹配组: <strong style="color: #009688;">{{ doorPreviewData.groupKey || '默认排布' }}</strong>
-              <span v-if="doorPreviewData.patternStr"> ({{ doorPreviewData.patternStr }})</span>
+              门上元件共 <strong style="color: #009688;">{{ doorPreviewData.totalDoorItems }}</strong> 个
+              <span> · 自动开孔摘要: <strong style="color: #00796b;">{{ autoDerivedHoleSummary || '无开孔' }}</strong></span>
             </span>
           </div>
-          <!-- 非圆孔元器件水平居中区（如多功能表等） -->
-          <div v-if="doorPreviewData.centerItems.length > 0" style="margin-bottom: 10px; padding: 8px; background: #ffffff; border: 1px dashed #94a3b8; border-radius: 4px;">
-            <div style="font-size: 11px; color: #64748b; margin-bottom: 6px; text-align: center;">上方居中区（非圆孔门上元器件，固定水平居中）</div>
-            <div style="display: flex; justify-content: center; flex-wrap: wrap; gap: 10px;">
-              <div v-for="(cItem, cIdx) in doorPreviewData.centerItems" :key="'center-' + cIdx"
-                style="padding: 6px 12px; background: #ecfeff; border: 1px solid #0891b2; border-radius: 4px; text-align: center; min-width: 90px;">
-                <div style="font-size: 12px; font-weight: 600; color: #0e7490;">{{ cItem.label || cItem.blockName || cItem.name }}</div>
-                <div style="font-size: 11px; color: #64748b;">图块: {{ cItem.blockName || '未填' }}</div>
+          <!-- 网格维度与物理步距工具栏 -->
+          <div class="door-grid-toolbar">
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+              <div class="door-grid-tool-group">
+                <span>行数:</span>
+                <button type="button" class="door-grid-mini-btn" @click="adjustDoorGridDim('rows', -1)">-行</button>
+                <strong>{{ doorGridConfig.rows }}</strong>
+                <button type="button" class="door-grid-mini-btn" @click="adjustDoorGridDim('rows', 1)">+行</button>
+              </div>
+              <div class="door-grid-tool-group">
+                <span>列数:</span>
+                <button type="button" class="door-grid-mini-btn" @click="adjustDoorGridDim('cols', -1)">-列</button>
+                <strong>{{ doorGridConfig.cols }}</strong>
+                <button type="button" class="door-grid-mini-btn" @click="adjustDoorGridDim('cols', 1)">+列</button>
+              </div>
+              <div class="door-grid-tool-group" title="填 0 表示纯圆孔用默认孔距、含大孔自动防撞间距">
+                <span>列距(mm):</span>
+                <input type="number" min="0" step="5" v-model.number="doorGridConfig.colPitch" class="door-grid-pitch-input" placeholder="自动" />
+              </div>
+              <div class="door-grid-tool-group" title="填 0 表示纯圆孔用默认行距、含大孔自动防撞间距">
+                <span>行距(mm):</span>
+                <input type="number" min="0" step="5" v-model.number="doorGridConfig.rowPitch" class="door-grid-pitch-input" placeholder="自动" />
               </div>
             </div>
+            <div class="door-grid-tool-group">
+              <button type="button" class="door-grid-mini-btn" @click="autoArrangeDoorGrid">✨ 一键智能整理</button>
+            </div>
           </div>
-          <!-- 圆孔元器件按开孔组多行网格对齐槽位区（支持 L 左对齐 / R 右对齐 / C 居中） -->
-          <div v-if="doorPreviewData.roundRows.length > 0" style="overflow-x: auto; padding-bottom: 2px;">
-            <!-- 按最大列数锁定网格基准宽度并整体居中 -->
-            <div :style="{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '0 auto', width: (doorPreviewData.maxCols * 100 + Math.max(0, doorPreviewData.maxCols - 1) * 8 + 18) + 'px' }">
-              <!-- 单行按 align 规则执行左/右/居中对齐 -->
-              <div v-for="(rowObj, rIdx) in doorPreviewData.roundRows" :key="'row-' + rIdx"
-                :style="{ display: 'flex', flexWrap: 'nowrap', gap: '8px', justifyContent: rowObj.align === 'L' ? 'flex-start' : (rowObj.align === 'R' ? 'flex-end' : 'center'), padding: '8px', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '4px', boxSizing: 'border-box', width: '100%' }">
-                <!-- 单个圆孔槽位卡片（固定 100px 列宽以保证跨行严格对齐） -->
-                <div v-for="slot in rowObj.slots" :key="slot.uid"
-                  style="display: flex; flex-direction: column; align-items: center; padding: 6px 6px; background: #f0fdfa; border: 1px solid #009688; border-radius: 4px; width: 100px; flex-shrink: 0; box-sizing: border-box;">
-                  <div style="font-size: 11px; color: #64748b; margin-bottom: 2px;">槽位 #{{ slot.slotIndex + 1 }}</div>
-                  <div style="font-size: 12px; font-weight: 600; color: #0f172a; margin-bottom: 2px; text-align: center; word-break: break-all;">{{ slot.label || slot.blockName || slot.name }}</div>
-                  <div style="font-size: 11px; color: #008477; margin-bottom: 6px; text-align: center; word-break: break-all;">{{ slot.blockName || slot.name }}</div>
-                  <!-- 左右调序按钮组 -->
-                  <div style="display: flex; gap: 4px;">
-                    <button type="button" :disabled="slot.slotIndex === 0" @click="moveDoorSlot(slot.slotIndex, -1)"
-                      style="cursor: pointer; padding: 1px 6px; font-size: 11px; border: 1px solid #cbd5e1; background: #fff; border-radius: 3px;">◀</button>
-                    <button type="button" :disabled="slot.slotIndex === doorPreviewData.totalRoundSlots - 1" @click="moveDoorSlot(slot.slotIndex, 1)"
-                      style="cursor: pointer; padding: 1px 6px; font-size: 11px; border: 1px solid #cbd5e1; background: #fff; border-radius: 3px;">▶</button>
+          <!-- 逐行门板二维网格 / 整行居中混排拖拽画布 -->
+          <div class="door-grid-rows-wrap">
+            <div v-for="r in doorGridConfig.rows" :key="'cs-gr-' + r" class="door-grid-row-line">
+              <div class="door-row-ctrl">
+                <span class="door-row-label">行{{ r }}</span>
+                <button
+                  type="button"
+                  class="door-row-mode-btn"
+                  :class="{ 'is-centered': isDoorRowCentered(r - 1) }"
+                  @click="toggleDoorRowCentered(r - 1)"
+                  :title="isDoorRowCentered(r - 1) ? '当前整行居中，点击切回网格列对齐' : '当前网格对齐，点击切为整行水平居中'"
+                >
+                  {{ isDoorRowCentered(r - 1) ? '居中' : '网格' }}
+                </button>
+              </div>
+
+              <!-- 模式 A：固定网格列对齐（支持精确列定位与留空） -->
+              <div
+                v-if="!isDoorRowCentered(r - 1)"
+                class="door-grid-canvas"
+                :style="{ gridTemplateColumns: 'repeat(' + doorGridConfig.cols + ', minmax(108px, 1fr))' }"
+              >
+                <div v-for="c in doorGridConfig.cols" :key="'cs-gc-' + (r - 1) + '-' + (c - 1)"
+                  class="door-grid-cell"
+                  :class="{
+                    'is-occupied': !!getDoorGridCell(r - 1, c - 1),
+                    'is-drag-over': dragOverCellKey === ((r - 1) + '-' + (c - 1))
+                  }"
+                  :draggable="!!getDoorGridCell(r - 1, c - 1)"
+                  @dragstart="onDoorCellDragStart($event, r - 1, c - 1)"
+                  @dragover.prevent="onDoorCellDragOver(r - 1, c - 1)"
+                  @dragleave="onDoorCellDragLeave(r - 1, c - 1)"
+                  @drop.prevent="onDoorCellDrop(r - 1, c - 1)"
+                  @dragend="onDoorCellDragEnd">
+                  <span class="door-grid-coord">{{ r }},{{ c }}</span>
+                  <template v-if="getDoorGridCell(r - 1, c - 1)">
+                    <div style="font-size: 12px; font-weight: 600; color: #0f172a; text-align: center; word-break: break-all; margin-top: 8px;">
+                      {{ getDoorGridCell(r - 1, c - 1).label || getDoorGridCell(r - 1, c - 1).blockName || getDoorGridCell(r - 1, c - 1).name }}
+                    </div>
+                    <div style="font-size: 11px; color: #008477; text-align: center; word-break: break-all;">
+                      图块: {{ getDoorGridCell(r - 1, c - 1).blockName || getDoorGridCell(r - 1, c - 1).name }}
+                    </div>
+                    <span class="door-grid-hole-badge"
+                      :class="{ 'is-special': !String(getDoorGridCell(r - 1, c - 1).remark || '圆23').startsWith('圆') }">
+                      {{ getDoorGridCell(r - 1, c - 1).remark || '圆23' }}
+                    </span>
+                  </template>
+                  <span v-else style="font-size: 11px; color: #cbd5e1;">空位</span>
+                </div>
+              </div>
+
+              <!-- 模式 B：整行水平居中（无论总列数是奇是偶，卡片严格对称居中排布） -->
+              <div
+                v-else
+                class="door-grid-centered-strip"
+                :class="{ 'is-drag-over': dragOverRowIdx === (r - 1) }"
+                @dragover.prevent="onDoorCenteredRowDragOver(r - 1)"
+                @dragleave="onDoorCenteredRowDragLeave(r - 1)"
+                @drop.prevent="onDoorCenteredRowDrop(r - 1)"
+              >
+                <div
+                  v-for="inst in getDoorRowItems(r - 1)"
+                  :key="'cs-cc-' + inst.uid"
+                  class="door-grid-cell is-occupied"
+                  :style="{ width: 'calc((100% - ' + (Math.max(1, doorGridConfig.cols) - 1) * 8 + 'px) / ' + Math.max(1, doorGridConfig.cols) + ')', minWidth: '108px', maxWidth: '220px' }"
+                  :class="{ 'is-drag-over': dragOverCellKey === (inst.row + '-' + inst.col) }"
+                  draggable="true"
+                  @dragstart="onDoorCellDragStart($event, inst.row, inst.col)"
+                  @dragover.prevent.stop="onDoorCellDragOver(inst.row, inst.col)"
+                  @dragleave="onDoorCellDragLeave(inst.row, inst.col)"
+                  @drop.prevent.stop="onDoorCellDrop(inst.row, inst.col)"
+                  @dragend="onDoorCellDragEnd"
+                >
+                  <span class="door-grid-coord">{{ r }}·居中</span>
+                  <div style="font-size: 12px; font-weight: 600; color: #0f172a; text-align: center; word-break: break-all; margin-top: 8px;">
+                    {{ inst.label || inst.blockName || inst.name }}
                   </div>
+                  <div style="font-size: 11px; color: #008477; text-align: center; word-break: break-all;">
+                    图块: {{ inst.blockName || inst.name }}
+                  </div>
+                  <span class="door-grid-hole-badge"
+                    :class="{ 'is-special': !String(inst.remark || '圆23').startsWith('圆') }">
+                    {{ inst.remark || '圆23' }}
+                  </span>
+                </div>
+                <div
+                  v-if="getDoorRowItems(r - 1).length === 0"
+                  style="display: flex; align-items: center; justify-content: center; font-size: 11px; color: #64748b;"
+                >
+                  拖动元件卡片到此行（自动水平居中）
                 </div>
               </div>
             </div>
@@ -4582,10 +4848,10 @@
                 }}</span>
             </template>
           </el-table-column>
-          <!-- 跨门线与开孔参数列 -->
-          <el-table-column label="跨门/开孔" width="110" align="center">
+          <!-- 跨门线与开孔摘要列 -->
+          <el-table-column label="跨门/开孔" width="130" align="center" show-overflow-tooltip>
             <template #default="scope">
-              <span>{{ scope.row.crossDoorCount || 0 }}根 / {{ scope.row.holeSpec
+              <span>{{ scope.row.crossDoorCount || 0 }}根 / {{ resolveSchemeDisplayHoleSummary(scope.row)
                 || '无' }}</span>
             </template>
           </el-table-column>
@@ -4703,47 +4969,6 @@
       <template #footer>
         <span class="dialog-footer">
           <el-button @click="materialSelectorVisible = false">关闭</el-button>
-        </span>
-      </template>
-    </el-dialog>
-
-    <!-- ⑤ 一次成套 DWG 图纸目录设置弹窗 -->
-    <el-dialog v-model="primDirSettingDialogVisible" title="设置一次成套图纸目录" width="620px" :close-on-click-modal="false"
-      append-to-body>
-      <div style="
-            font-size: 13px;
-            color: #475569;
-            margin-bottom: 14px;
-            line-height: 1.6;
-          ">
-        请选择或输入一次方案 DWG
-        图纸所在的主文件夹路径。系统会自动扫描其下的子文件夹并展示在左侧分类导航树中：
-      </div>
-
-      <div style="display: flex; gap: 8px; margin-bottom: 12px">
-        <el-input v-model="inputPrimaryDir" placeholder="例如: D:\CAD_Drawings\PrimaryCircuits" clearable></el-input>
-        <el-button type="primary" @click="onBrowsePrimaryDir">
-          <i class="fa-regular fa-folder-open" style="margin-right: 4px"></i>
-          浏览目录
-        </el-button>
-      </div>
-
-      <div style="
-            font-size: 12px;
-            color: #64748b;
-            background: #f0fdf9;
-            border: 1px dashed #99f6e4;
-            border-radius: 4px;
-            padding: 10px 12px;
-          ">
-        <i class="fa-solid fa-circle-info" style="color: #009688; margin-right: 4px"></i>
-        <strong>配置存储：</strong>目录将持久化保存至配置文件（PrimaryCircuit.CircuitDwgDirectory），下次启动自动生效。
-      </div>
-
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="primDirSettingDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="onApplyManualPrimaryDir">保存并扫描</el-button>
         </span>
       </template>
     </el-dialog>
@@ -5821,10 +6046,9 @@
           postToHost("getSecondaryCircuitConfig");
         };
 
-        // 打开目录设置对话框
+        // 统一打开 Ribbon「系统设置」窗口配置二次方案图纸目录
         const openDirSettingDialog = () => {
-          inputSecondaryDir.value = secondaryDwgRootDir.value;
-          dirSettingDialogVisible.value = true;
+          postToHost("openAppSettings");
         };
 
         // 浏览目录探测轮询定时器句柄
@@ -5963,29 +6187,128 @@
           postToHost("insertDwgToCad", { fullPath: fullPath });
         };
 
-        // --硬编码-- 共享开孔组与圆孔元器件默认配置（打开弹窗时会向后端请求 ebox_export_config.json 覆盖）
-        const sharedEboxConfig = Vue.ref({
-          groupDefinitions: {
-            "圆2": ["2"],
-            "圆3": ["3"],
-            "圆5": ["L2", "3"],
-            "圆6": ["3", "3"],
-            "圆7": ["2", "2", "3"],
-            "圆9": ["1", "4", "4"],
-          },
-          roundHoleNames: ["按钮", "指示灯", "旋钮", "蜂鸣器", "信号灯", "转换开关", "急停", "钥匙开关"],
+        // 判断物理开孔备注是否为标准圆孔（空默认 圆23 --硬编码: 默认标准圆孔直径23--）
+        const isStandardCircleRemark = (remarkStr) => {
+          const r = String(remarkStr || "").trim();
+          return !r || /^圆\s*23(?:\.0+)?$/i.test(r);
+        };
+
+        // 格式化物理开孔令牌用于方案 A 自动摘要（如 孔76 / 孔91*45 / KLW5 / 圆30）
+        const formatPhysicalRemarkToken = (remarkStr) => {
+          const r = String(remarkStr || "").trim();
+          if (!r || /^圆\s*23(?:\.0+)?$/i.test(r)) return "圆23";
+          const mCircle = r.match(/^圆\s*(\d+(?:\.\d+)?)$/i);
+          if (mCircle) return `圆${mCircle[1]}`;
+          const mRect = r.match(/^(?:孔|方)?\s*(\d+(?:\.\d+)?)\s*[\*×xX]\s*(\d+(?:\.\d+)?)$/i);
+          if (mRect) return `孔${mRect[1]}*${mRect[2]}`;
+          const mSq = r.match(/^(?:孔|方)\s*(\d+(?:\.\d+)?)$/i);
+          if (mSq) return `孔${mSq[1]}`;
+          return r;
+        };
+
+        // CAD 图 1「开孔代号排序」缓存列表（与 CAD 共享 ebox_hole_config.json，空则保持 BOM 原序）
+        const specificHoleOrder = Vue.ref([]);
+
+        // 按图 1「开孔代号排序」自动派生物理开孔摘要（取消 K 特殊定义，未命中项排最后并保留 BOM 顺序）
+        const computePhysicalHoleSummary = (bomItems) => {
+          const doorItems = (bomItems || []).filter(
+            (item) => item && String(item.category || "").trim() === "门上元器件"
+          );
+          if (doorItems.length === 0) return "";
+
+          let stdCircleTotal = 0;
+          let firstCircleSeq = Number.MAX_SAFE_INTEGER;
+          let seqCounter = 0;
+          const counts = {};
+          const firstOrderMap = {};
+
+          // 汇总单方案门上元器件物理开孔并记录首次出现顺序
+          doorItems.forEach((item) => {
+            const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+            const remark = String(item.remark || item.Remark || "").trim();
+            const curSeq = seqCounter++;
+            if (isStandardCircleRemark(remark)) {
+              stdCircleTotal += qty;
+              if (curSeq < firstCircleSeq) firstCircleSeq = curSeq;
+            } else {
+              const token = formatPhysicalRemarkToken(remark);
+              counts[token] = (counts[token] || 0) + qty;
+              if (firstOrderMap[token] === undefined) firstOrderMap[token] = curSeq;
+            }
+          });
+
+          // 本方案存在标准圆孔时写入 圆N 汇总键
+          if (stdCircleTotal > 0) {
+            const cKey = `圆${stdCircleTotal}`;
+            counts[cKey] = (counts[cKey] || 0) + 1;
+            if (firstOrderMap[cKey] === undefined) firstOrderMap[cKey] = firstCircleSeq;
+          }
+
+          // 按图 1「开孔代号排序」列表匹配索引，均未命中时保持 BOM 原始顺序
+          const orderList = Array.isArray(specificHoleOrder.value) ? specificHoleOrder.value : [];
+          const findRankIdx = (key) => {
+            const target = String(key || "").trim().toUpperCase();
+            const idx = orderList.findIndex((item) => String(item || "").trim().toUpperCase() === target);
+            return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
+          };
+
+          const keys = Object.keys(counts).sort((a, b) => {
+            // 命中图 1 的项按配置顺位排前，未命中项统一排最后并保留首次出现次序
+            const ra = findRankIdx(a);
+            const rb = findRankIdx(b);
+            if (ra !== rb) return ra - rb;
+            return (firstOrderMap[a] ?? 0) - (firstOrderMap[b] ?? 0);
+          });
+
+          return keys
+            .map((k) => (counts[k] > 1 ? `${counts[k]}${k}` : k))
+            .join("+");
+        };
+
+        // 兼容解析方案卡片或清单行的显示开孔摘要（优先按 BOM 派生，极老无门上 BOM 时回退历史 holeSpec）
+        const resolveSchemeDisplayHoleSummary = (scheme) => {
+          if (!scheme) return "";
+          let bom = Array.isArray(scheme.bomItems) ? scheme.bomItems : [];
+          if (bom.length === 0 && typeof scheme.bomJson === "string" && scheme.bomJson.trim()) {
+            try {
+              const parsed = JSON.parse(scheme.bomJson);
+              if (Array.isArray(parsed)) bom = parsed;
+            } catch (e) {}
+          }
+          const derived = computePhysicalHoleSummary(bom);
+          if (derived) return derived;
+          return String(scheme.holeSpec || scheme.HoleSpec || "").trim();
+        };
+
+        // 当前编辑方案的实时只读物理开孔摘要
+        const autoDerivedHoleSummary = Vue.computed(() => {
+          return computePhysicalHoleSummary(secBomList.value);
         });
 
-        // 判断 BOM 项是否属于圆孔门上元器件（名称或块名命中 RoundHoleNames）
-        const isRoundHoleDoorItem = (item) => {
-          // 仅处理门上元器件分类
-          if (!item || (item.category || "").trim() !== "门上元器件") return false;
-          // 取出配置的圆孔名称关键词列表
-          const names = sharedEboxConfig.value.roundHoleNames || [];
-          // 合并元件名称与块名用于关键词匹配
-          const text = ((item.blockName || "") + " " + (item.name || "")).trim();
-          // 任意关键词命中即视为圆孔元器件
-          return names.some((kw) => kw && text.includes(kw));
+        // 门板二维拖拽网格配置（rows/cols 为纯整数网格尺寸，colPitch/rowPitch=0 表示自动防撞间距，centeredRows 为居中行集合）
+        const doorGridConfig = Vue.ref({
+          rows: 1,
+          cols: 4,
+          colPitch: 0,
+          rowPitch: 0,
+          centeredRows: [],
+        });
+        // 拖拽中的源格子、悬停目标格子与悬停居中行标识
+        const draggingCellInfo = Vue.ref(null);
+        const dragOverCellKey = Vue.ref("");
+        const dragOverRowIdx = Vue.ref(-1);
+
+        // 物理开孔输入框失焦时：仅对“门上元器件”且内容仍为空的项自动补填默认 圆23（编辑期间允许删空）
+        const onPhysicalRemarkBlur = (item) => {
+          if (!item) return;
+          if (String(item.category || "").trim() === "门上元器件" && !String(item.remark || "").trim()) {
+            item.remark = "圆23"; // --硬编码: 门上元器件默认物理开孔圆23--
+          }
+        };
+
+        // 分类切换为“门上元器件”且物理开孔为空时，补填默认 圆23
+        const onBomCategoryChanged = (item) => {
+          onPhysicalRemarkBlur(item);
         };
 
         // 解析门板标签列表（按英文或中文逗号拆分，保留斜杠如 "手动/自动"）
@@ -5996,158 +6319,460 @@
           return String(doorLabels).split(/[,，]/).map((s) => s.trim());
         };
 
-        // 构建圆孔槽位列表并按已保存的 doorSlotIndices 恢复顺序
-        const buildOrderedRoundSlots = (bomItems) => {
-          // 收集所有圆孔门上元器件展开的实例
-          const rawSlots = [];
+        // 展开 BOM 中全部“门上元器件”实例（合并方孔、圆孔及特殊孔，统一进二维网格）
+        const expandDoorComponentInstances = (bomItems) => {
+          const instances = [];
           (bomItems || []).forEach((item, bomIdx) => {
-            // 跳过非圆孔门上元器件
-            if (!isRoundHoleDoorItem(item)) return;
-            // 数量至少为 1
+            if (!item || (item.category || "").trim() !== "门上元器件") return;
             const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
-            // 拆分逗号分隔的标签
             const labels = splitDoorLabels(item.doorLabels);
-            // 读取已保存的槽位索引
-            const savedIndices = Array.isArray(item.doorSlotIndices) ? item.doorSlotIndices : [];
-            // 按数量展开每个实例
+            // 物理开孔备注（门上元器件为空默认 圆23 --硬编码: 默认物理开孔圆23--）
+            const remark = (item.remark || item.Remark || "").trim() || "圆23";
+            const savedGridPos = Array.isArray(item.doorGridPositions || item.DoorGridPositions)
+              ? (item.doorGridPositions || item.DoorGridPositions)
+              : [];
+            const savedSlotIndices = Array.isArray(item.doorSlotIndices || item.DoorSlotIndices)
+              ? (item.doorSlotIndices || item.DoorSlotIndices)
+              : [];
+
             for (let k = 0; k < qty; k++) {
-              rawSlots.push({
+              const pos = savedGridPos[k];
+              const hasPos = pos && typeof pos.row === "number" && typeof pos.col === "number" && pos.row >= 0 && pos.col >= 0;
+              instances.push({
                 uid: `${bomIdx}-${k}`,
                 bomIdx: bomIdx,
                 instanceIdx: k,
                 name: item.name || "",
                 blockName: item.blockName || "",
                 label: labels[k] || labels[0] || "",
-                savedOrder: typeof savedIndices[k] === "number" ? savedIndices[k] : 999999 + rawSlots.length,
+                remark: remark,
+                hasGridPos: !!hasPos,
+                row: hasPos ? Math.floor(pos.row) : -1,
+                col: hasPos ? Math.floor(pos.col) : -1,
+                savedOrder: typeof savedSlotIndices[k] === "number" ? savedSlotIndices[k] : 999999 + instances.length,
               });
             }
           });
-          // 按 savedOrder 稳定排序以还原用户调整后的槽位顺序
-          rawSlots.sort((a, b) => a.savedOrder - b.savedOrder);
-          // 赋予连续的 slotIndex
-          return rawSlots.map((s, idx) => ({ ...s, slotIndex: idx }));
+          return instances;
         };
 
-        // 解析开孔组规则（如 ["L2", "3"] 或 "L2, 3"）为带对齐方式的每行配置
-        const parseGroupPatternRows = (patternVal, totalCount) => {
-          // 若无规则定义，单行居中展示全部圆孔
-          if (!patternVal) return totalCount > 0 ? [{ count: totalCount, align: "C" }] : [];
-          // 统一兼容数组与逗号分隔字符串
-          const tokens = Array.isArray(patternVal) ? patternVal : String(patternVal).split(/[,，]/);
-          // 逐行解析对齐前缀（L 左对齐 / R 右对齐 / C 或无前缀默认居中）与孔数
-          const parts = tokens.map((raw) => {
-            const p = String(raw || "").trim().toUpperCase();
-            const m = p.match(/^([LRC])?\s*(\d+)$/);
-            if (!m) return null;
-            const cnt = parseInt(m[2], 10);
-            return cnt > 0 ? { count: cnt, align: m[1] || "C" } : null;
-          }).filter(Boolean);
-          // 无有效行定义时单行居中兜底
-          if (parts.length === 0) return totalCount > 0 ? [{ count: totalCount, align: "C" }] : [];
-          return parts;
+        // 内置极简圆孔折行模式（完全脱离外部 4, L1 配置：<=3单排、4->2+2、5->L2+3、6->3+3、7->L3+4、8->4+4、9->1+4+4，更多每排最多4孔）
+        const buildBuiltinCircleRowCounts = (totalCount) => {
+          if (totalCount <= 0) return [];
+          if (totalCount <= 3) return [{ count: totalCount, align: "C" }];
+          if (totalCount === 4) return [{ count: 2, align: "C" }, { count: 2, align: "C" }];
+          if (totalCount === 5) return [{ count: 2, align: "L" }, { count: 3, align: "C" }];
+          if (totalCount === 6) return [{ count: 3, align: "C" }, { count: 3, align: "C" }];
+          if (totalCount === 7) return [{ count: 3, align: "L" }, { count: 4, align: "C" }];
+          if (totalCount === 8) return [{ count: 4, align: "C" }, { count: 4, align: "C" }];
+          if (totalCount === 9) return [{ count: 1, align: "C" }, { count: 4, align: "C" }, { count: 4, align: "C" }];
+          const rows = [];
+          let rem = totalCount;
+          while (rem > 0) {
+            const take = Math.min(4, rem);
+            rows.push({ count: take, align: "C" });
+            rem -= take;
+          }
+          return rows;
         };
 
-        // 门板元器件排布计算共享函数（供编辑弹窗调序与详情页纯展示预览复用）
-        const computeDoorPreview = (bomItems, fallbackGroupName) => {
-          // 提取非圆孔门上元器件（写死水平居中）
-          const centerItems = [];
-          (bomItems || []).forEach((item) => {
-            // 属于门上元器件但未命中圆孔名称集合
-            if ((item.category || "").trim() === "门上元器件" && !isRoundHoleDoorItem(item)) {
-              const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
-              const labels = splitDoorLabels(item.doorLabels);
-              for (let k = 0; k < qty; k++) {
-                centerItems.push({
-                  name: item.name || "",
-                  blockName: item.blockName || "",
-                  label: labels[k] || labels[0] || "",
-                });
+        // 本地内置智能网格铺排：非标准圆孔（K/方/大孔，每排最多4个）排前排，标准圆孔排后排
+        const buildAutoGridAssignments = (instances) => {
+          const count = instances.length;
+          if (count === 0) return { rows: 1, cols: 4, positions: [] };
+
+          const ordered = [...instances].sort((a, b) => a.savedOrder - b.savedOrder);
+          const nonCircleItems = ordered.filter((inst) => !isStandardCircleRemark(inst.remark));
+          const circleItems = ordered.filter((inst) => isStandardCircleRemark(inst.remark));
+
+          const rowsBuckets = [];
+          // 1. 非圆孔/特殊孔排前排（每排最多 4 个） --硬编码: 每排最多4孔--
+          for (let i = 0; i < nonCircleItems.length; i += 4) {
+            const slice = nonCircleItems.slice(i, i + 4);
+            rowsBuckets.push({ align: "C", items: slice, targetCount: slice.length });
+          }
+
+          // 2. 标准圆孔按内置极简折行排后排
+          if (circleItems.length > 0) {
+            const defs = buildBuiltinCircleRowCounts(circleItems.length);
+            let cursor = 0;
+            defs.forEach((d) => {
+              if (cursor < circleItems.length) {
+                const slice = circleItems.slice(cursor, cursor + d.count);
+                rowsBuckets.push({ align: d.align, items: slice, targetCount: slice.length });
+                cursor += slice.length;
+              }
+            });
+          }
+
+          const cols = Math.max(1, rowsBuckets.reduce((mx, rb) => Math.max(mx, rb.items.length), 1));
+          const positions = [];
+          rowsBuckets.forEach((rb, rIdx) => {
+            let startCol = 0;
+            if (rb.align === "R") {
+              startCol = Math.max(0, cols - rb.items.length);
+            } else if (rb.align === "C") {
+              startCol = Math.max(0, Math.floor((cols - rb.items.length) / 2));
+            }
+            rb.items.forEach((inst, i) => {
+              positions.push({ inst, row: rIdx, col: startCol + i });
+            });
+          });
+          return { rows: Math.max(1, rowsBuckets.length), cols, positions };
+        };
+
+        // 同步当前 BOM 中全部门上元器件的二维网格坐标
+        const ensureDoorGridSynced = (forceReinit = false) => {
+          const instances = expandDoorComponentInstances(secBomList.value);
+          if (instances.length === 0) return;
+
+          const hasAnyPos = !forceReinit && instances.some((i) => i.hasGridPos);
+          if (!hasAnyPos) {
+            const autoPlan = buildAutoGridAssignments(instances);
+            doorGridConfig.value.rows = autoPlan.rows;
+            doorGridConfig.value.cols = autoPlan.cols;
+            (secBomList.value || []).forEach((item) => {
+              if ((item.category || "").trim() === "门上元器件") item.doorGridPositions = [];
+            });
+            autoPlan.positions.forEach((p) => {
+              const bomItem = secBomList.value[p.inst.bomIdx];
+              if (bomItem) {
+                if (!Array.isArray(bomItem.doorGridPositions)) bomItem.doorGridPositions = [];
+                bomItem.doorGridPositions[p.inst.instanceIdx] = { row: p.row, col: p.col };
+              }
+            });
+            return;
+          }
+
+          let maxRow = Math.max(1, Number(doorGridConfig.value.rows) || 1);
+          let maxCol = Math.max(1, Number(doorGridConfig.value.cols) || 4);
+          instances.forEach((inst) => {
+            if (inst.hasGridPos) {
+              maxRow = Math.max(maxRow, inst.row + 1);
+              maxCol = Math.max(maxCol, inst.col + 1);
+            }
+          });
+
+          const occupied = new Set();
+          const unplaced = [];
+          const assignedMap = new Map();
+
+          instances.forEach((inst) => {
+            const key = `${inst.row}-${inst.col}`;
+            if (inst.hasGridPos && !occupied.has(key)) {
+              occupied.add(key);
+              assignedMap.set(inst.uid, { row: inst.row, col: inst.col });
+            } else {
+              unplaced.push(inst);
+            }
+          });
+
+          unplaced.forEach((inst) => {
+            let placedFlag = false;
+            for (let r = 0; r < maxRow && !placedFlag; r++) {
+              for (let c = 0; c < maxCol && !placedFlag; c++) {
+                const k = `${r}-${c}`;
+                if (!occupied.has(k)) {
+                  occupied.add(k);
+                  assignedMap.set(inst.uid, { row: r, col: c });
+                  placedFlag = true;
+                }
               }
             }
-          });
-          // 获取排序后的圆孔槽位
-          const roundSlots = buildOrderedRoundSlots(bomItems);
-          // 匹配开孔组（先按圆孔总数匹配 "圆{N}"，再回退方案分组名）
-          const defs = sharedEboxConfig.value.groupDefinitions || {};
-          const countKey = `圆${roundSlots.length}`;
-          // 优先命中圆孔数量对应的组名
-          const matchedKey = defs[countKey] ? countKey : (defs[fallbackGroupName] ? fallbackGroupName : "");
-          const rawPattern = matchedKey ? defs[matchedKey] : "";
-          // 格式化展示用规则文本
-          const patternStr = Array.isArray(rawPattern) ? rawPattern.join(", ") : String(rawPattern || "");
-          // 解析各行孔数与对齐方式
-          const rowDefs = parseGroupPatternRows(rawPattern, roundSlots.length);
-          const roundRows = [];
-          let cursor = 0;
-          rowDefs.forEach((rowDef) => {
-            // 从 cursor 截取本行槽位并保留对齐属性
-            if (cursor < roundSlots.length) {
-              roundRows.push({
-                align: rowDef.align,
-                targetCount: rowDef.count,
-                slots: roundSlots.slice(cursor, cursor + rowDef.count),
-              });
-              cursor += rowDef.count;
+            if (!placedFlag) {
+              const newR = maxRow;
+              maxRow++;
+              occupied.add(`${newR}-0`);
+              assignedMap.set(inst.uid, { row: newR, col: 0 });
             }
           });
-          // 若开孔组定义总数小于实际圆孔数，剩余槽位居中追加为补充行
-          if (cursor < roundSlots.length) {
-            const remainSlots = roundSlots.slice(cursor);
-            roundRows.push({ align: "C", targetCount: remainSlots.length, slots: remainSlots });
+
+          doorGridConfig.value.rows = maxRow;
+          doorGridConfig.value.cols = maxCol;
+
+          (secBomList.value || []).forEach((item, bomIdx) => {
+            if ((item.category || "").trim() !== "门上元器件") {
+              item.doorGridPositions = [];
+              return;
+            }
+            // 不覆写正在编辑清空中的物理开孔备注（失焦时由 onPhysicalRemarkBlur 统一补回 圆23）
+            const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+            const nextArr = [];
+            for (let k = 0; k < qty; k++) {
+              nextArr.push(assignedMap.get(`${bomIdx}-${k}`) || { row: 0, col: 0 });
+            }
+            item.doorGridPositions = nextArr;
+          });
+        };
+
+        // 一键按物理开孔智能整理二维网格（全部行默认回到“网格”模式）
+        const autoArrangeDoorGrid = () => {
+          doorGridConfig.value.centeredRows = [];
+          ensureDoorGridSynced(true);
+          ElementPlus.ElMessage.success("已按物理开孔重新整理门板二维网格！");
+        };
+
+        // 增减网格行数或列数
+        const adjustDoorGridDim = (dimKey, delta) => {
+          ensureDoorGridSynced(false);
+          const curVal = Math.max(1, Number(doorGridConfig.value[dimKey]) || 1);
+          const nextVal = curVal + delta;
+          if (nextVal < 1 || nextVal > 12) return; // --硬编码: 网格行列数范围1~12--
+
+          if (delta < 0) {
+            const instances = expandDoorComponentInstances(secBomList.value);
+            const newRows = dimKey === "rows" ? nextVal : doorGridConfig.value.rows;
+            const newCols = dimKey === "cols" ? nextVal : doorGridConfig.value.cols;
+            if (instances.length > newRows * newCols) {
+              ElementPlus.ElMessage.warning("当前门上元器件数量超过缩小后的网格容量，无法继续缩减！");
+              return;
+            }
+            const needMove = instances.filter((i) => i.row >= newRows || i.col >= newCols);
+            if (needMove.length > 0) {
+              const occ = new Set(
+                instances
+                  .filter((i) => i.row < newRows && i.col < newCols)
+                  .map((i) => `${i.row}-${i.col}`)
+              );
+              needMove.forEach((inst) => {
+                for (let r = 0; r < newRows; r++) {
+                  let done = false;
+                  for (let c = 0; c < newCols; c++) {
+                    const k = `${r}-${c}`;
+                    if (!occ.has(k)) {
+                      occ.add(k);
+                      secBomList.value[inst.bomIdx].doorGridPositions[inst.instanceIdx] = { row: r, col: c };
+                      done = true;
+                      break;
+                    }
+                  }
+                  if (done) break;
+                }
+              });
+            }
           }
-          // 计算整组最大列数作为 L/R/C 网格对齐基准宽度
-          const maxCols = roundRows.reduce((max, r) => Math.max(max, r.targetCount || 0, (r.slots || []).length), 1);
+          doorGridConfig.value[dimKey] = nextVal;
+          if (dimKey === "rows") {
+            doorGridConfig.value.centeredRows = (doorGridConfig.value.centeredRows || []).filter((r) => r >= 0 && r < nextVal);
+          }
+        };
+
+        // 详情只读二维网格计算共享函数（含 centeredRows 居中行透传）
+        const buildReadonlyDoorGridPreview = (bomItems, savedGrid) => {
+          const instances = expandDoorComponentInstances(bomItems);
+          if (instances.length === 0) {
+            return { hasDoorItems: false, totalDoorItems: 0, rows: 1, cols: 4, centeredRows: [], cellMap: {}, holeSummary: "" };
+          }
+          const hasAllPos = instances.every((i) => i.hasGridPos);
+          let rows = Number(savedGrid?.rows) || 0;
+          let cols = Number(savedGrid?.cols) || 0;
+          const cellMap = {};
+
+          if (hasAllPos) {
+            instances.forEach((inst) => {
+              rows = Math.max(rows, inst.row + 1);
+              cols = Math.max(cols, inst.col + 1);
+              cellMap[`${inst.row}-${inst.col}`] = inst;
+            });
+          } else {
+            const autoPlan = buildAutoGridAssignments(instances);
+            rows = Math.max(rows, autoPlan.rows);
+            cols = Math.max(cols, autoPlan.cols);
+            autoPlan.positions.forEach((p) => {
+              cellMap[`${p.row}-${p.col}`] = p.inst;
+            });
+          }
+          const rawCentered = savedGrid ? (savedGrid.centeredRows || savedGrid.CenteredRows) : null;
           return {
-            hasDoorItems: centerItems.length > 0 || roundSlots.length > 0,
-            centerItems: centerItems,
-            roundRows: roundRows,
-            maxCols: maxCols,
-            totalRoundSlots: roundSlots.length,
-            groupKey: matchedKey,
-            patternStr: patternStr,
+            hasDoorItems: true,
+            totalDoorItems: instances.length,
+            rows: Math.max(1, rows),
+            cols: Math.max(1, cols),
+            centeredRows: Array.isArray(rawCentered)
+              ? [...new Set(rawCentered.map(Number).filter((n) => !Number.isNaN(n) && n >= 0))]
+              : [],
+            cellMap: cellMap,
+            holeSummary: computePhysicalHoleSummary(bomItems),
           };
+        };
+
+        // 提取只读详情网格中某行的有序卡片列表
+        const getReadonlyRowItems = (previewObj, rowIdx) => {
+          const list = [];
+          const map = previewObj?.cellMap || {};
+          Object.keys(map).forEach((key) => {
+            const inst = map[key];
+            if (inst && inst.row === rowIdx) {
+              list.push(inst);
+            }
+          });
+          return list.sort((a, b) => a.col - b.col);
         };
 
         // 编辑弹窗门板元器件排布预览计算属性
         const doorPreviewData = Vue.computed(() => {
-          return computeDoorPreview(secBomList.value, editingSecScheme.value.groupName);
-        });
-
-        // 图三详情页门板元器件排布纯展示预览计算属性
-        const detailDoorPreviewData = Vue.computed(() => {
-          const fallbackGroup = currentSecondaryCard.value?.groupName || currentDetail.value?.cabinetModel || "";
-          return computeDoorPreview(currentDetail.value?.bomItems, fallbackGroup);
-        });
-
-        // 左右调整圆孔槽位顺序，并将新顺序写回 secBomList 的 doorSlotIndices
-        const moveDoorSlot = (slotIdx, delta) => {
-          // 构建当前槽位序列
-          const slots = buildOrderedRoundSlots(secBomList.value);
-          const targetIdx = slotIdx + delta;
-          // 越界保护
-          if (targetIdx < 0 || targetIdx >= slots.length) return;
-          // 交换相邻两个槽位
-          const temp = slots[slotIdx];
-          slots[slotIdx] = slots[targetIdx];
-          slots[targetIdx] = temp;
-          // 清空所有 BOM 项的旧槽位索引
-          (secBomList.value || []).forEach((item) => {
-            item.doorSlotIndices = [];
-          });
-          // 按新顺序把全局槽位索引写回对应 BOM 项
-          slots.forEach((s, newIdx) => {
-            const bomItem = secBomList.value[s.bomIdx];
-            if (bomItem) {
-              if (!Array.isArray(bomItem.doorSlotIndices)) bomItem.doorSlotIndices = [];
-              bomItem.doorSlotIndices[s.instanceIdx] = newIdx;
+          const instances = expandDoorComponentInstances(secBomList.value);
+          const cellMap = {};
+          instances.forEach((inst) => {
+            if (inst.hasGridPos) {
+              cellMap[`${inst.row}-${inst.col}`] = inst;
             }
           });
+          return {
+            hasDoorItems: instances.length > 0,
+            totalDoorItems: instances.length,
+            cellMap: cellMap,
+          };
+        });
+
+        // 图三详情页门板元器件二维网格纯展示预览计算属性
+        const detailDoorPreviewData = Vue.computed(() => {
+          const savedGrid = currentSecondaryCard.value?.schemeData?.doorGrid || currentSecondaryCard.value?.schemeData?.DoorGrid || null;
+          return buildReadonlyDoorGridPreview(currentDetail.value?.bomItems, savedGrid);
+        });
+
+        // 获取指定 (row, col) 格子中的门上元器件实例
+        const getDoorGridCell = (row, col) => {
+          return doorPreviewData.value.cellMap[`${row}-${col}`] || null;
         };
+
+        // 判断指定行是否开启了“整行水平居中”模式
+        const isDoorRowCentered = (rowIdx) => {
+          return Array.isArray(doorGridConfig.value.centeredRows) && doorGridConfig.value.centeredRows.includes(rowIdx);
+        };
+
+        // 切换指定行的“网格 / 居中”对齐模式
+        const toggleDoorRowCentered = (rowIdx) => {
+          const cur = Array.isArray(doorGridConfig.value.centeredRows) ? [...doorGridConfig.value.centeredRows] : [];
+          const idx = cur.indexOf(rowIdx);
+          if (idx >= 0) cur.splice(idx, 1);
+          else cur.push(rowIdx);
+          doorGridConfig.value.centeredRows = cur.sort((a, b) => a - b);
+        };
+
+        // 获取指定行内按列序排列的全部门上元器件实例（供“居中”模式条带渲染）
+        const getDoorRowItems = (rowIdx) => {
+          const list = [];
+          const map = doorPreviewData.value.cellMap || {};
+          Object.keys(map).forEach((key) => {
+            const inst = map[key];
+            if (inst && inst.row === rowIdx) {
+              list.push(inst);
+            }
+          });
+          return list.sort((a, b) => a.col - b.col);
+        };
+
+        // 拖拽悬停到居中行条带区域
+        const onDoorCenteredRowDragOver = (rowIdx) => {
+          dragOverRowIdx.value = rowIdx;
+        };
+
+        // 拖拽离开居中行条带区域
+        const onDoorCenteredRowDragLeave = (rowIdx) => {
+          if (dragOverRowIdx.value === rowIdx) {
+            dragOverRowIdx.value = -1;
+          }
+        };
+
+        // 拖拽释放到居中行空白区域：将源卡片加入目标居中行并分配可用列序号
+        const onDoorCenteredRowDrop = (targetRow) => {
+          const src = draggingCellInfo.value;
+          dragOverRowIdx.value = -1;
+          dragOverCellKey.value = "";
+          draggingCellInfo.value = null;
+          if (!src || src.row === targetRow) return;
+
+          ensureDoorGridSynced(false);
+          const srcInst = getDoorGridCell(src.row, src.col);
+          if (!srcInst) return;
+
+          const existing = getDoorRowItems(targetRow);
+          const usedCols = new Set(existing.map((i) => i.col));
+          let freeCol = 0;
+          while (usedCols.has(freeCol)) freeCol++;
+          if (freeCol >= doorGridConfig.value.cols) {
+            if (freeCol < 12) {
+              doorGridConfig.value.cols = freeCol + 1;
+            } else {
+              ElementPlus.ElMessage.warning("该居中行已达最大列数限制，无法继续添加！");
+              return;
+            }
+          }
+          secBomList.value[srcInst.bomIdx].doorGridPositions[srcInst.instanceIdx] = {
+            row: targetRow,
+            col: freeCol,
+          };
+        };
+
+        // 开始拖拽某个网格中的元件卡片
+        const onDoorCellDragStart = (evt, row, col) => {
+          const inst = getDoorGridCell(row, col);
+          if (!inst) return;
+          draggingCellInfo.value = { row, col, uid: inst.uid };
+          if (evt && evt.dataTransfer) {
+            evt.dataTransfer.effectAllowed = "move";
+            evt.dataTransfer.setData("text/plain", `${row},${col}`);
+          }
+        };
+
+        // 拖拽悬停格子高亮
+        const onDoorCellDragOver = (row, col) => {
+          dragOverCellKey.value = `${row}-${col}`;
+        };
+
+        // 拖拽离开格子取消高亮
+        const onDoorCellDragLeave = (row, col) => {
+          if (dragOverCellKey.value === `${row}-${col}`) {
+            dragOverCellKey.value = "";
+          }
+        };
+
+        // 结束拖拽清理状态
+        const onDoorCellDragEnd = () => {
+          draggingCellInfo.value = null;
+          dragOverCellKey.value = "";
+          dragOverRowIdx.value = -1;
+        };
+
+        // 放置卡片到目标格子（空格直接移动，有卡片则互换坐标）
+        const onDoorCellDrop = (targetRow, targetCol) => {
+          const src = draggingCellInfo.value;
+          dragOverCellKey.value = "";
+          dragOverRowIdx.value = -1;
+          draggingCellInfo.value = null;
+          if (!src) return;
+          if (src.row === targetRow && src.col === targetCol) return;
+
+          ensureDoorGridSynced(false);
+          const srcInst = getDoorGridCell(src.row, src.col);
+          const dstInst = getDoorGridCell(targetRow, targetCol);
+          if (!srcInst) return;
+
+          secBomList.value[srcInst.bomIdx].doorGridPositions[srcInst.instanceIdx] = {
+            row: targetRow,
+            col: targetCol,
+          };
+          if (dstInst) {
+            secBomList.value[dstInst.bomIdx].doorGridPositions[dstInst.instanceIdx] = {
+              row: src.row,
+              col: src.col,
+            };
+          }
+        };
+
+        // 监听编辑弹窗内的 BOM 门上元器件数量/分类变化，实时同步网格槽位
+        Vue.watch(
+          () => (secBomList.value || []).map((i) => `${i.category}|${i.quantity}|${i.remark}`).join(";"),
+          () => {
+            if (secEditDialogOpen.value) {
+              ensureDoorGridSynced(false);
+            }
+          }
+        );
 
         // 打开编辑二次回路方案与 BOM 弹窗 (支持从卡片或详情大视口顶栏触发)
         const openSecondaryEditModal = (card) => {
-          // 每次打开编辑弹窗时请求最新的共享开孔组配置
-          postToHost("getEboxExportConfig", {});
           const target = card || currentSecondaryCard.value;
           // 校验卡片有效性
           if (!target) return;
@@ -6191,6 +6816,23 @@
             onlyOnce: Boolean(target.onlyOnce ?? (target.schemeData ? (target.schemeData.onlyOnce ?? target.schemeData.OnlyOnce) : false)),
           };
 
+          // 还原已保存的门板二维网格维度、步距与居中行配置
+          const savedGrid = target.schemeData ? (target.schemeData.doorGrid || target.schemeData.DoorGrid) : null;
+          if (savedGrid && Number(savedGrid.rows) > 0 && Number(savedGrid.cols) > 0) {
+            const rawCentered = savedGrid.centeredRows || savedGrid.CenteredRows;
+            doorGridConfig.value = {
+              rows: Number(savedGrid.rows),
+              cols: Number(savedGrid.cols),
+              colPitch: Number(savedGrid.colPitch) || 0,
+              rowPitch: Number(savedGrid.rowPitch) || 0,
+              centeredRows: Array.isArray(rawCentered)
+                ? [...new Set(rawCentered.map(Number).filter((n) => !Number.isNaN(n) && n >= 0))]
+                : [],
+            };
+          } else {
+            doorGridConfig.value = { rows: 1, cols: 4, colPitch: 0, rowPitch: 0, centeredRows: [] };
+          }
+
           // 解析 BOM 清单 (优先从 schemeData.bomItems 提取，次之从 bomJson 反序列化)
           let parsedBom = [];
           // 标准化 BOM 记录对象，严格统一使用 name 与 model
@@ -6201,16 +6843,27 @@
             const model = b.model || b.Model || "";
             // 提取参考单价
             const price = Number(b.price ?? b.unitPrice ?? b.UnitPrice ?? b.quotePrice ?? b.QuotePrice ?? 0);
+            const category = b.category || b.Category || "";
+            // 物理开孔备注：门上元器件为空默认 圆23 --硬编码: 默认物理开孔圆23--
+            const rawRemark = (b.remark ?? b.Remark ?? "").toString().trim();
+            const remark = rawRemark || (category.trim() === "门上元器件" ? "圆23" : "");
+            const rawGridPos = b.doorGridPositions || b.DoorGridPositions;
             return {
               id: b.id || (Date.now() + idx),
               name: name,
               model: model,
               // 图块分类（对应 SQLite param2）
-              category: b.category || b.Category || "",
+              category: category,
               // CAD 图块名称（对应 SQLite param1）
               blockName: b.blockName || b.BlockName || "",
               // 门板标签（多数量用逗号分隔）
               doorLabels: b.doorLabels || b.DoorLabels || "",
+              // 物理开孔备注
+              remark: remark,
+              // 门板二维网格坐标列表
+              doorGridPositions: Array.isArray(rawGridPos)
+                ? rawGridPos.map((p) => ({ row: Number(p.row ?? p.Row ?? 0), col: Number(p.col ?? p.Col ?? 0) }))
+                : [],
               // 门板槽位排序索引数组
               doorSlotIndices: Array.isArray(b.doorSlotIndices || b.DoorSlotIndices) ? [...(b.doorSlotIndices || b.DoorSlotIndices)] : [],
               brand: b.brand || target.brand || "",
@@ -6241,21 +6894,25 @@
 
           // 赋值当前编辑方案的 BOM 列表
           secBomList.value = parsedBom;
+          // 初始化/同步二维拖拽网格坐标
+          ensureDoorGridSynced(false);
           // 打开编辑弹窗
           secEditDialogOpen.value = true;
         };
 
         // BOM 自定义添加临时行
         const addCustomBomRow = () => {
-          // 追加新行实体 (统一使用 name 与 model 字段，去除 remark)
+          // 追加新行实体 (统一使用 name 与 model 字段)
           secBomList.value.push({
             id: Date.now(),
             name: "新元件",
             model: "",
-            // 初始化图块分类、块名、门板标签及槽位索引
+            // 初始化图块分类、块名、门板标签、物理开孔备注及网格坐标
             category: "",
             blockName: "",
             doorLabels: "",
+            remark: "",
+            doorGridPositions: [],
             doorSlotIndices: [],
             quantity: 1,
             unit: "只",
@@ -6279,14 +6936,33 @@
             ? rawCodes.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
             : (Array.isArray(rawCodes) ? rawCodes : [editingSecScheme.value.dwgName || "默认"]);
 
-          // 转换 BOM 清单为后端 SecondaryBomItem 格式数组 (统一使用 name 与 model，去除 remark)
+          // 保存前再执行一次网格同步确保坐标与步距干净一致
+          ensureDoorGridSynced(false);
+          const hasDoorItems = expandDoorComponentInstances(secBomList.value).length > 0;
+          // 按网格行优先顺序同步生成兼容槽位序号 doorSlotIndices
+          const orderedByGrid = expandDoorComponentInstances(secBomList.value)
+            .sort((a, b) => (a.row - b.row) || (a.col - b.col));
+          (secBomList.value || []).forEach((item) => {
+            if ((item.category || "").trim() === "门上元器件") item.doorSlotIndices = [];
+          });
+          orderedByGrid.forEach((inst, sIdx) => {
+            const bItem = secBomList.value[inst.bomIdx];
+            if (bItem) {
+              if (!Array.isArray(bItem.doorSlotIndices)) bItem.doorSlotIndices = [];
+              bItem.doorSlotIndices[inst.instanceIdx] = sIdx;
+            }
+          });
+
+          // 转换 BOM 清单为后端 SecondaryBomItem 格式数组（包含物理开孔 remark 与二维网格坐标 doorGridPositions）
           const bomArray = (secBomList.value || []).map((item) => ({
             name: item.name || "元件",
             model: item.model || "",
-            // 持久化分类、块名、门板标签及槽位排序索引
+            // 持久化分类、块名、门板标签、物理开孔备注及网格坐标
             category: item.category || "",
             blockName: item.blockName || "",
             doorLabels: item.doorLabels || "",
+            remark: (item.remark || "").trim() || ((item.category || "").trim() === "门上元器件" ? "圆23" : ""),
+            doorGridPositions: Array.isArray(item.doorGridPositions) ? item.doorGridPositions : [],
             doorSlotIndices: Array.isArray(item.doorSlotIndices) ? item.doorSlotIndices : [],
             brand: item.brand || editingSecScheme.value.brand || "",
             quantity: Number(item.quantity) || 1,
@@ -6294,8 +6970,7 @@
             unitPrice: Number(item.price ?? item.unitPrice ?? item.quotePrice ?? 0),
           }));
 
-          // 组织标准二次回路方案传输实体 (id 严格保证为数值型数字，去除已废弃的 remark)
-          // groupName 严格由用户在排布图输入框填写的 editingSecScheme.groupName 提供
+          // 组织标准二次回路方案传输实体
           const payload = {
             id: Number(editingSecScheme.value.id) || 0,
             // 二次排布图对应数据库中的 group_name 字段
@@ -6311,10 +6986,24 @@
             brand: editingSecScheme.value.brand || "",
             description: editingSecScheme.value.description || "",
             crossDoorCount: Number(editingSecScheme.value.crossDoorCount) || 0,
-            holeSpec: editingSecScheme.value.holeSpec || "",
+            // 自动汇总物理开孔摘要写入 holeSpec，兼容历史数据库结构
+            holeSpec: autoDerivedHoleSummary.value || "",
             laborCost: Number(editingSecScheme.value.laborCost) || 0,
             // 持久化“只调一次”开关状态
             onlyOnce: Boolean(editingSecScheme.value.onlyOnce),
+            // 持久化门板二维拖拽网格全局配置（无门上元器件时置 null）
+            doorGrid: hasDoorItems
+              ? {
+                  rows: Math.max(1, Number(doorGridConfig.value.rows) || 1),
+                  cols: Math.max(1, Number(doorGridConfig.value.cols) || 1),
+                  colPitch: Math.max(0, Number(doorGridConfig.value.colPitch) || 0),
+                  rowPitch: Math.max(0, Number(doorGridConfig.value.rowPitch) || 0),
+                  // 持久化开启整行居中的行索引列表
+                  centeredRows: (doorGridConfig.value.centeredRows || []).filter(
+                    (r) => r >= 0 && r < Math.max(1, Number(doorGridConfig.value.rows) || 1)
+                  ),
+                }
+              : null,
             bomItems: bomArray,
             bomJson: JSON.stringify(bomArray),
           };
@@ -6350,15 +7039,21 @@
           const p = Number(item.price ?? item.unitPrice ?? 0) || 0.0;
           // 判定当前选型目标列表 (一次方案或二次方案)
           const targetList = currentMaterialTarget.value === "prim" ? primBomList : secBomList;
+          const cat = item.param2 || item.category || "";
+          // 单向带入物料库 remark（门上元器件为空时默认 圆23 --硬编码: 默认物理开孔圆23--）
+          const matRemark = (item.remark || item.Remark || "").trim();
+          const finalRemark = matRemark || (cat.trim() === "门上元器件" ? "圆23" : "");
           // 将选中的物料推入目标 BOM 清单中
           targetList.value.push({
             id: Date.now(),
             name: n,
             model: m,
             // 从物料库 param2 自动带入分类，param1 自动带入块名
-            category: item.param2 || item.category || "",
+            category: cat,
             blockName: item.param1 || item.blockName || "",
             doorLabels: "",
+            remark: finalRemark,
+            doorGridPositions: [],
             doorSlotIndices: [],
             brand: item.brand || "",
             quantity: 1,
@@ -6466,6 +7161,7 @@
             param2: m.param2 || m.category || "",
             blockName: m.param1 || m.blockName || "",
             category: m.param2 || m.category || "",
+            remark: m.remark || m.Remark || "",
           }));
 
           // 执行回调输出下拉建议清单
@@ -6502,12 +7198,18 @@
             item.unit = currentMaterialTarget.value === "prim" ? "台" : "只";
           }
 
-          // 6. 二次方案自动带入预设图块名与分类
+          // 6. 二次方案自动带入预设图块名、分类与单向物理开孔备注
           if (sel.param1 || sel.blockName) {
             item.blockName = sel.param1 || sel.blockName;
           }
           if (sel.param2 || sel.category) {
             item.category = sel.param2 || sel.category;
+          }
+          const matRemark = (sel.remark || "").trim();
+          if (matRemark) {
+            item.remark = matRemark;
+          } else if ((item.category || "").trim() === "门上元器件" && !String(item.remark || "").trim()) {
+            item.remark = "圆23"; // --硬编码: 门上元器件默认物理开孔圆23--
           }
 
           // 提示用户填充成功
@@ -6552,13 +7254,7 @@
               editingSecScheme.value.groupName = layoutVal;
             }
 
-            // 3. 复制适用图名集合 (支持数组转换与字符串直接继承)
-            const rawCodes = sourceScheme.applicableCodes || sourceScheme.ApplicableCodes;
-            if (Array.isArray(rawCodes) && rawCodes.length > 0) {
-              editingSecScheme.value.applicableCodes = rawCodes.join(",");
-            } else if (typeof rawCodes === "string" && rawCodes.trim()) {
-              editingSecScheme.value.applicableCodes = rawCodes.trim();
-            }
+            // 3. 保留当前编辑方案的适用图名集合 (applicableCodes)，复制时不覆盖修改
 
             // 4. 复制二次线跨门根数 (兼容数字与帕斯卡字段)
             const crossCount = sourceScheme.crossDoorCount ?? sourceScheme.CrossDoorCount;
@@ -6566,11 +7262,7 @@
               editingSecScheme.value.crossDoorCount = Number(crossCount) || 0;
             }
 
-            // 5. 复制开孔要求规格 (兼容 holeSpec / HoleSpec)
-            const holeVal = sourceScheme.holeSpec || sourceScheme.HoleSpec;
-            if (holeVal) {
-              editingSecScheme.value.holeSpec = holeVal;
-            }
+            // 5. 物理开孔摘要随 BOM 自动派生，复制方案时跳过手动 holeSpec 覆盖
 
             // 6. 复制装配人工工费 (兼容 laborCost / LaborCost)
             const laborVal = sourceScheme.laborCost ?? sourceScheme.LaborCost;
@@ -6609,6 +7301,21 @@
                 const compName = item.name || item.Name || "元件";
                 // 提取规格型号 (严格统一使用 model 字段)
                 const model = item.model || item.Model || "";
+                // 提取分类、块名与门板标签 (兼容驼峰与帕斯卡字段)
+                const category = item.category || item.Category || "";
+                const blockName = item.blockName || item.BlockName || "";
+                const doorLabels = item.doorLabels || item.DoorLabels || "";
+                // 提取门板物理开孔备注与二维网格坐标数组
+                const rawRemark = (item.remark ?? item.Remark ?? "").toString().trim();
+                const remark = rawRemark || (category.trim() === "门上元器件" ? "圆23" : "");
+                const rawGridPos = item.doorGridPositions || item.DoorGridPositions;
+                const doorGridPositions = Array.isArray(rawGridPos)
+                  ? rawGridPos.map((p) => ({ row: Number(p.row ?? p.Row ?? 0), col: Number(p.col ?? p.Col ?? 0) }))
+                  : [];
+                // 提取门板槽位排序索引数组
+                const doorSlotIndices = Array.isArray(item.doorSlotIndices || item.DoorSlotIndices)
+                  ? [...(item.doorSlotIndices || item.DoorSlotIndices)]
+                  : [];
                 // 提取品牌
                 const brand = item.brand || item.Brand || sourceScheme.brand || sourceScheme.Brand || "";
                 // 提取单位
@@ -6622,6 +7329,12 @@
                   id: Date.now() + idx,
                   name: compName,
                   model: model,
+                  category: category,
+                  blockName: blockName,
+                  doorLabels: doorLabels,
+                  remark: remark,
+                  doorGridPositions: doorGridPositions,
+                  doorSlotIndices: doorSlotIndices,
                   brand: brand,
                   unit: unit,
                   quantity: qty,
@@ -6634,6 +7347,24 @@
               // 若源方案无 BOM 项则置空
               secBomList.value = [];
             }
+
+            // 复制源方案的门板二维网格维度、步距与居中行配置
+            const copiedGrid = sourceScheme.doorGrid || sourceScheme.DoorGrid;
+            if (copiedGrid && Number(copiedGrid.rows) > 0 && Number(copiedGrid.cols) > 0) {
+              const rawCentered = copiedGrid.centeredRows || copiedGrid.CenteredRows;
+              doorGridConfig.value = {
+                rows: Number(copiedGrid.rows),
+                cols: Number(copiedGrid.cols),
+                colPitch: Number(copiedGrid.colPitch) || 0,
+                rowPitch: Number(copiedGrid.rowPitch) || 0,
+                centeredRows: Array.isArray(rawCentered)
+                  ? [...new Set(rawCentered.map(Number).filter((n) => !Number.isNaN(n) && n >= 0))]
+                  : [],
+              };
+            } else {
+              doorGridConfig.value = { rows: 1, cols: 4, colPitch: 0, rowPitch: 0, centeredRows: [] };
+            }
+            ensureDoorGridSynced(false);
 
             // 11. 关闭方案复制选择弹窗
             copySchemeModalVisible.value = false;
@@ -6656,12 +7387,9 @@
           postToHost("getPrimaryCircuitConfig");
         };
 
-        // 打开一次方案目录设置对话框
+        // 统一打开 Ribbon「系统设置」窗口配置一次方案图纸目录
         const openPrimDirSettingDialog = () => {
-          // 将当前生效的目录同步反显至弹窗输入框中
-          inputPrimaryDir.value = primaryDwgRootDir.value;
-          // 展现弹窗视口
-          primDirSettingDialogVisible.value = true;
+          postToHost("openAppSettings");
         };
 
         // 一次图纸目录选择轻量主动探测定时器
@@ -6813,44 +7541,51 @@
           // 7. 成本单价提取与兜底
           let costPrice = Number(b.costPrice ?? b.CostPrice ?? (catalogPrice * discount)) || 0;
 
-          return {
-            id: b.id || (Date.now() + idx),
-            selected: b.selected !== false,
-            sortOrder: Number(b.sortOrder ?? b.SortOrder) || (idx + 1),
-            name: b.name || b.Name || "元器件",
-            model: b.model || b.Model || "",
-            brand: b.brand || b.Brand || "通用",
-            unit: b.unit || b.Unit || "台",
-            quantity: quantity,
-            isWlDoubled: isWlDoubled,
-            catalogPrice: catalogPrice,
-            markedPrice: catalogPrice,
-            discount: discount,
-            quoteDiscount: quoteDiscount,
-            quotationFactor: quoteDiscount,
-            quotePrice: quotePrice,
-            unitPrice: quotePrice,
-            price: quotePrice,
-            totalPrice: totalPrice,
-            subtotal: totalPrice,
-            costPrice: costPrice,
-            remark: b.remark || b.Remark || "",
-            materialCode: b.materialCode || b.MaterialCode || "",
-            origin: b.origin || b.Origin || "",
-            category: b.category || b.Category || defaultCat,
-            // 保留图块名称、门板标签及槽位顺序以便在详情页反显
-            blockName: b.blockName || b.BlockName || "",
-            doorLabels: b.doorLabels || b.DoorLabels || "",
-            doorSlotIndices: Array.isArray(b.doorSlotIndices || b.DoorSlotIndices) ? [...(b.doorSlotIndices || b.DoorSlotIndices)] : [],
-          };
+            const resolvedCat = b.category || b.Category || defaultCat;
+            const rawRemark = (b.remark ?? b.Remark ?? "").toString().trim();
+            const resolvedRemark = rawRemark || (resolvedCat.trim() === "门上元器件" ? "圆23" : "");
+            const rawGridPos = b.doorGridPositions || b.DoorGridPositions;
+            const resolvedGridPos = Array.isArray(rawGridPos)
+              ? rawGridPos.map((p) => ({ row: Number(p.row ?? p.Row ?? 0), col: Number(p.col ?? p.Col ?? 0) }))
+              : [];
+
+            return {
+              id: b.id || (Date.now() + idx),
+              selected: b.selected !== false,
+              sortOrder: Number(b.sortOrder ?? b.SortOrder) || (idx + 1),
+              name: b.name || b.Name || "元器件",
+              model: b.model || b.Model || "",
+              brand: b.brand || b.Brand || "通用",
+              unit: b.unit || b.Unit || "台",
+              quantity: quantity,
+              isWlDoubled: isWlDoubled,
+              catalogPrice: catalogPrice,
+              markedPrice: catalogPrice,
+              discount: discount,
+              quoteDiscount: quoteDiscount,
+              quotationFactor: quoteDiscount,
+              quotePrice: quotePrice,
+              unitPrice: quotePrice,
+              price: quotePrice,
+              totalPrice: totalPrice,
+              subtotal: totalPrice,
+              costPrice: costPrice,
+              remark: resolvedRemark,
+              materialCode: b.materialCode || b.MaterialCode || "",
+              origin: b.origin || b.Origin || "",
+              category: resolvedCat,
+              // 保留图块名称、门板标签、二维网格坐标及槽位顺序以便在详情页反显
+              blockName: b.blockName || b.BlockName || "",
+              doorLabels: b.doorLabels || b.DoorLabels || "",
+              doorGridPositions: resolvedGridPos,
+              doorSlotIndices: Array.isArray(b.doorSlotIndices || b.DoorSlotIndices) ? [...(b.doorSlotIndices || b.DoorSlotIndices)] : [],
+            };
         };
 
         // 打开一次成套方案详情大视口 (全面对齐二次方案大视口，支持 CAD 真实矢量开图与 BOM 联动)
         const openPrimaryDetail = (card) => {
           // 防御性校验目标卡片有效性
           if (!card) return;
-          // 同步拉取最新共享开孔组配置以支持详情页门板预览
-          postToHost("getEboxExportConfig", {});
           // 记录当前选中的一次方案卡片实体
           currentPrimaryCard.value = card;
           // 标记当前详情为一次方案模式
@@ -7270,8 +8005,6 @@
         // 打开二次回路方案详情大视口 (支持 CAD 图纸全功能漫游与 BOM 清单联动)
         const openSecondaryDetail = (card) => {
           if (!card) return;
-          // 同步拉取最新共享开孔组配置以支持详情页门板排布预览
-          postToHost("getEboxExportConfig", {});
           // 记录当前选中的二次方案卡片实体
           currentSecondaryCard.value = card;
           // 标记当前详情为二次方案模式
@@ -7306,6 +8039,7 @@
             updateTime: card.updateTime ? card.updateTime.substring(0, 10) : "2025-01-14",
             brand: card.brand || (card.schemeData ? card.schemeData.brand : "") || "通用",
             description: card.description || (card.schemeData ? card.schemeData.description : "") || "适用于二次回路控制与保护系统。",
+            holeSpec: card.holeSpec || (card.schemeData ? card.schemeData.holeSpec : "") || "",
             drawingUrls: card.previewBase64 ? [card.previewBase64] : [],
             thumbnailUrl: card.previewBase64 || "",
             bomItems: parsedBom,
@@ -7966,13 +8700,17 @@
               // 6. 二次方案图纸根目录配置回传
               else if (action === "getSecondaryCircuitConfigResult") {
                 const rDir = (data?.rootDir || data?.RootDir || "").trim();
+                // 同步二次回路根目录变量（支持在系统设置中清空）
+                secondaryDwgRootDir.value = rDir;
+                inputSecondaryDir.value = rDir;
                 if (rDir) {
-                  // 同步二次回路根目录变量
-                  secondaryDwgRootDir.value = rDir;
-                  // 同步反显至弹窗输入框中
-                  inputSecondaryDir.value = rDir;
                   // 自动执行子文件夹树扫描
                   scanSecondaryFolders();
+                } else {
+                  // 目录清空时同步重置左侧目录树与右侧卡片列表
+                  secondaryFolders.value = [];
+                  secondaryDwgCards.value = [];
+                  selectedSecondaryFolder.value = null;
                 }
               }
               // 7. 弹窗或手动设置目录结果 (点击浏览选择或手动保存)
@@ -8060,7 +8798,8 @@
                     currentSecondaryCard.value.crossDoorCount = Number(editingSecScheme.value.crossDoorCount) || 0;
                     currentSecondaryCard.value.laborCost = Number(editingSecScheme.value.laborCost) || 0;
                     currentSecondaryCard.value.materialCost = secBomMaterialSubtotal.value;
-                    currentSecondaryCard.value.holeSpec = editingSecScheme.value.holeSpec || "";
+                    // 同步回写自动派生的物理开孔摘要
+                    currentSecondaryCard.value.holeSpec = autoDerivedHoleSummary.value || "";
                     currentSecondaryCard.value.groupName = editingSecScheme.value.groupName || "";
                     currentSecondaryCard.value.onlyOnce = Boolean(editingSecScheme.value.onlyOnce);
                     // 同步克隆最新 BOM 数组
@@ -8070,6 +8809,8 @@
                       category: item.category || "",
                       blockName: item.blockName || "",
                       doorLabels: item.doorLabels || "",
+                      remark: (item.remark || "").trim() || ((item.category || "").trim() === "门上元器件" ? "圆23" : ""),
+                      doorGridPositions: Array.isArray(item.doorGridPositions) ? JSON.parse(JSON.stringify(item.doorGridPositions)) : [],
                       doorSlotIndices: Array.isArray(item.doorSlotIndices) ? [...item.doorSlotIndices] : [],
                       brand: item.brand || editingSecScheme.value.brand || "",
                       quantity: Number(item.quantity) || 1,
@@ -8081,6 +8822,9 @@
                     if (data.schemeId) currentSecondaryCard.value.schemeData.id = data.schemeId;
                     currentSecondaryCard.value.schemeData.groupName = editingSecScheme.value.groupName || "";
                     currentSecondaryCard.value.schemeData.onlyOnce = Boolean(editingSecScheme.value.onlyOnce);
+                    currentSecondaryCard.value.schemeData.doorGrid = expandDoorComponentInstances(secBomList.value).length > 0
+                      ? JSON.parse(JSON.stringify(doorGridConfig.value))
+                      : null;
                     currentSecondaryCard.value.schemeData.bomItems = savedBomClone;
                   }
                   // 若当前处于详情大视口模式，即刻同步更新当前详情的 BOM 与工艺参数
@@ -8088,7 +8832,7 @@
                     currentDetail.value.schemeName = editingSecScheme.value.schemeName || editingSecScheme.value.dwgName || currentDetail.value.schemeName;
                     currentDetail.value.brand = editingSecScheme.value.brand || currentDetail.value.brand;
                     currentDetail.value.description = editingSecScheme.value.description || currentDetail.value.description;
-                    // 映射最新的 BOM 清单至详情大视口 (保留分类、块名、门板标签及槽位序号)
+                    // 映射最新的 BOM 清单至详情大视口 (保留分类、块名、门板标签、物理开孔备注及二维网格坐标)
                     currentDetail.value.bomItems = (secBomList.value || []).map((item, idx) => ({
                       id: item.id || Date.now() + idx,
                       selected: true,
@@ -8108,6 +8852,8 @@
                       category: item.category || "二次元件",
                       blockName: item.blockName || "",
                       doorLabels: item.doorLabels || "",
+                      remark: (item.remark || "").trim() || ((item.category || "").trim() === "门上元器件" ? "圆23" : ""),
+                      doorGridPositions: Array.isArray(item.doorGridPositions) ? JSON.parse(JSON.stringify(item.doorGridPositions)) : [],
                       doorSlotIndices: Array.isArray(item.doorSlotIndices) ? [...item.doorSlotIndices] : [],
                     }));
                   }
@@ -8128,30 +8874,32 @@
                 allMaterialList.value = data || [];
                 isAllMaterialsLoaded.value = true;
               }
-              // 12.1 共享开孔组与圆孔元器件配置回传
-              else if (action === "getEboxExportConfigResult") {
-                if (data) {
-                  // 更新共享开孔组字典与圆孔元器件名称集合
-                  sharedEboxConfig.value = {
-                    groupDefinitions: data.groupDefinitions || sharedEboxConfig.value.groupDefinitions,
-                    roundHoleNames: Array.isArray(data.roundHoleNames) && data.roundHoleNames.length > 0
-                      ? data.roundHoleNames
-                      : sharedEboxConfig.value.roundHoleNames,
-                  };
-                }
-              }
               // 13. 获取可供复制的二次方案列表回传
               else if (action === "getSecondarySchemesForCopyResult") {
                 copySchemeLoading.value = false;
                 allCopySchemes.value = data || [];
               }
+              // 13.0 同步读取 CAD 端共享开孔代号排序列表（图 1 配置）
+              else if (action === "getEboxExportConfigResult") {
+                const rawOrder = data?.specificHoleOrder || data?.SpecificHoleOrder;
+                if (Array.isArray(rawOrder)) {
+                  specificHoleOrder.value = rawOrder;
+                }
+              }
               // 13.1 一次方案图纸根目录配置回传
               else if (action === "getPrimaryCircuitConfigResult") {
                 const rDir = (data?.rootDir || data?.RootDir || "").trim();
+                // 同步一次方案根目录变量（支持在系统设置中清空）
+                primaryDwgRootDir.value = rDir;
+                inputPrimaryDir.value = rDir;
                 if (rDir) {
-                  primaryDwgRootDir.value = rDir;
-                  inputPrimaryDir.value = rDir;
+                  // 自动执行子文件夹树扫描
                   scanPrimaryFolders();
+                } else {
+                  // 目录清空时同步重置左侧目录树与右侧卡片列表
+                  primaryFolders.value = [];
+                  primaryDwgCards.value = [];
+                  selectedPrimaryFolder.value = null;
                 }
               }
               // 13.2 弹窗或手动设置一次图纸目录结果
@@ -8527,6 +9275,10 @@
           loadPrimaryCircuitConfig();
           // 预读取已持久化的二次方案本地图纸根目录 (便于无缝切换)
           loadSecondaryCircuitConfig();
+          // 拉取 CAD 端图 1「开孔代号排序」配置，使自动开孔摘要保持同源排序
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage({ action: "getEboxExportConfig" });
+          }
           // 监听窗口获焦事件，当用户从系统文件夹选择窗口切回时主动同步一次配置
           window.addEventListener("focus", () => {
             // 仅当目录设置弹窗处于展示状态时执行探测同步
@@ -8625,11 +9377,31 @@
           addCustomBomRow,
           deleteSecBomRow,
           saveSecondarySchemeForm,
-          // 门板排布预览与槽位调序导出
-          sharedEboxConfig,
+          // 门板二维拖拽网格预览与物理开孔摘要导出
+          autoDerivedHoleSummary,
+          resolveSchemeDisplayHoleSummary,
+          doorGridConfig,
+          dragOverCellKey,
+          dragOverRowIdx,
           doorPreviewData,
           detailDoorPreviewData,
-          moveDoorSlot,
+          getDoorGridCell,
+          isDoorRowCentered,
+          toggleDoorRowCentered,
+          getDoorRowItems,
+          getReadonlyRowItems,
+          onDoorCenteredRowDragOver,
+          onDoorCenteredRowDragLeave,
+          onDoorCenteredRowDrop,
+          onPhysicalRemarkBlur,
+          onBomCategoryChanged,
+          adjustDoorGridDim,
+          autoArrangeDoorGrid,
+          onDoorCellDragStart,
+          onDoorCellDragOver,
+          onDoorCellDragLeave,
+          onDoorCellDrop,
+          onDoorCellDragEnd,
           openMaterialSelector,
           onSearchMaterials,
           selectMaterialToBom,

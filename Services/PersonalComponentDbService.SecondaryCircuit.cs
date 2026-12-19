@@ -85,6 +85,44 @@ namespace ExcelAddInDemo.Services
         }
 
         /// <summary>
+        /// 安全序列化门板二维网格配置（行列数无效时返回空串，保持老方案未配置状态）
+        /// </summary>
+        private static string SafeSerializeDoorGrid(DoorGridConfig? grid)
+        {
+            // 未配置或行列无效时存空串
+            if (grid == null || grid.Rows <= 0 || grid.Cols <= 0) return string.Empty;
+            try
+            {
+                // 按统一 JSON 选项序列化
+                return JsonSerializer.Serialize(grid, SecJsonOptions);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[SecondaryDb] SafeSerializeDoorGrid 异常: {ex.Message}");
+                return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 安全反序列化门板二维网格配置 JSON（空串或异常时返回 null）
+        /// </summary>
+        private static DoorGridConfig? SafeDeserializeDoorGrid(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                // 反序列化并校验行列有效性
+                var grid = JsonSerializer.Deserialize<DoorGridConfig>(json, SecJsonOptions);
+                return (grid != null && grid.Rows > 0 && grid.Cols > 0) ? grid : null;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"[SecondaryDb] SafeDeserializeDoorGrid 异常: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
         /// 查询所有二次方案配置列表 (支持按关键字和二次组模糊检索，并动态补全最新物料单价)
         /// </summary>
         /// <param name="keyword">方案名、适用回路或 CAD 图名检索关键字</param>
@@ -111,7 +149,7 @@ namespace ExcelAddInDemo.Services
                     // 构建参数化查询 SQL 语句
                     var sb = new StringBuilder(@"
                         SELECT id, group_name, scheme_name, applicable_codes, cad_drawing_name, 
-                               cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, created_at, updated_at
+                               cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, door_grid_json, created_at, updated_at
                         FROM secondary_circuit_schemes
                         WHERE 1=1 
                     ");
@@ -197,7 +235,7 @@ namespace ExcelAddInDemo.Services
                     // 查询单条方案 SQL
                     string sql = @"
                         SELECT id, group_name, scheme_name, applicable_codes, cad_drawing_name, 
-                               cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, created_at, updated_at
+                               cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, door_grid_json, created_at, updated_at
                         FROM secondary_circuit_schemes
                         WHERE id = @id LIMIT 1;
                     ";
@@ -356,6 +394,8 @@ namespace ExcelAddInDemo.Services
                 string connStr = GetConnectionString();
                 // 序列化子 BOM 为 JSON 文本
                 string bomJson = SafeSerializeBomList(scheme.BomItems);
+                // 序列化门板二维网格配置 JSON
+                string doorGridJson = SafeSerializeDoorGrid(scheme.DoorGrid);
                 // 序列化适用回路代号为逗号分隔文本 (如: "双电源1, CA1B")
                 string applicableCodesStr = scheme.ApplicableCodes == null ? string.Empty : string.Join(", ", scheme.ApplicableCodes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()));
                 // 当前时间戳
@@ -375,9 +415,9 @@ namespace ExcelAddInDemo.Services
                         // 插入新方案 SQL
                         string insertSql = @"
                             INSERT INTO secondary_circuit_schemes 
-                            (group_name, scheme_name, applicable_codes, cad_drawing_name, cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, created_at, updated_at)
+                            (group_name, scheme_name, applicable_codes, cad_drawing_name, cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, door_grid_json, created_at, updated_at)
                             VALUES 
-                            (@group, @name, @codes, @cad, @cross, @hole, @labor, @bom, @brand, @desc, @onlyOnce, @created, @updated);
+                            (@group, @name, @codes, @cad, @cross, @hole, @labor, @bom, @brand, @desc, @onlyOnce, @doorGrid, @created, @updated);
                             SELECT last_insert_rowid();
                         ";
 
@@ -394,8 +434,9 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@bom", bomJson);
                         cmd.Parameters.AddWithValue("@brand", scheme.Brand?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@desc", scheme.Description?.Trim() ?? string.Empty);
-                        // 绑定“只调一次”开关值
+                        // 绑定“只调一次”开关值与门板二维网格配置
                         cmd.Parameters.AddWithValue("@onlyOnce", scheme.OnlyOnce ? 1 : 0);
+                        cmd.Parameters.AddWithValue("@doorGrid", doorGridJson);
                         cmd.Parameters.AddWithValue("@created", nowTime);
                         cmd.Parameters.AddWithValue("@updated", nowTime);
 
@@ -421,6 +462,7 @@ namespace ExcelAddInDemo.Services
                                 brand = @brand,
                                 description = @desc,
                                 only_once = @onlyOnce,
+                                door_grid_json = @doorGrid,
                                 updated_at = @updated
                             WHERE id = @id;
                         ";
@@ -439,8 +481,9 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@bom", bomJson);
                         cmd.Parameters.AddWithValue("@brand", scheme.Brand?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@desc", scheme.Description?.Trim() ?? string.Empty);
-                        // 绑定“只调一次”开关值
+                        // 绑定“只调一次”开关值与门板二维网格配置
                         cmd.Parameters.AddWithValue("@onlyOnce", scheme.OnlyOnce ? 1 : 0);
+                        cmd.Parameters.AddWithValue("@doorGrid", doorGridJson);
                         cmd.Parameters.AddWithValue("@updated", nowTime);
 
                         // 执行更新
@@ -535,16 +578,17 @@ namespace ExcelAddInDemo.Services
                     // 预编译插入 SQL 语句
                     string sql = @"
                         INSERT INTO secondary_circuit_schemes 
-                        (group_name, scheme_name, applicable_codes, cad_drawing_name, cross_door_count, hole_spec, labor_cost, bom_json, brand, description, created_at, updated_at)
+                        (group_name, scheme_name, applicable_codes, cad_drawing_name, cross_door_count, hole_spec, labor_cost, bom_json, brand, description, only_once, door_grid_json, created_at, updated_at)
                         VALUES 
-                        (@group, @name, @codes, @cad, @cross, @hole, @labor, @bom, @brand, @desc, @created, @updated);
+                        (@group, @name, @codes, @cad, @cross, @hole, @labor, @bom, @brand, @desc, @onlyOnce, @doorGrid, @created, @updated);
                     ";
 
                     // 循环保存每一个方案
                     foreach (var scheme in schemes)
                     {
-                        // 序列化 BOM 清单
+                        // 序列化 BOM 清单与门板网格配置
                         string bomJson = SafeSerializeBomList(scheme.BomItems);
+                        string doorGridJson = SafeSerializeDoorGrid(scheme.DoorGrid);
                         // 序列化适用回路代号
                         string codesStr = scheme.ApplicableCodes == null ? string.Empty : string.Join(", ", scheme.ApplicableCodes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()));
 
@@ -561,6 +605,8 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@bom", bomJson);
                         cmd.Parameters.AddWithValue("@brand", scheme.Brand?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@desc", scheme.Description?.Trim() ?? string.Empty);
+                        cmd.Parameters.AddWithValue("@onlyOnce", scheme.OnlyOnce ? 1 : 0);
+                        cmd.Parameters.AddWithValue("@doorGrid", doorGridJson);
                         cmd.Parameters.AddWithValue("@created", nowTime);
                         cmd.Parameters.AddWithValue("@updated", nowTime);
 
@@ -660,6 +706,8 @@ namespace ExcelAddInDemo.Services
                 Description = SafeGetColumnString(reader, "description"),
                 // 读取是否“只调一次”（安全解析 SQLite INTEGER 0/1 与布尔值）
                 OnlyOnce = SafeGetColumnBool(reader, "only_once"),
+                // 读取门板二维拖拽网格配置
+                DoorGrid = SafeDeserializeDoorGrid(SafeGetColumnString(reader, "door_grid_json")),
                 // 读取创建时间
                 CreatedAt = reader.IsDBNull(reader.GetOrdinal("created_at")) ? string.Empty : reader.GetString(reader.GetOrdinal("created_at")),
                 // 读取更新时间

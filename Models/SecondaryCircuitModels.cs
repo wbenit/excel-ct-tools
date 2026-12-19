@@ -71,9 +71,13 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("description")]
         public string Description { get; set; } = string.Empty;
 
-        // 是否启用“只调一次”（勾选后 Excel 明细 F 列数量不管为几，此方案均强制按 1 计算）
+        // 方案级“只调一次”开关：勾选后读取 Excel 明细 F 列数量时，此方案强制按 1 计算
         [JsonPropertyName("onlyOnce")]
         public bool OnlyOnce { get; set; } = false;
+
+        // 门板元器件二维拖拽网格配置（为空表示尚未配置网格的老方案）
+        [JsonPropertyName("doorGrid")]
+        public DoorGridConfig? DoorGrid { get; set; }
 
         // 方案创建时间戳
         [JsonPropertyName("createdAt")]
@@ -134,6 +138,14 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("doorSlotIndices")]
         public List<int> DoorSlotIndices { get; set; } = new List<int>();
 
+        // 物理开孔备注（门上元器件默认 "圆23"，可填写 "孔91" / "孔76*45" / "KLW5" 等）
+        [JsonPropertyName("remark")]
+        public string Remark { get; set; } = string.Empty;
+
+        // 门板元件各实例在二维拖拽网格中的 (row, col) 坐标列表（按数量一一对应）
+        [JsonPropertyName("doorGridPositions")]
+        public List<DoorGridPosition> DoorGridPositions { get; set; } = new List<DoorGridPosition>();
+
         // 子项材料费合价计算属性：数量 * 单价，动态计算不存静态死值
         [JsonPropertyName("subtotalCost")]
         public double SubtotalCost
@@ -141,5 +153,45 @@ namespace ExcelAddInDemo.Models
             // 实时公式驱动计算并四舍五入保留 2 位小数
             get => Math.Round(Quantity * UnitPrice, 2);
         }
+    }
+
+    /// <summary>
+    /// 门板二维网格坐标节点（0-based 行列索引）
+    /// </summary>
+    public class DoorGridPosition
+    {
+        // 网格行号（从 0 开始，自上而下）
+        [JsonPropertyName("row")]
+        public int Row { get; set; } = 0;
+
+        // 网格列号（从 0 开始，自左而右）
+        [JsonPropertyName("col")]
+        public int Col { get; set; } = 0;
+    }
+
+    /// <summary>
+    /// 二次方案门板二维拖拽网格全局尺寸与可选步距配置
+    /// </summary>
+    public class DoorGridConfig
+    {
+        // 网格总行数
+        [JsonPropertyName("rows")]
+        public int Rows { get; set; } = 0;
+
+        // 网格总列数
+        [JsonPropertyName("cols")]
+        public int Cols { get; set; } = 0;
+
+        // 可选自定义列心距 (mm，<=0 表示自动按圆孔/大孔防撞间距计算)
+        [JsonPropertyName("colPitch")]
+        public double ColPitch { get; set; } = 0.0;
+
+        // 可选自定义行心距 (mm，<=0 表示自动按圆孔/大孔防撞间距计算)
+        [JsonPropertyName("rowPitch")]
+        public double RowPitch { get; set; } = 0.0;
+
+        // 启用“整行水平居中”模式的行索引集合（0-based，空集合表示全部按网格列对齐）
+        [JsonPropertyName("centeredRows")]
+        public List<int> CenteredRows { get; set; } = new List<int>();
     }
 }

@@ -57,8 +57,8 @@ namespace ExcelAddInDemo.Forms
             // 设置窗体标题为“系统设置” --硬编码: 窗体标题--
             this.Text = "系统设置";
 
-            // 设置窗体初始客户区尺寸为 660x520 像素 --硬编码: 标准初始尺寸 660x520--
-            this.ClientSize = new Size(660, 520);
+            // 设置窗体初始客户区尺寸为 660x680 像素 --硬编码: 标准初始尺寸 660x680--
+            this.ClientSize = new Size(660, 680);
 
             // 设置窗体在屏幕居中显示
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -247,10 +247,22 @@ namespace ExcelAddInDemo.Forms
                             });
                             break;
 
-                        // 浏览选择元器件图纸库（新库）目录
+                        // 浏览选择元器件库目录
                         case "selectDwgLibraryDirectory":
-                            // 启动独立 STA 线程弹出新库文件夹选择器
-                            SelectDirectoryFolder("选择元器件图纸库（新库）根文件夹", "setDwgLibraryDirectory");
+                            // 启动独立 STA 线程弹出元器件库文件夹选择器
+                            SelectDirectoryFolder("选择元器件库目录根文件夹", "setDwgLibraryDirectory");
+                            break;
+
+                        // 浏览选择一次方案图纸目录
+                        case "selectPrimaryCircuitDwgDirectory":
+                            // 启动独立 STA 线程弹出一次方案图纸文件夹选择器
+                            SelectDirectoryFolder("选择一次方案 DWG 图纸根目录", "setPrimaryCircuitDwgDirectory");
+                            break;
+
+                        // 浏览选择二次方案图纸目录
+                        case "selectSecondaryCircuitDwgDirectory":
+                            // 启动独立 STA 线程弹出二次方案图纸文件夹选择器
+                            SelectDirectoryFolder("选择二次方案 DWG 图纸根目录", "setSecondaryCircuitDwgDirectory");
                             break;
 
                         // 浏览选择新建项目默认保存目录
@@ -284,6 +296,11 @@ namespace ExcelAddInDemo.Forms
                                 {
                                     // 异步持久化配置
                                     bool success = await _controller.SaveSettingsAsync(model);
+                                    if (success)
+                                    {
+                                        // 通知已打开的云方案中心窗口同步刷新一/二次方案目录
+                                        ExcelServices.NotifyCloudSolutionDirectoriesChanged();
+                                    }
                                     SafeInvoke(() =>
                                     {
                                         // 组织反馈文本
@@ -312,8 +329,8 @@ namespace ExcelAddInDemo.Forms
                                 {
                                     // 四舍五入取整
                                     int domHeight = (int)Math.Round(dHeight);
-                                    // 设置安全高度范围约束 --硬编码: 窗体自适应高度范围 320~720--
-                                    if (domHeight >= 320 && domHeight <= 720)
+                                    // 设置安全高度范围约束 --硬编码: 窗体自适应高度范围 320~820--
+                                    if (domHeight >= 320 && domHeight <= 820)
                                     {
                                         SafeInvoke(() =>
                                         {

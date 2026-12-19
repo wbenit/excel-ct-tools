@@ -1324,8 +1324,8 @@ namespace ExcelAddInDemo
         /// <returns>隐藏模板工作表 COM 实例，若加载失败返回 null</returns>
         public static dynamic? EnsureHiddenCabinetTemplateSheet(dynamic app, dynamic activeWb)
         {
-            // 校验核心入参有效性
-            if (app == null || activeWb == null) return null;
+            // 校验核心入参有效性（使用 is null 兼顾编译器可空流分析）
+            if (app is null || activeWb is null) return null;
 
             try
             {
@@ -1339,7 +1339,7 @@ namespace ExcelAddInDemo
                 dynamic? existingSheet = null;
                 try { existingSheet = activeWb.Sheets[HiddenCabinetTemplateSheetName]; } catch { }
 
-                if (existingSheet != null)
+                if (existingSheet is not null)
                 {
                     // 读取隐藏表中保存的磁盘模板时间戳属性
                     string cachedTicks = string.Empty;
@@ -1361,57 +1361,103 @@ namespace ExcelAddInDemo
                     {
                         return existingSheet;
                     }
-
-                    // 磁盘模板已更新或旧缓存缺少时间戳，临时屏蔽弹窗并删除过期缓存表
-                    bool prevAlerts = true;
-                    try { prevAlerts = Convert.ToBoolean(app.DisplayAlerts); } catch { }
-                    try
-                    {
-                        app.DisplayAlerts = false;
-                        existingSheet.Delete();
-                    }
-                    catch { }
-                    finally
-                    {
-                        try { app.DisplayAlerts = prevAlerts; } catch { }
-                    }
                 }
 
-                // 3. 校验外部模板文件物理是否存在
-                if (string.IsNullOrWhiteSpace(templatePath) || !System.IO.File.Exists(templatePath))
+                // 3. 进入清理过期缓存与重新加载流程前，先校验外部模板文件是否存在
+                if (existingSheet is null && (string.IsNullOrWhiteSpace(templatePath) || !System.IO.File.Exists(templatePath)))
                 {
                     return null;
                 }
 
-                // 记录加载前活动工作表，防止打开/拷贝模板引发静默切表
+                // 记录加载前活动工作表及 Excel 三件套环境状态，避免切表闪烁或误触事件
                 dynamic? prevActiveSheet = null;
+                bool prevScreenUpdating = true;
+                bool prevAlerts = true;
+                bool prevEnableEvents = true;
                 try { prevActiveSheet = activeWb.ActiveSheet; } catch { }
+                try { prevScreenUpdating = Convert.ToBoolean(app.ScreenUpdating); } catch { }
+                try { prevAlerts = Convert.ToBoolean(app.DisplayAlerts); } catch { }
+                try { prevEnableEvents = Convert.ToBoolean(app.EnableEvents); } catch { }
 
-                // 以只读且禁用链接更新方式临时打开外部标准模板工作簿
-                dynamic templateWb = app.Workbooks.Open(templatePath, UpdateLinks: 0, ReadOnly: true);
+                // 临时屏蔽屏幕刷新、弹窗与事件调度
+                try { app.ScreenUpdating = false; } catch { }
+                try { app.DisplayAlerts = false; } catch { }
+                try { app.EnableEvents = false; } catch { }
+
                 try
                 {
-                    // 按配置名称选取分类明细模板表并拷贝至当前活动工作簿末尾
-                    dynamic templateSheet = ResolveTemplateCategorySheet(templateWb);
-                    templateSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
-                    dynamic clonedSheet = activeWb.Sheets[activeWb.Sheets.Count];
+                    // 若存在过期隐藏模板缓存，必须先设为可见再删除（Excel 禁止直接删除 VeryHidden 工作表）
+                    if (existingSheet is not null)
+                    {
+                        try
+                        {
+                            // 先恢复为普通可见状态（xlSheetVisible = -1）后再执行删除
+                            existingSheet.Visible = -1;
+                            existingSheet.Delete();
+                        }
+                        catch (Exception exDel)
+                        {
+                            // 删除失败时记录明确日志并中止后续拷贝，防止重命名冲突或遗留孤儿表
+                            LogHelper.WriteLog($"[EnsureHiddenCabinetTemplateSheet] 删除过期隐藏模板表失败: {exDel.Message}");
+                            return null;
+                        }
+                    }
 
-                    // 统一重命名并一次性清洗可能残留的外部工作簿链接公式
-                    clonedSheet.Name = HiddenCabinetTemplateSheetName;
-                    Tool.CleanRangeFormulas(clonedSheet.UsedRange);
+                    // 再次校验外部模板文件物理是否存在
+                    if (string.IsNullOrWhiteSpace(templatePath) || !System.IO.File.Exists(templatePath))
+                    {
+                        return null;
+                    }
 
-                    // 写入当前磁盘模板修改时间戳自定义属性，便于后续更新检测
-                    try { clonedSheet.CustomProperties.Add(HiddenTemplateTicksPropName, diskTicks); } catch { }
+                    // 以只读且禁用链接更新方式临时打开外部标准模板工作簿
+                    dynamic templateWb = app.Workbooks.Open(templatePath, UpdateLinks: 0, ReadOnly: true);
+                    dynamic? clonedSheet = null;
+                    bool succeeded = false;
+                    try
+                    {
+                        // 按配置名称选取分类明细模板表并拷贝至当前活动工作簿末尾
+                        dynamic templateSheet = ResolveTemplateCategorySheet(templateWb);
+                        templateSheet.Copy(After: activeWb.Sheets[activeWb.Sheets.Count]);
+                        clonedSheet = activeWb.Sheets[activeWb.Sheets.Count];
 
-                    // 设置为极深隐藏模式 (xlSheetVeryHidden = 2，界面右键不可见)
-                    try { clonedSheet.Visible = 2; } catch { clonedSheet.Visible = 0; }
-                    return clonedSheet;
+                        // 统一重命名并一次性清洗可能残留的外部工作簿链接公式
+                        clonedSheet.Name = HiddenCabinetTemplateSheetName;
+                        Tool.CleanRangeFormulas(clonedSheet.UsedRange);
+
+                        // 写入当前磁盘模板修改时间戳自定义属性，便于后续更新检测
+                        try { clonedSheet.CustomProperties.Add(HiddenTemplateTicksPropName, diskTicks); } catch { }
+
+                        // 设置为极深隐藏模式 (xlSheetVeryHidden = 2，界面右键不可见)
+                        try { clonedSheet.Visible = 2; } catch { clonedSheet.Visible = 0; }
+                        succeeded = true;
+                        return clonedSheet;
+                    }
+                    finally
+                    {
+                        // 若拷贝或重命名阶段异常中断，安全清理半成品工作表防止工作簿残留多余分类1
+                        if (!succeeded && clonedSheet is not null)
+                        {
+                            try
+                            {
+                                // 清理前先确保工作表可见再删除
+                                clonedSheet.Visible = -1;
+                                clonedSheet.Delete();
+                            }
+                            catch { }
+                        }
+
+                        // 立即关闭外部模板文件，并还原调用前的活动工作表激活状态
+                        try { templateWb.Close(false); } catch { }
+                        try { prevActiveSheet?.Activate(); } catch { }
+                    }
                 }
                 finally
                 {
-                    // 立即关闭外部模板文件，并还原调用前的活动工作表激活状态
-                    try { templateWb.Close(false); } catch { }
+                    // 按规范还原进入前的活动工作表与 Excel 三件套环境状态
                     try { prevActiveSheet?.Activate(); } catch { }
+                    try { app.EnableEvents = prevEnableEvents; } catch { }
+                    try { app.DisplayAlerts = prevAlerts; } catch { }
+                    try { app.ScreenUpdating = prevScreenUpdating; } catch { }
                 }
             }
             catch (Exception ex)
@@ -1429,28 +1475,49 @@ namespace ExcelAddInDemo
         /// <param name="app">Excel Application 实例</param>
         public static void InvalidateHiddenCabinetTemplateSheets(dynamic? app)
         {
-            if (app == null) return;
+            // 空实例直接跳过清理（使用 is null 缩窄可空状态）
+            if (app is null) return;
 
-            // 临时保存并关闭删除工作表时的系统确认弹窗
+            // 临时保存屏幕刷新、弹窗与事件开关状态
+            bool prevScreenUpdating = true;
             bool prevAlerts = true;
+            bool prevEnableEvents = true;
+            try { prevScreenUpdating = Convert.ToBoolean(app.ScreenUpdating); } catch { }
             try { prevAlerts = Convert.ToBoolean(app.DisplayAlerts); } catch { }
+            try { prevEnableEvents = Convert.ToBoolean(app.EnableEvents); } catch { }
+
             try
             {
+                // 统一关闭刷新、弹窗与事件，避免清理时出现闪烁或触发误事件
+                try { app.ScreenUpdating = false; } catch { }
                 try { app.DisplayAlerts = false; } catch { }
+                try { app.EnableEvents = false; } catch { }
+
                 // 遍历当前 Excel 会话中的所有已打开工作簿
                 foreach (dynamic wb in app.Workbooks)
                 {
+                    // 记录当前工作簿的活动工作表以便删表后还原焦点
+                    dynamic? wbPrevActiveSheet = null;
+                    try { wbPrevActiveSheet = wb.ActiveSheet; } catch { }
+
                     try
                     {
                         // 查找并移除工作簿内缓存的隐藏模板工作表
                         dynamic? tmplSheet = null;
                         try { tmplSheet = wb.Sheets[HiddenCabinetTemplateSheetName]; } catch { }
-                        if (tmplSheet != null)
+                        if (tmplSheet is not null && Convert.ToInt32(wb.Sheets.Count) > 1)
                         {
+                            // 先恢复为可见状态后再删除（Excel 禁止直接删除 VeryHidden 工作表）
+                            tmplSheet.Visible = -1;
                             tmplSheet.Delete();
+                            try { wbPrevActiveSheet?.Activate(); } catch { }
                         }
                     }
-                    catch { }
+                    catch (Exception exWb)
+                    {
+                        // 记录单个工作簿清理失败日志，避免静默吞掉异常
+                        LogHelper.WriteLog($"[InvalidateHiddenCabinetTemplateSheets] 清理工作簿隐藏模板失败: {exWb.Message}");
+                    }
                 }
             }
             catch (Exception ex)
@@ -1460,8 +1527,10 @@ namespace ExcelAddInDemo
             }
             finally
             {
-                // 安全恢复系统弹窗提示设置
+                // 安全逐项恢复 Excel 环境状态
+                try { app.EnableEvents = prevEnableEvents; } catch { }
                 try { app.DisplayAlerts = prevAlerts; } catch { }
+                try { app.ScreenUpdating = prevScreenUpdating; } catch { }
             }
         }
 
@@ -1973,7 +2042,7 @@ namespace ExcelAddInDemo
 
                 // 14. 增量更新箱柜内存缓存并静默对焦视口，确保后续连续抓系统图与选行 0ms 内存命中
                 Tool.AppendCabinetToCacheAfterDirectInsert(sheet, activeWb, sheetName, nextCabinetK, sumRow, detRow, subsumRow, tolsumRow, insertedSummaryRow: !isNewSheet);
-                AppendActiveCabinetToSheetCache(sheetName, detRow, tolsumRow, safeBoxName, cab.Header.SourceDwgPath ?? string.Empty, insertedSummaryRow: !isNewSheet);
+                AppendActiveCabinetToSheetCache(sheetName, detRow, tolsumRow, safeBoxName, cab.Header.SourceDwgPath ?? string.Empty, insertedSummaryRow: !isNewSheet, newSumRow: sumRow);
                 InvalidateCategoryRowCache(sheetName);
 
                 // 在 EnableEvents = false 保护期内直接完成滚动与 B 列选中，彻底规避触发 OnSheetSelectionChange 事件风暴与 C 列浮窗
@@ -3212,9 +3281,9 @@ namespace ExcelAddInDemo
         /// </summary>
         /// <param name="sheet">Excel 工作表 COM 对象</param>
         // 多工作表箱柜区间与名称高速内存缓存 (零 COM 耗时，毫秒级瞬发)
-        // Key: 工作表名称，Value: (缓存产生时间戳, 该表所有箱柜的 (起始行, 终止行, 箱柜名称, 源图纸路径) 列表)
-        private static readonly Dictionary<string, (DateTime CacheTime, List<(int StartRow, int EndRow, string CabName, string SourceDwg)> Cabinets)> _activeCabinetSheetCache =
-            new Dictionary<string, (DateTime, List<(int, int, string, string)>)>(StringComparer.OrdinalIgnoreCase);
+        // Key: 工作表名称，Value: (缓存产生时间戳, 该表所有箱柜的 (明细起始行, 明细终止行, 汇总行, 箱柜名称, 源图纸路径) 列表)
+        private static readonly Dictionary<string, (DateTime CacheTime, List<(int StartRow, int EndRow, int SumRow, string CabName, string SourceDwg)> Cabinets)> _activeCabinetSheetCache =
+            new Dictionary<string, (DateTime, List<(int, int, int, string, string)>)>(StringComparer.OrdinalIgnoreCase);
 
         // 缓存有效期设为 5 分钟 (单元格高频切换时 100% 内存瞬发命中)
         private static readonly TimeSpan ActiveCabinetCacheExpiry = TimeSpan.FromMinutes(5);
@@ -3249,7 +3318,8 @@ namespace ExcelAddInDemo
             int newTolsumRow,
             string cabName,
             string sourceDwg,
-            bool insertedSummaryRow)
+            bool insertedSummaryRow,
+            int newSumRow = 0)
         {
             // 校验工作表名称与行号有效性
             if (string.IsNullOrEmpty(sheetName) || newDetRow <= 0) return;
@@ -3257,16 +3327,16 @@ namespace ExcelAddInDemo
             // 若当前工作表已存在缓存列表，则顺延已有明细行 (+1) 并追加新箱柜区间
             if (_activeCabinetSheetCache.TryGetValue(sheetName, out var cached) && cached.Cabinets != null)
             {
-                var updatedList = new List<(int StartRow, int EndRow, string CabName, string SourceDwg)>(cached.Cabinets.Count + 1);
+                var updatedList = new List<(int StartRow, int EndRow, int SumRow, string CabName, string SourceDwg)>(cached.Cabinets.Count + 1);
                 foreach (var item in cached.Cabinets)
                 {
-                    // 若顶部汇总表插入了 1 行，下方已有明细起止行同步 +1
+                    // 若顶部汇总表插入了 1 行，下方已有明细起止行同步 +1，原有汇总行保持不变
                     int sRow = insertedSummaryRow ? item.StartRow + 1 : item.StartRow;
                     int eRow = insertedSummaryRow ? item.EndRow + 1 : item.EndRow;
-                    updatedList.Add((sRow, eRow, item.CabName, item.SourceDwg));
+                    updatedList.Add((sRow, eRow, item.SumRow, item.CabName, item.SourceDwg));
                 }
-                // 追加本次新建的箱柜区间
-                updatedList.Add((newDetRow, Math.Max(newDetRow, newTolsumRow), cabName ?? string.Empty, sourceDwg ?? string.Empty));
+                // 追加本次新建的箱柜区间（含汇总行行号）
+                updatedList.Add((newDetRow, Math.Max(newDetRow, newTolsumRow), newSumRow, cabName ?? string.Empty, sourceDwg ?? string.Empty));
                 _activeCabinetSheetCache[sheetName] = (DateTime.UtcNow, updatedList);
             }
         }
@@ -3296,15 +3366,15 @@ namespace ExcelAddInDemo
 
                 var now = DateTime.UtcNow;
 
-                // 0. 【高速内存缓存命中 (0ms 纯内存)】：若在有效期内直接比对内存区间
+                // 0. 【高速内存缓存命中 (0ms 纯内存)】：若在有效期内直接比对内存区间（含顶部汇总行 SumRow）
                 if (_activeCabinetSheetCache.TryGetValue(sheetName, out var cachedEntry) &&
                     (now - cachedEntry.CacheTime) < ActiveCabinetCacheExpiry)
                 {
                     // 纯内存遍历快速比对
                     foreach (var cab in cachedEntry.Cabinets)
                     {
-                        // 若命中行号落在箱柜明细与计费区间
-                        if (row >= cab.StartRow && row <= cab.EndRow)
+                        // 若命中顶部汇总行或底部箱柜明细与计费区间，直接返回箱柜名称
+                        if ((cab.SumRow > 0 && row == cab.SumRow) || (row >= cab.StartRow && row <= cab.EndRow))
                         {
                             return cab.CabName;
                         }
@@ -3346,16 +3416,17 @@ namespace ExcelAddInDemo
                 // 校验箱柜列表有效性
                 if (validCabinets == null || validCabinets.Count == 0) return string.Empty;
 
-                // 一次性构建全表所有箱柜的物理范围与名称并存入内存缓存
-                var cabinetList = new List<(int StartRow, int EndRow, string CabName, string SourceDwg)>();
+                // 一次性构建全表所有箱柜的物理范围、汇总行与名称并存入内存缓存
+                var cabinetList = new List<(int StartRow, int EndRow, int SumRow, string CabName, string SourceDwg)>();
                 string resultName = string.Empty;
 
-                // 遍历解析全表箱柜 (优先使用纯整数缓存行号 DetRow / TolsumRow / SubsumRow，避免跨进程 COM 调用及 Det 为 null 漏匹配)
+                // 遍历解析全表箱柜 (优先使用纯整数缓存行号 DetRow / TolsumRow / SubsumRow / SumRow，避免跨进程 COM 调用及 Det 为 null 漏匹配)
                 foreach (var kvp in validCabinets)
                 {
                     var anchor = kvp.Value;
                     int startR = anchor.DetRow > 0 ? anchor.DetRow : (anchor.Det != null ? Convert.ToInt32(anchor.Det.Row) : 0);
                     int endR = anchor.TolsumRow > 0 ? anchor.TolsumRow : (anchor.Tolsum != null ? Convert.ToInt32(anchor.Tolsum.Row) : 0);
+                    int sumR = anchor.SumRow > 0 ? anchor.SumRow : (anchor.Sum != null ? Convert.ToInt32(anchor.Sum.Row) : 0);
                     // 必须包含有效明细行
                     if (startR > 0)
                     {
@@ -3368,10 +3439,9 @@ namespace ExcelAddInDemo
                         // 从明细行读取箱柜名称
                         string cName = Convert.ToString(sheet.Cells[startR, 2].Value2)?.Trim() ?? string.Empty;
                         // 兜底从汇总行读取箱柜名称
-                        if (string.IsNullOrEmpty(cName))
+                        if (string.IsNullOrEmpty(cName) && sumR > 0)
                         {
-                            int sumR = anchor.SumRow > 0 ? anchor.SumRow : (anchor.Sum != null ? Convert.ToInt32(anchor.Sum.Row) : 0);
-                            if (sumR > 0) cName = Convert.ToString(sheet.Cells[sumR, 2].Value2)?.Trim() ?? string.Empty;
+                            cName = Convert.ToString(sheet.Cells[sumR, 2].Value2)?.Trim() ?? string.Empty;
                         }
                         // 从明细信息行 AE 列 (第 31 列) 提取源 DWG 图纸完整路径 --硬编码: AE列索引31--
                         string srcDwg = Convert.ToString(sheet.Cells[startR, 31].Value2)?.Trim() ?? string.Empty;
@@ -3379,10 +3449,10 @@ namespace ExcelAddInDemo
                         // 登记有效箱柜区间
                         if (!string.IsNullOrEmpty(cName))
                         {
-                            // 将箱柜起止行、名称及源图纸路径存入列表
-                            cabinetList.Add((startR, Math.Max(startR, endR), cName, srcDwg));
-                            // 若当前正在查询的行刚好落在该箱柜区间，记录结果
-                            if (row >= startR && row <= Math.Max(startR, endR) && string.IsNullOrEmpty(resultName))
+                            // 将箱柜起止行、汇总行、名称及源图纸路径存入列表
+                            cabinetList.Add((startR, Math.Max(startR, endR), sumR, cName, srcDwg));
+                            // 若当前正在查询的行刚好落在汇总行或明细区间，记录结果
+                            if (((sumR > 0 && row == sumR) || (row >= startR && row <= Math.Max(startR, endR))) && string.IsNullOrEmpty(resultName))
                             {
                                 resultName = cName;
                             }
@@ -3430,14 +3500,14 @@ namespace ExcelAddInDemo
                 // 先确保全表缓存已构建或命中
                 _ = GetActiveCabinetName(sheet, row);
 
-                // 1. 优先从内存缓存区间比对 (0ms)
+                // 1. 优先从内存缓存区间比对 (0ms，同时支持顶部 SumRow 与底部明细区间精准命中)
                 if (_activeCabinetSheetCache.TryGetValue(sheetName, out var cachedEntry))
                 {
                     // 遍历当前工作表缓存的箱柜区间
                     foreach (var cab in cachedEntry.Cabinets)
                     {
-                        // 命中底部明细区间直接返回源 DWG 路径
-                        if (row >= cab.StartRow && row <= cab.EndRow)
+                        // 命中顶部汇总行或底部明细区间直接返回源 DWG 路径（避免同名箱柜串图）
+                        if ((cab.SumRow > 0 && row == cab.SumRow) || (row >= cab.StartRow && row <= cab.EndRow))
                         {
                             return cab.SourceDwg;
                         }
@@ -3465,6 +3535,73 @@ namespace ExcelAddInDemo
 
             // 未命中返回空字符串
             return string.Empty;
+        }
+
+        /// <summary>
+        /// 精确判断指定行是否为顶部汇总行 (Cab_Sum_*)，并返回其对应的明细信息行 (Cab_Det_*)、箱柜名称与源 DWG 路径
+        /// 优先走 _activeCabinetSheetCache 0ms 内存命中，避免按同名箱柜模糊匹配串图
+        /// </summary>
+        /// <param name="sheet">活动工作表 COM 实例</param>
+        /// <param name="row">待检测的物理行号</param>
+        /// <param name="detRow">输出对应的 Cab_Det_* 明细信息行号</param>
+        /// <param name="cabName">输出对应的箱柜名称</param>
+        /// <param name="sourceDwg">输出对应的源 DWG 文件路径</param>
+        /// <returns>命中顶部汇总行返回 true，否则返回 false</returns>
+        public static bool TryGetSummaryRowCabinetLink(
+            dynamic? sheet,
+            int row,
+            out int detRow,
+            out string cabName,
+            out string sourceDwg)
+        {
+            detRow = 0;
+            cabName = string.Empty;
+            sourceDwg = string.Empty;
+
+            // 校验工作表与行号有效性
+            if (sheet == null || row <= 0) return false;
+
+            try
+            {
+                // 获取当前工作表纯文本名称并排除系统保留表
+                string sheetName = Convert.ToString(sheet.Name)?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(sheetName) || Tool.IsReservedOrReportSheet(sheetName))
+                {
+                    return false;
+                }
+
+                // 若当前工作表尚未建立缓存或缓存已过期，触发一次全表缓存构建
+                var now = DateTime.UtcNow;
+                if (!_activeCabinetSheetCache.TryGetValue(sheetName, out var cachedEntry) ||
+                    (now - cachedEntry.CacheTime) >= ActiveCabinetCacheExpiry)
+                {
+                    // 调用 GetActiveCabinetName 建立最新内存缓存
+                    _ = GetActiveCabinetName(sheet, row);
+                    if (!_activeCabinetSheetCache.TryGetValue(sheetName, out cachedEntry))
+                    {
+                        return false;
+                    }
+                }
+
+                // 遍历内存缓存按 SumRow 精确匹配顶部汇总行（0ms 纯内存）
+                foreach (var cab in cachedEntry.Cabinets)
+                {
+                    if (cab.SumRow > 0 && row == cab.SumRow)
+                    {
+                        // 输出关联的明细行号、箱柜名称与源 DWG 路径
+                        detRow = cab.StartRow;
+                        cabName = cab.CabName;
+                        sourceDwg = cab.SourceDwg;
+                        return detRow > 0;
+                    }
+                }
+            }
+            catch
+            {
+                // 解析异常时返回未命中
+            }
+
+            return false;
         }
 
     }

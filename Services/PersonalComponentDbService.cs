@@ -233,6 +233,7 @@ namespace ExcelAddInDemo.Services
                             brand               TEXT DEFAULT '',
                             description         TEXT DEFAULT '',
                             only_once           INTEGER DEFAULT 0,
+                            door_grid_json      TEXT DEFAULT '',
                             created_at          TEXT,
                             updated_at          TEXT
                         );
@@ -348,6 +349,15 @@ namespace ExcelAddInDemo.Services
                     using var alterCmd = new SQLiteCommand("ALTER TABLE secondary_circuit_schemes ADD COLUMN only_once INTEGER DEFAULT 0;", conn); // --硬编码: 迁移DDL--
                     alterCmd.ExecuteNonQuery();
                     LogHelper.WriteLog("[PersonalDb] 成功为 secondary_circuit_schemes 表追加 only_once 列");
+                }
+
+                // 若缺少 door_grid_json 列，执行热迁移追加
+                if (!existingCols.Contains("door_grid_json"))
+                {
+                    // 执行追加门板二维网格配置 JSON 列指令
+                    using var alterGridCmd = new SQLiteCommand("ALTER TABLE secondary_circuit_schemes ADD COLUMN door_grid_json TEXT DEFAULT '';", conn); // --硬编码: 迁移DDL--
+                    alterGridCmd.ExecuteNonQuery();
+                    LogHelper.WriteLog("[PersonalDb] 成功为 secondary_circuit_schemes 表追加 door_grid_json 列");
                 }
             }
             catch (Exception ex)

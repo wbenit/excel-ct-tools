@@ -21,6 +21,12 @@ namespace ExcelAddInDemo.Controllers
 
         // 外部插入软件路径（如电小二 .lnk 快捷方式或 .exe 可执行文件路径）
         public string ExternalInsertToolPath { get; set; } = string.Empty;
+
+        // 一次成套方案 DWG 图纸根目录路径
+        public string PrimaryCircuitDwgDirectory { get; set; } = string.Empty;
+
+        // 二次回路方案 DWG 图纸根目录路径
+        public string SecondaryCircuitDwgDirectory { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -147,13 +153,21 @@ namespace ExcelAddInDemo.Controllers
                     // 4. 读取当前生效的外部插入软件路径（由用户在系统设置中配置，不硬编码默认值）
                     string externalInsertPath = ConfigManager.Instance.Current?.Excel?.ExternalInsertToolPath?.Trim() ?? string.Empty;
 
+                    // 5. 读取当前生效的一次方案 DWG 图纸根目录
+                    string primaryDwgDir = ConfigManager.Instance.Current?.PrimaryCircuit?.CircuitDwgDirectory?.Trim() ?? string.Empty;
+
+                    // 6. 读取当前生效的二次方案 DWG 图纸根目录
+                    string secondaryDwgDir = ConfigManager.Instance.Current?.SecondaryCircuit?.CircuitDwgDirectory?.Trim() ?? string.Empty;
+
                     // 封装并返回设置实体
                     return new AppSettingsData
                     {
                         CustomDataDirectory = customDataDir,
                         DwgLibraryDirectory = dwgLibDir,
                         DefaultProjectDirectory = defaultProjDir,
-                        ExternalInsertToolPath = externalInsertPath
+                        ExternalInsertToolPath = externalInsertPath,
+                        PrimaryCircuitDwgDirectory = primaryDwgDir,
+                        SecondaryCircuitDwgDirectory = secondaryDwgDir
                     };
                 }
                 catch (Exception ex)
@@ -210,6 +224,13 @@ namespace ExcelAddInDemo.Controllers
                     // 同步持久化外部插入软件路径，并立即刷新目标进程名缓存
                     ConfigManager.Instance.UpdateExternalInsertToolPath(externalInsertPath);
                     ExcelServices.RefreshExternalInsertTargetProcessCache();
+
+                    // 提取一次与二次方案图纸根目录，统一持久化至共享 appsettings.json
+                    string primaryDwgDir = settings.PrimaryCircuitDwgDirectory?.Trim() ?? string.Empty;
+                    string secondaryDwgDir = settings.SecondaryCircuitDwgDirectory?.Trim() ?? string.Empty;
+                    ConfigManager.Instance.UpdatePrimaryDwgDirectory(primaryDwgDir);
+                    // 仅更新回路图纸目录，保持二次排布图目录原值不变
+                    ConfigManager.Instance.UpdateSecondaryDwgDirectories(null, secondaryDwgDir);
 
                     return true;
                 }
