@@ -1,0 +1,113 @@
+{
+  "Rules": [
+    {
+      "Id": "rule_ats",
+      "Name": "Stage 1: \u53CC\u7535\u6E90\u7BB1 (ATS)",
+      "TargetModel": "ATS",
+      "IsEnabled": true,
+      "SortOrder": 1,
+      "HeightCondition": "\u003C=",
+      "HeightMin": 1200,
+      "HeightMax": 1200,
+      "DepthCondition": "none",
+      "DepthMin": 0,
+      "DepthMax": 0,
+      "WidthCondition": "none",
+      "WidthMin": 0,
+      "WidthMax": 0,
+      "ComponentKeywords": [
+        "\u53CC\u7535\u6E90"
+      ],
+      "ComponentMatchMode": "any",
+      "ExcludeComponentKeywords": [],
+      "NameKeywords": [
+        "\u53CC\u7535\u6E90",
+        "ATS",
+        "\u5E94\u6025"
+      ],
+      "Description": "\u7BB1\u4F53\u5185\u5305\u542B\u53CC\u7535\u6E90\u81EA\u52A8\u8F6C\u6362\u5F00\u5173\u6216\u540D\u79F0\u542B\u53CC\u7535\u6E90\uFF0C\u65E0\u8BBA\u5C3A\u5BF8\u7EDF\u4E00\u4F18\u5148\u5224\u5B9A\u4E3A ATS \u53CC\u7535\u6E90\u7BB1"
+    },
+    {
+      "Id": "rule_xl21",
+      "Name": "Stage 2: \u843D\u5730\u52A8\u529B\u67DC (XL-21)",
+      "TargetModel": "XL-21",
+      "IsEnabled": true,
+      "SortOrder": 2,
+      "HeightCondition": "\u003E=",
+      "HeightMin": 1400,
+      "HeightMax": 1400,
+      "DepthCondition": "none",
+      "DepthMin": 0,
+      "DepthMax": 0,
+      "WidthCondition": "none",
+      "WidthMin": 0,
+      "WidthMax": 0,
+      "ComponentKeywords": [],
+      "ComponentMatchMode": "none",
+      "ExcludeComponentKeywords": [],
+      "NameKeywords": [
+        "\u52A8\u529B",
+        "XL",
+        "\u52A8\u529B\u914D\u7535"
+      ],
+      "Description": "\u9AD8\u5EA6\u003E=1400mm\uFF0C\u6216\u7BB1\u4F53\u8F83\u6DF1\uFF0C\u6216\u5185\u90E8\u914D\u7F6E\u5200\u7194\u9694\u79BB\u5F00\u5173\u7684\u5927\u578B\u843D\u5730\u52A8\u529B\u67DC"
+    },
+    {
+      "Id": "rule_pz30",
+      "Name": "Stage 3: \u7EC8\u7AEF\u7167\u660E\u7BB1 (PZ30)",
+      "TargetModel": "PZ30",
+      "IsEnabled": true,
+      "SortOrder": 3,
+      "HeightCondition": "none",
+      "HeightMin": 0,
+      "HeightMax": 900,
+      "DepthCondition": "\u003C=",
+      "DepthMin": 160,
+      "DepthMax": 160,
+      "WidthCondition": "none",
+      "WidthMin": 0,
+      "WidthMax": 0,
+      "ComponentKeywords": [],
+      "ComponentMatchMode": "none",
+      "ExcludeComponentKeywords": [],
+      "NameKeywords": [
+        "\u7167\u660E",
+        "\u63D2\u5EA7",
+        "\u6237\u5185",
+        "PZ"
+      ],
+      "Description": "\u7BB1\u4F53\u6DF1\u5EA6\u003C=140mm\u4E14\u9AD8\u5EA6\u003C=900mm\uFF0C\u5185\u90E8\u591A\u4E3A\u5FAE\u578B\u65AD\u8DEF\u5668\uFF0C\u4E0D\u5305\u542B\u5927\u578B\u5851\u58F3\u65AD\u8DEF\u5668"
+    },
+    {
+      "Id": "rule_jxf",
+      "Name": "Stage 4: \u57FA\u4E1A\u63A7\u5236\u7BB1 (JXF)",
+      "TargetModel": "JXF",
+      "IsEnabled": true,
+      "SortOrder": 4,
+      "HeightCondition": "between",
+      "HeightMin": 300,
+      "HeightMax": 1100,
+      "DepthCondition": "between",
+      "DepthMin": 180,
+      "DepthMax": 320,
+      "WidthCondition": "none",
+      "WidthMin": 0,
+      "WidthMax": 0,
+      "ComponentKeywords": [],
+      "ComponentMatchMode": "none",
+      "ExcludeComponentKeywords": [],
+      "NameKeywords": [
+        "\u52A8\u529B",
+        "\u63A7\u5236",
+        "\u57FA\u4E1A",
+        "JXF"
+      ],
+      "Description": "\u901A\u7528\u6302\u5899\u57FA\u4E1A\u7BB1/\u63A7\u5236\u7BB1\uFF0C\u7BB1\u4F53\u6DF1\u5EA6\u5728 150~320mm \u4E4B\u95F4\uFF0C\u9AD8\u5EA6\u5728 300~1300mm \u4E4B\u95F4"
+    }
+  ],
+  "FallbackStrategy": "original",
+  "FallbackCustomModel": "\u5F85\u786E\u8BA4",
+  "WriteToSummaryN": true,
+  "WriteToSummaryD": false,
+  "WriteToDetailD": false
+}

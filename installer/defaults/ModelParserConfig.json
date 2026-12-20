@@ -1,0 +1,507 @@
+{
+  "sourceColumn": "C",
+  "categoryColumn": "B",
+  "categoryOverwriteMode": "OnlyEmpty",
+  "enableLeakageUpgrade": true,
+  "leakageKeywords": [
+    "LE",
+    "VIGI",
+    "30mA",
+    "0mA"
+  ],
+  "enableShortCodeBoundaryGuard": true,
+  "categoryDict": {
+    "\u5FAE\u578B\u65AD\u8DEF\u5668": [
+      "NXB",
+      "DZ47",
+      "IC65",
+      "IDPN",
+      "DPN",
+      "S20",
+      "CH1",
+      "CH2",
+      "CH3",
+      "C65",
+      "FTB",
+      "EA9AN",
+      "M20",
+      "NB1",
+      "IC60",
+      "MCB",
+      "SP4",
+      "NDB",
+      "HUM18",
+      "HSM8",
+      "NB45",
+      "XA10",
+      "XA5",
+      "A9F",
+      "A9N"
+    ],
+    "\u5FAE\u578B\u6F0F\u7535": [
+      "CSH20",
+      "GS20",
+      "ABB1L",
+      "NB1LE",
+      "BM65L",
+      "CH3L",
+      "CH2L",
+      "ESM8NL",
+      "RCCB",
+      "XA10L",
+      "A9D",
+      "RCBO"
+    ],
+    "\u5851\u58F3\u65AD\u8DEF\u5668": [
+      "NM1",
+      "CM1",
+      "NSX",
+      "NS",
+      "CM3",
+      "XT1",
+      "XT2",
+      "XT3",
+      "XT4",
+      "EZD",
+      "GM1",
+      "FTM",
+      "ABBM1",
+      "XT",
+      "NM8",
+      "MCCB",
+      "TS",
+      "CKB",
+      "CVS",
+      "BM30",
+      "RDM",
+      "HUM8",
+      "HSM1",
+      "BM3",
+      "XAM",
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "T5",
+      "T6",
+      "T7",
+      "MB50",
+      "NDM"
+    ],
+    "\u5851\u58F3\u6F0F\u7535": [
+      "BM30L",
+      "HSM1L"
+    ],
+    "\u5FAE\u578B\u9694\u79BB": [
+      "IINT",
+      "INT",
+      "EA9D",
+      "FTG11",
+      "E20",
+      "NH42",
+      "SD20",
+      "CH3G",
+      "HSM8D",
+      "XAHL",
+      "NDG"
+    ],
+    "\u9694\u79BB\u5F00\u5173": [
+      "INS",
+      "NH40",
+      "G",
+      "IINS",
+      "OT",
+      "WG",
+      "FTG2",
+      "AEB-GL",
+      "NDC",
+      "HUH",
+      "CM5G",
+      "HSC1"
+    ],
+    "\u53CC\u7535\u6E90": [
+      "VATSG",
+      "WATSN",
+      "XTS",
+      "ATS",
+      "OTM",
+      "FTQ",
+      "VTS",
+      "CAP",
+      "WTS",
+      "NDQ",
+      "ESQ1",
+      "WHKQ8"
+    ],
+    "\u53CC\u5934\u5200": [
+      "HS11",
+      "HZ10",
+      "HS13"
+    ],
+    "\u63A5\u89E6\u5668": [
+      "LC1",
+      "MC1",
+      "SC",
+      "AX",
+      "A",
+      "CJ",
+      "BSB",
+      "MDC"
+    ],
+    "\u70ED\u7EE7\u7535\u5668": [
+      "LR",
+      "MR1",
+      "TK",
+      "T",
+      "TA",
+      "NDR"
+    ],
+    "\u53D8\u9891\u5668": [
+      "ATV",
+      "ACS510"
+    ],
+    "\u667A\u80FD\u7167\u660E": [
+      "A1-MLC",
+      "ALC.PRL",
+      "ASL"
+    ],
+    "\u76F4\u63A5\u5F0F\u8868": [
+      "PMAC903",
+      "ACR",
+      "DD",
+      "DT"
+    ],
+    "\u591A\u529F\u80FD\u8868": [
+      "PD760",
+      "IM300"
+    ],
+    "\u6D88\u9632\u7535\u6E90\u76D1\u63A7": [
+      "HS-V",
+      "PMAC515A",
+      "AFPM"
+    ],
+    "\u7535\u6C14\u706B\u707E\u63A2\u6D4B\u5668": [
+      "PMAC503",
+      "2HSAD",
+      "WEFPT",
+      "HS-L810",
+      "AcuRC",
+      "HS-L",
+      "TEF-T",
+      "ARCM"
+    ],
+    "\u4E92\u611F\u5668": [
+      "AKH",
+      "ASH"
+    ],
+    "\u7194\u65AD\u5668": [
+      "RT",
+      "NT"
+    ],
+    "\u63A7\u5236\u4E0E\u4FDD\u62A4\u5F00\u5173": [
+      "XCPS",
+      "KBO",
+      "KB0",
+      "LBC"
+    ],
+    "\u7535\u6D8C\u540E\u5907": [
+      "ISCB",
+      "CTR-SCB"
+    ],
+    "\u7535\u6D8C\u4FDD\u62A4\u5668": [
+      "TDXD",
+      "VB",
+      "VC",
+      "ARD",
+      "10/350",
+      "8/20",
+      "NDU"
+    ],
+    "\u96C6\u4E2D\u7535\u8868": [
+      "DFKS"
+    ]
+  },
+  "nameOnlyCategories": [
+    "\u76F4\u63A5\u5F0F\u8868",
+    "\u591A\u529F\u80FD\u8868",
+    "\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+    "\u7535\u6C14\u706B\u707E\u63A2\u6D4B\u5668",
+    "\u4E92\u611F\u5668",
+    "\u667A\u80FD\u7167\u660E",
+    "\u96C6\u4E2D\u7535\u8868"
+  ],
+  "minCurrentColumn": "T",
+  "maxCurrentColumn": "",
+  "poleColumn": "U",
+  "tripModeColumn": "V",
+  "startRow": 2,
+  "processRangeMode": "AllValid",
+  "poleExcludeKeywords": [
+    "IP",
+    "DPN",
+    "PF",
+    "PT",
+    "PIN",
+    "PAGE",
+    "PRO"
+  ],
+  "poleAllowedValues": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "1N",
+    "3N"
+  ],
+  "enableStrictPoleWhitelist": true,
+  "polePipeline": [
+    {
+      "id": "4f69b01d97604f3e9fd139642b634a27",
+      "title": "\u5BFB\u627E \u0027P\u0027 \u524D\u9762\u7684\u6570\u5B57 (\u5982 3P, 4P)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?i)(?\u003C![a-zA-Z0-9])[1-4]\\s*P(?:\\s*\\\u002B\\s*N)?(?![a-zA-Z0-9])",
+      "outputValue": ""
+    },
+    {
+      "id": "ccedb369567947d19d21fe679a48cd49",
+      "title": "\u6B63\u5219\u6620\u5C04 (33002/3300/3320/3P -\u003E 3)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(3)(?:3d{1,3}|2d{1,3}|9d{1,3}|P)",
+      "outputValue": ""
+    },
+    {
+      "id": "9b16fb4128b94c0faa1e2d710fbe31ac",
+      "title": "\u6B63\u5219\u6620\u5C04 (43002/4300/4320/4P -\u003E 4)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(4)(?:3\\d{1,3}|2\\d{1,3}|P)",
+      "outputValue": ""
+    },
+    {
+      "id": "1796692119921",
+      "title": "\u81EA\u5B9A\u4E49\u6781\u6570\u6B63\u5219\u89C4\u5219",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(2)(?:3\\d{1,3}|2\\d{1,3}|9\\d{1,3}|P)",
+      "outputValue": ""
+    },
+    {
+      "id": "fce443db4fa445b28982f123ecf9424e",
+      "title": "\u5BFB\u627E\u4E2D\u6587 \u0027\u6781\u0027 \u524D\u9762\u7684\u6570\u5B57 (\u5982 3\u6781)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "([1-4])\\s*\u6781",
+      "outputValue": ""
+    },
+    {
+      "id": "dc1402749d78449fb8107e1dcbff8306",
+      "title": "\u5BFB\u627E\u659C\u6760\u540E\u6781\u6570 (\u5982 /3, /4)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "\\/[1-4](?=\\s|$|[A-Za-z])",
+      "outputValue": ""
+    },
+    {
+      "id": "1795481608590",
+      "title": "\u627E \u0022\u6570\u5B57\u002BP\u0022 (\u5982 3P, 4P, 1P\u002BN)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?:^|\\s)([1-4])(?:\\s|$)",
+      "outputValue": ""
+    },
+    {
+      "id": "1795481658146",
+      "title": "\u627E \u0022\u6570\u5B57\u002BP\u0022 (\u5982 3P, 4P, 1P\u002BN)",
+      "enabled": true,
+      "mode": "FixedValue",
+      "mapping": {},
+      "fixedValue": "3",
+      "customRegex": "",
+      "outputValue": ""
+    }
+  ],
+  "poleFormat": "NumberOnly",
+  "currentExcludeKeywords": [
+    "mA",
+    "\u6BEB\u5B89",
+    "kA",
+    "\u5343\u5B89",
+    "VAC",
+    "VDC",
+    "V",
+    "Hz",
+    "ms"
+  ],
+  "currentAllowedValues": [
+    "6",
+    "10",
+    "16",
+    "20",
+    "25",
+    "32",
+    "40",
+    "50",
+    "63",
+    "80",
+    "100",
+    "125",
+    "140",
+    "160",
+    "180",
+    "200",
+    "225",
+    "250",
+    "315",
+    "350",
+    "400",
+    "500",
+    "630",
+    "800",
+    "1000",
+    "1250",
+    "1600",
+    "2000",
+    "2500",
+    "3200",
+    "4000",
+    "6300"
+  ],
+  "enableStrictCurrentWhitelist": true,
+  "currentPipeline": [
+    {
+      "id": "b40d4a9fc939491fa7ee7fef509487ca",
+      "title": "\u5BFB\u627E\u8131\u6263\u66F2\u7EBF [C/D] \u540E\u7684\u6570\u5B57 (\u5982 C32)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "[BCD]\\d{1,3}A",
+      "outputValue": ""
+    },
+    {
+      "id": "1797388889589",
+      "title": "\u81EA\u5B9A\u4E49\u7535\u6D41\u6B63\u5219\u89C4\u5219",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "In=\\d{1,3}",
+      "outputValue": ""
+    },
+    {
+      "id": "1796869339730",
+      "title": "\u81EA\u5B9A\u4E49\u7535\u6D41\u6B63\u5219\u89C4\u5219",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "[BCD/ -]\\d{1,3}",
+      "outputValue": ""
+    },
+    {
+      "id": "fc9fad8a3c7c49448272347b56b30ab8",
+      "title": "\u5BFB\u627E\u5E26\u5355\u4F4D \u0027A\u0027 \u7684\u6570\u5B57 (\u5982 100A)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "\\d{1,3}A",
+      "outputValue": ""
+    },
+    {
+      "id": "1795943649630",
+      "title": "\u81EA\u5B9A\u4E49\u7535\u6D41\u6B63\u5219\u89C4\u5219",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "[BCD]\\d{1,3}",
+      "outputValue": ""
+    },
+    {
+      "id": "1f5ff24c174a486bb3617c9d03c98d14",
+      "title": "\u5BFB\u627E\u6574\u5B9A\u7535\u6D41\u533A\u95F4 (\u5982 2.5-4A)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "[BCD/ -]\\d{1,3}[/ -]",
+      "outputValue": ""
+    }
+  ],
+  "currentFormat": "NumberOnly",
+  "preferMaxCurrent": true,
+  "tripModeExcludeKeywords": [],
+  "tripModeAllowedValues": [
+    "TM",
+    "TMD",
+    "TMA",
+    "MA",
+    "Elec",
+    "C",
+    "D",
+    "B",
+    "K",
+    "Z",
+    "LE"
+  ],
+  "enableStrictTripModeWhitelist": false,
+  "tripModePipeline": [
+    {
+      "id": "585714e8919042e99a22098fa68bd17c",
+      "title": "\u6B63\u5219\u6620\u5C04 (3200/4200 -\u003E MA)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?:3200|4200)",
+      "outputValue": "MA"
+    },
+    {
+      "id": "f427eb58fe414f04ad127d5631c1497b",
+      "title": "\u6B63\u5219\u6620\u5C04 (32002/33002/43002 -\u003E D)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?:32002|33002|43002)",
+      "outputValue": "D"
+    },
+    {
+      "id": "4af2b3818812421089f230e30237b926",
+      "title": "\u6B63\u5219\u6620\u5C04 (MA -\u003E DMA)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "MA",
+      "outputValue": "DMA"
+    },
+    {
+      "id": "cfd0f8b407934bc294bac5b6a52d4dd4",
+      "title": "\u5FAE\u65AD\u8131\u6263\u7279\u6027\u66F2\u7EBF\u63D0\u53D6 (\u5982 C16-\u003EC, D20-\u003ED)",
+      "enabled": true,
+      "mode": "CustomRegex",
+      "mapping": {},
+      "fixedValue": "",
+      "customRegex": "(?i)(?:^|[^a-zA-Z0-9])([DBKZ])\\d\u002B(?:[^\\d\\.]|$)",
+      "outputValue": ""
+    }
+  ]
+}

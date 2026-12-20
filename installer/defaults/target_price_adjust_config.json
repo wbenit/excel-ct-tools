@@ -1,0 +1,14 @@
+{
+  "sourceKeyColumn": "D",
+  "sourceValueColumn": "H",
+  "sourceStartRow": 7,
+  "tolerance": 100,
+  "rules": [
+    {
+      "name": "集中电源",
+      "minValue": 0,
+      "maxValue": 12000,
+      "enabled": true
+    }
+  ]
+}

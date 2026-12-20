@@ -1,0 +1,14 @@
+﻿{
+  "selectedDisplayCols": [
+    "B",
+    "C",
+    "F"
+  ],
+  "presetDisplayCols": "B,C,F",
+  "headerRow": 1,
+  "searchIn": "value",
+  "matchMode": "contains",
+  "keywordLogic": "or",
+  "caseSensitive": false,
+  "includeHiddenSheets": false
+}

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param (
     # 默认发行版本号（同步写入 DLL/XLL 元数据与安装包文件名）
     [string]$Version = "1.0.2",
@@ -356,7 +356,20 @@ $seedFileNames = @(
     "ebox_export_config.json",
     "special_keywords_config.json",
     "personal_components.db",
-    "formula_fee_settings.json"
+    "formula_fee_settings.json",
+    "ComponentGroupRules.json",
+    "ModelParserConfig.json",
+    "quotation_rules.json",
+    "cabinet_pipeline_rules.json",
+    "distribution_name_sort.json",
+    "smart_input_config.json",
+    "online_price_config.json",
+    "target_price_adjust_config.json",
+    "smart_components.json",
+    "cloud_schemes.json",
+    "component_match_filter_config.json",
+    "cross_sheet_find_prefs.json",
+    "EnterpriseSettings.json"
 )
 foreach ($seedName in $seedFileNames) {
     $seedPath = Join-Path $defaultsSourceDir $seedName
@@ -374,7 +387,8 @@ $requiredAppFiles = @(
     "DwgDimCore.dll",
     "x64\SQLite.Interop.dll",
     "x86\SQLite.Interop.dll",
-    "Resources\EULA.txt"
+    "Resources\EULA.txt",
+    "Resources\CabinetTemplate.xlsx"
 )
 # 自动扫描源码 Resources\*.html 生成完整门禁清单，新增 HTML 自动纳入校验
 $allHtmlFiles = @(Get-ChildItem -Path (Join-Path $rootDir "Resources") -Filter "*.html" -File | Select-Object -ExpandProperty Name | Sort-Object -Unique)
@@ -396,15 +410,34 @@ $payloadAppSettings = Get-Content (Join-Path $appPayloadDir "appsettings.json") 
 if ($payloadAppSettings -match 'BaiduNetdiskWorkspace|x项目文件|E:\\\\Ace') {
     throw "安全门禁失败：载荷 appsettings.json 中仍包含开发机绝对路径！"
 }
-# 校验默认种子 ebox_export_config.json 未混入本机开发路径或历史层名笔误
-$payloadExportCfg = Get-Content (Join-Path $defaultsPayloadDir "ebox_export_config.json") -Raw -Encoding UTF8
-if ($payloadExportCfg -match 'BaiduNetdiskWorkspace|BaiduSyncdisk|CAD_Lib|42212|x项目文件|E:\\\\Ace') {
-    throw "安全门禁失败：载荷 Defaults\ebox_export_config.json 中仍包含开发机绝对路径！"
+# 全量校验 Defaults\ 下所有默认种子 JSON：语法合法性、开发机绝对路径污染与 base64 图片残留
+foreach ($jsonSeed in (Get-ChildItem -Path $defaultsPayloadDir -Filter "*.json" -File)) {
+    $seedRaw = Get-Content $jsonSeed.FullName -Raw -Encoding UTF8
+    try {
+        $null = $seedRaw | ConvertFrom-Json
+    } catch {
+        throw "配置门禁失败：载荷 Defaults\$($jsonSeed.Name) JSON 语法非法：$($_.Exception.Message)"
+    }
+    if ($seedRaw -match 'BaiduNetdiskWorkspace|BaiduSyncdisk|CAD_Lib|42212|x项目文件|E:\\\\Ace|C:\\\\Users') {
+        throw "安全门禁失败：载荷 Defaults\$($jsonSeed.Name) 中仍包含开发机绝对路径！"
+    }
+    if ($seedRaw -match 'data:image/') {
+        throw "隐私门禁失败：载荷 Defaults\$($jsonSeed.Name) 中包含嵌入的 base64 图片数据！"
+    }
 }
+# 校验默认种子 ebox_export_config.json 未残留历史层名笔误
+$payloadExportCfg = Get-Content (Join-Path $defaultsPayloadDir "ebox_export_config.json") -Raw -Encoding UTF8
 if ($payloadExportCfg -match '6尺寸标标注层') {
     throw "配置门禁失败：载荷 Defaults\ebox_export_config.json 中残留层名笔误「6尺寸标标注层」！"
 }
-Write-Host " -> 载荷组装与完整性门禁通过！" -ForegroundColor Green
+# 校验默认种子 EnterpriseSettings.json 已脱敏（清空企业隐私与 Logo 字段）
+$payloadEnterpriseObj = Get-Content (Join-Path $defaultsPayloadDir "EnterpriseSettings.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($privField in @('companyName', 'englishName', 'logoBase64', 'quoter', 'contactPerson', 'contactPhone', 'salesRegion', 'customDataDirectory')) {
+    if ($payloadEnterpriseObj.PSObject.Properties.Name -contains $privField -and -not [string]::IsNullOrWhiteSpace([string]$payloadEnterpriseObj.$privField)) {
+        throw "隐私门禁失败：载荷 Defaults\EnterpriseSettings.json 的字段 $privField 未清空！"
+    }
+}
+Write-Host " -> 载荷组装、17 项种子配置清洗审计与完整性门禁通过！" -ForegroundColor Green
 
 # 定义可选 Authenticode 数字签名辅助函数
 function Invoke-OptionalCodeSign([string[]]$FilePaths) {

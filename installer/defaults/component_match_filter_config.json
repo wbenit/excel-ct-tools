@@ -1,0 +1,51 @@
+{
+  "DataSource": "cloud",
+  "selectedBrands": [
+    "\u5929\u6B63\u7535\u6C14",
+    "\u5FB7\u529B\u897F"
+  ],
+  "selectedNames": [
+    "\u5851\u58F3\u65AD\u8DEF\u5668"
+  ],
+  "MustContainRules": [
+    {
+      "Id": "muxedb08kcrtljfktw9",
+      "Enabled": false,
+      "Keyword": "NSX"
+    },
+    {
+      "Id": "muxedc3capjndql85pc",
+      "Enabled": false,
+      "Keyword": "iC65"
+    },
+    {
+      "Id": "mvj9js1by8sj051l68r",
+      "Enabled": false,
+      "Keyword": "LS8"
+    },
+    {
+      "Id": "mvj9jx134715hodj1og",
+      "Enabled": false,
+      "Keyword": "IDPN"
+    },
+    {
+      "Id": "mw1ln7psvjzljbly4mf",
+      "Enabled": false,
+      "Keyword": "IN"
+    }
+  ],
+  "EnableSearchOverlay": false,
+  "AutoShowAttachments": false,
+  "ColumnConfig": {
+    "CurrentColumn": "W",
+    "PoleColumn": "X",
+    "TripModeColumn": "Y",
+    "NameColumn": "B",
+    "ModelColumn": "D",
+    "PriceColumn": "G",
+    "RemarkColumn": "I",
+    "AttachmentColumn": "Z",
+    "Param1Column": "AA",
+    "Param2Column": "AB"
+  }
+}

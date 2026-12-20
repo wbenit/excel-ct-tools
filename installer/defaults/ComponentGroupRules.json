@@ -1,0 +1,1303 @@
+{
+  "columnMapping": {
+    "nameCol": 2,
+    "normsCol": 3,
+    "quantityCol": 6,
+    "unitCol": 5,
+    "currentCol": 23,
+    "polesCol": 24,
+    "trippingCol": 25,
+    "appendixCol": 26,
+    "categoryCol": 2
+  },
+  "rules": [
+    {
+      "id": "rule_1795402740916",
+      "name": "\u53CC\u6392\u6C34\u6CF5",
+      "description": "",
+      "enabled": true,
+      "priority": 1,
+      "targetGroup": "*\u53CC\u6392\u6C34\u6CF5",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1795402740916",
+            "elementName": "\u6D6E\u7403",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "node_1795402780915",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 2,
+                "elementName": "\u63A5\u89E6\u5668",
+                "propertyFilters": []
+              },
+              {
+                "count": 2,
+                "elementName": "\u70ED\u7EE7\u7535\u5668",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u6D6E\u7403 \u0026 2\u63A5\u89E6\u5668/2\u70ED\u7EE7\u7535\u5668",
+      "smartGroupId": "smg_1794836630588"
+    },
+    {
+      "id": "rule_1794812827601",
+      "name": "\u53CC\u901F\u98CE\u673A\u63A5\u89E6\u5668",
+      "description": "",
+      "enabled": true,
+      "priority": 2,
+      "targetGroup": "*\u53CC\u901F\u98CE\u673A\u63A5\u89E6\u5668",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [
+        {
+          "id": "guard_1794812845512",
+          "sourceElement": "\u63A5\u89E6\u5668",
+          "operator": "!=",
+          "targetElement": "\u70ED\u7EE7\u7535\u5668",
+          "actionMode": 1,
+          "enabled": true
+        }
+      ],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1794812827601",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 3,
+                "elementName": "\u63A5\u89E6\u5668",
+                "propertyFilters": []
+              },
+              {
+                "count": 2,
+                "elementName": "\u70ED\u7EE7\u7535\u5668",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "[\u4EC5\u5F53: \u63A5\u89E6\u5668 != \u70ED\u7EE7\u7535\u5668] 3\u63A5\u89E6\u5668/2\u70ED\u7EE7\u7535\u5668",
+      "smartGroupId": "smg_1794836630588"
+    },
+    {
+      "id": "c3dd377afde1432bba48793accc35970",
+      "name": "BA\u98CE\u673A\u63A5\u89E6\u5668",
+      "description": "",
+      "enabled": true,
+      "priority": 3,
+      "targetGroup": "*BA\u98CE\u673A",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "f5418707a7bf4f84aea796ec6749eff9",
+            "elementName": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "767dad4eb01b4bbab536a57b33b247ad",
+            "elementName": "\u53D8\u9891\u5668",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "09dcad4889bd4d1ba6bac55de44b3b7d",
+            "elementName": "\u65F6\u63A7\u5F00\u5173",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": [
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1793771502577_1",
+                "elementName": "\u70ED\u7EE7\u7535\u5668",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              },
+              {
+                "id": "sub_1793771502577_2",
+                "elementName": "\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              }
+            ],
+            "subGroups": []
+          },
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1794812652680_1",
+                "elementName": "\u63A5\u89E6\u5668",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              },
+              {
+                "id": "sub_1794812652680_2",
+                "elementName": "\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              }
+            ],
+            "subGroups": []
+          }
+        ]
+      },
+      "rawExpression": "-\u6D88\u9632\u7535\u6E90\u76D1\u63A7 \u0026 -\u53D8\u9891\u5668 \u0026 -\u65F6\u63A7\u5F00\u5173 \u0026 (\u70ED\u7EE7\u7535\u5668# | \u63A7\u5236\u4FDD\u62A4\u5F00\u5173#) \u0026 (\u63A5\u89E6\u5668# | \u63A7\u5236\u4FDD\u62A4\u5F00\u5173#)",
+      "smartGroupId": "smg_1794836630588"
+    },
+    {
+      "id": "ad89abe143544debbae0304bbe1ec47b",
+      "name": "FA\u98CE\u673A\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+      "description": "",
+      "enabled": true,
+      "priority": 4,
+      "targetGroup": "*FA\u98CE\u673A",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "3d1c869a2c4046eabf96f209fa6af301",
+            "elementName": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "65a2c55762cb472fb97ba4b1197ac10f",
+            "elementName": "\u65F6\u63A7\u5F00\u5173",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": [
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "749bb2b3faa349c991cabc3e288bbd93",
+                "elementName": "\u70ED\u7EE7\u7535\u5668",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              },
+              {
+                "id": "4e4b130293be4d288b6c12aca7b3f18e",
+                "elementName": "\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              }
+            ],
+            "subGroups": []
+          },
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1794812733199_1",
+                "elementName": "\u63A5\u89E6\u5668",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              },
+              {
+                "id": "sub_1794812733199_2",
+                "elementName": "\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              }
+            ],
+            "subGroups": []
+          }
+        ]
+      },
+      "rawExpression": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7 \u0026 -\u65F6\u63A7\u5F00\u5173 \u0026 (\u70ED\u7EE7\u7535\u5668# | \u63A7\u5236\u4FDD\u62A4\u5F00\u5173#) \u0026 (\u63A5\u89E6\u5668# | \u63A7\u5236\u4FDD\u62A4\u5F00\u5173#)",
+      "smartGroupId": "smg_1794836630588"
+    },
+    {
+      "id": "rule_1795402833508",
+      "name": "\u7535\u52A8\u9600\u6B63\u53CD\u8F6C",
+      "description": "",
+      "enabled": true,
+      "priority": 5,
+      "targetGroup": "*\u7535\u52A8\u9600\u6B63\u53CD\u8F6C",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1795402833508",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 2,
+                "elementName": "\u63A5\u89E6\u5668",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u70ED\u7EE7\u7535\u5668",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          },
+          {
+            "id": "node_1795403602324",
+            "elementName": "\u53CC\u7535\u6E90",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "2\u63A5\u89E6\u5668/1\u70ED\u7EE7\u7535\u5668 \u0026 -\u53CC\u7535\u6E90",
+      "smartGroupId": "smg_1794836630588"
+    },
+    {
+      "id": "rule_1794812919928",
+      "name": "DY\u98CE\u673A\u63A5\u89E6\u5668",
+      "description": "",
+      "enabled": true,
+      "priority": 6,
+      "targetGroup": "*DY\u98CE\u673A\u63A5\u89E6\u5668",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [
+        {
+          "id": "guard_1794812935504",
+          "sourceElement": "\u63A5\u89E6\u5668",
+          "operator": "!=",
+          "targetElement": "\u70ED\u7EE7\u7535\u5668",
+          "actionMode": 1,
+          "enabled": true
+        }
+      ],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1794812919928",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 3,
+                "elementName": "\u63A5\u89E6\u5668",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u70ED\u7EE7\u7535\u5668",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "[\u4EC5\u5F53: \u63A5\u89E6\u5668 != \u70ED\u7EE7\u7535\u5668] 3\u63A5\u89E6\u5668/1\u70ED\u7EE7\u7535\u5668",
+      "smartGroupId": "smg_1794836630588"
+    },
+    {
+      "id": "rule_1794308432649",
+      "name": "\u9884\u4ED8\u8D39\u4E92\u611F\u8868",
+      "description": "",
+      "enabled": true,
+      "priority": 7,
+      "targetGroup": "*\u9884\u4ED8\u8D39\u4E92\u611F\u8868",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1794308432649",
+            "elementName": "\u9884\u4ED8\u8D39\u8868",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Current",
+                "operator": "\u003C=",
+                "value": "6"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u9884\u4ED8\u8D39\u8868# \u7535\u6D41:\u003C=6",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1792569292815",
+      "name": "\u53CC\u7535\u6E90CB",
+      "description": "",
+      "enabled": true,
+      "priority": 8,
+      "targetGroup": "*\u53CC\u7535\u6E90CB",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1792569292815",
+            "elementName": "\u53CC\u7535\u6E90",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Model",
+                "operator": "contains",
+                "value": "3HA"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u53CC\u7535\u6E90# \u578B\u53F7:contains3HA",
+      "smartGroupId": ""
+    },
+    {
+      "id": "d8a772ff76f64dff8496232f562fc5d7",
+      "name": "ATS\u002BMXOF",
+      "description": "",
+      "enabled": true,
+      "priority": 9,
+      "targetGroup": "*ATS\u002BMXOF",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "b568cb692c124ebda49b0c1178e0bdf2",
+            "elementName": "\u53CC\u7535\u6E90",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Appendix",
+                "operator": "==",
+                "value": "1"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u53CC\u7535\u6E90# \u9644\u4EF6:1",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1792567336458",
+      "name": "\u53CC\u7535\u6E90",
+      "description": "",
+      "enabled": true,
+      "priority": 10,
+      "targetGroup": "*\u53CC\u7535\u6E90",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1792567336458",
+            "elementName": "\u53CC\u7535\u6E90",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u53CC\u7535\u6E90#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1792566771228",
+      "name": "\u6F0F\u7535\u62A5\u8B66",
+      "description": "",
+      "enabled": true,
+      "priority": 11,
+      "targetGroup": "*\u6F0F\u7535\u62A5\u8B66",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [],
+        "subGroups": [
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1792566810124_1",
+                "elementName": "*",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": [
+                  {
+                    "propertyType": "Appendix",
+                    "operator": "contains",
+                    "value": "n"
+                  }
+                ]
+              },
+              {
+                "id": "sub_1792566810124_2",
+                "elementName": "*",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": [
+                  {
+                    "propertyType": "Appendix",
+                    "operator": "\u003E=",
+                    "value": "u"
+                  }
+                ]
+              }
+            ],
+            "subGroups": []
+          }
+        ]
+      },
+      "rawExpression": "(*# \u9644\u4EF6:containsn | *# \u9644\u4EF6:\u003E=u)",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1792395296571",
+      "name": "\u667A\u80FD\u7167\u660E",
+      "description": "",
+      "enabled": true,
+      "priority": 12,
+      "targetGroup": "*\u667A\u80FD\u7167\u660E",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1792395296571",
+            "elementName": "\u667A\u80FD\u7167\u660E",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u667A\u80FD\u7167\u660E#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1792052773739",
+      "name": "\u65F6\u63A7\u5F00\u5173",
+      "description": "",
+      "enabled": true,
+      "priority": 13,
+      "targetGroup": "*\u65F6\u63A7\u5F00\u5173",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1792052773739",
+            "elementName": "\u65F6\u63A7\u5F00\u5173",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u65F6\u63A7\u5F00\u5173#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1791877828801",
+      "name": "\u97F3\u54CD\u62A5\u8B66",
+      "description": "",
+      "enabled": true,
+      "priority": 14,
+      "targetGroup": "*\u97F3\u54CD\u62A5\u8B66",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1791877828801",
+            "elementName": "\u5851\u58F3",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Appendix",
+                "operator": "contains",
+                "value": "8"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u5851\u58F3 \u9644\u4EF6:contains8",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1791600450301",
+      "name": "\u8FC7\u8F7D\u62A5\u8B66",
+      "description": "",
+      "enabled": true,
+      "priority": 15,
+      "targetGroup": "*\u8FC7\u8F7D\u62A5\u8B66",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [],
+        "subGroups": [
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1791600480347_1",
+                "elementName": "*",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": [
+                  {
+                    "propertyType": "Tripping",
+                    "operator": "contains",
+                    "value": "G"
+                  }
+                ]
+              },
+              {
+                "id": "sub_1791600480347_2",
+                "elementName": "*",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": [
+                  {
+                    "propertyType": "Appendix",
+                    "operator": "contains",
+                    "value": "G"
+                  }
+                ]
+              }
+            ],
+            "subGroups": []
+          }
+        ]
+      },
+      "rawExpression": "(*# \u8131\u6263:containsG | *# \u9644\u4EF6:containsG)",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1791335662472",
+      "name": "2VA",
+      "description": "",
+      "enabled": true,
+      "priority": 16,
+      "targetGroup": "*2VA",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1791335662472",
+            "elementName": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Appendix",
+                "operator": "contains",
+                "value": "2VA"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7 \u9644\u4EF6:contains2VA",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1791335627056",
+      "name": "3V",
+      "description": "",
+      "enabled": true,
+      "priority": 17,
+      "targetGroup": "*3V",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1791335627056",
+            "elementName": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Model",
+                "operator": "contains",
+                "value": "V3"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7 \u578B\u53F7:containsV3",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1791335578272",
+      "name": "2V",
+      "description": "",
+      "enabled": true,
+      "priority": 18,
+      "targetGroup": "*2V",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1791335578272",
+            "elementName": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": [
+              {
+                "propertyType": "Model",
+                "operator": "contains",
+                "value": "V2"
+              }
+            ]
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u6D88\u9632\u7535\u6E90\u76D1\u63A7 \u578B\u53F7:containsV2",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1791335458320",
+      "name": "MXOF",
+      "description": "",
+      "enabled": true,
+      "priority": 19,
+      "targetGroup": "*MXOF",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [],
+        "subGroups": [
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1791335490288_1",
+                "elementName": "\u5FAE\u578B",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": [
+                  {
+                    "propertyType": "Appendix",
+                    "operator": "contains",
+                    "value": "1"
+                  }
+                ]
+              },
+              {
+                "id": "sub_1791335490288_2",
+                "elementName": "\u5851\u58F3",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": [
+                  {
+                    "propertyType": "Appendix",
+                    "operator": "contains",
+                    "value": "1"
+                  }
+                ]
+              }
+            ],
+            "subGroups": []
+          }
+        ]
+      },
+      "rawExpression": "(\u5FAE\u578B# \u9644\u4EF6:contains1 | \u5851\u58F3# \u9644\u4EF6:contains1)",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1788502985780",
+      "name": "\u591A\u529F\u80FD\u8868",
+      "description": "",
+      "enabled": true,
+      "priority": 20,
+      "targetGroup": "*\u591A\u529F\u80FD\u8868",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1788502985780",
+            "elementName": "\u591A\u529F\u80FD\u8868",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u591A\u529F\u80FD\u8868#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1788502255236",
+      "name": "\u706B\u707E\u63A2\u6D4B\u5668",
+      "description": "",
+      "enabled": true,
+      "priority": 21,
+      "targetGroup": "*\u706B\u707E\u63A2\u6D4B",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1788502255236",
+            "elementName": "\u706B\u707E\u63A2\u6D4B\u5668",
+            "mode": 0,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u706B\u707E\u63A2\u6D4B\u5668",
+      "smartGroupId": ""
+    },
+    {
+      "id": "1331e690f71a4001aa7b1cc47c19fad1",
+      "name": "\u51DD\u9732/\u9632\u6F6E\u63A7\u5236\u56DE\u8DEF",
+      "description": "",
+      "enabled": true,
+      "priority": 22,
+      "targetGroup": "*\u51DD\u9732",
+      "policy": 0,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 1,
+        "nodes": [],
+        "subGroups": [
+          {
+            "op": 1,
+            "nodes": [
+              {
+                "id": "sub_1791335405896_1",
+                "elementName": "\u51DD\u9732\u63A7\u5236\u5668",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              },
+              {
+                "id": "sub_1791335405896_2",
+                "elementName": "\u9632\u6F6E\u63A7\u5236\u5668",
+                "mode": 2,
+                "ratioItems": [],
+                "propertyFilters": []
+              }
+            ],
+            "subGroups": []
+          }
+        ]
+      },
+      "rawExpression": "(\u51DD\u9732\u63A7\u5236\u5668# | \u9632\u6F6E\u63A7\u5236\u5668#)",
+      "smartGroupId": ""
+    },
+    {
+      "id": "def4aaa57fdf4c2a965082c331e91366",
+      "name": "\u53CCV3A\u6D4B\u91CF\u56DE\u8DEF",
+      "description": "",
+      "enabled": true,
+      "priority": 23,
+      "targetGroup": "*\u53CCV3A",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "c221af516fb843598d4565bacd09c1fb",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 3,
+                "elementName": "\u7535\u6D41\u8868",
+                "propertyFilters": []
+              },
+              {
+                "count": 2,
+                "elementName": "\u7535\u538B\u8868",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "3\u7535\u6D41\u8868/2\u7535\u538B\u8868",
+      "smartGroupId": ""
+    },
+    {
+      "id": "673219eedbb042f29fb848985c40aa4f",
+      "name": "1V3A1Z\u8F6C\u6362\u5F00\u5173\u6D4B\u91CF",
+      "description": "",
+      "enabled": true,
+      "priority": 24,
+      "targetGroup": "*1V3A1Z",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "3ee10f2af0b04e029e3661053cd02786",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 3,
+                "elementName": "\u7535\u6D41\u8868",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u7535\u538B\u8868",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u8F6C\u6362\u5F00\u5173",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "3\u7535\u6D41\u8868/1\u7535\u538B\u8868/1\u8F6C\u6362\u5F00\u5173",
+      "smartGroupId": ""
+    },
+    {
+      "id": "4714d2879af744ca9390f3c34eaa221d",
+      "name": "1V3A\u65E0\u8F6C\u6362\u6D4B\u91CF",
+      "description": "",
+      "enabled": true,
+      "priority": 25,
+      "targetGroup": "*1V3A",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "f99ceca5bd7d465da64d6ebaa28b06e6",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 3,
+                "elementName": "\u7535\u6D41\u8868",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u7535\u538B\u8868",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          },
+          {
+            "id": "8312a5ee8dd24cb0895bfc6fd79e605c",
+            "elementName": "\u8F6C\u6362\u5F00\u5173",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "3\u7535\u6D41\u8868/1\u7535\u538B\u8868 \u0026 -\u8F6C\u6362\u5F00\u5173",
+      "smartGroupId": ""
+    },
+    {
+      "id": "9834680c113949c6ae02aa053bbd0694",
+      "name": "\u53D8\u9891\u5668\u63A7\u4FDD\u56DE\u8DEF",
+      "description": "",
+      "enabled": true,
+      "priority": 26,
+      "targetGroup": "*\u53D8\u9891\u5668\u63A7\u4FDD",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "dbaec03db04a49dfb0dc0549266a8845",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 1,
+                "elementName": "\u53D8\u9891\u5668",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "1\u53D8\u9891\u5668/1\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+      "smartGroupId": ""
+    },
+    {
+      "id": "ef08c11799c743978dbcbaed12030c3e",
+      "name": "KM\u53D8\u9891\u5668\u8054\u52A8",
+      "description": "",
+      "enabled": true,
+      "priority": 27,
+      "targetGroup": "*KM\u53D8\u9891\u5668",
+      "policy": 2,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [
+        {
+          "id": "96d4bb79bdfa461f8d38d4a26401b3e7",
+          "sourceElement": "\u63A5\u89E6\u5668",
+          "operator": "==",
+          "targetElement": "\u70ED\u7EE7\u7535\u5668",
+          "actionMode": 0,
+          "enabled": true
+        }
+      ],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1788503308308",
+            "elementName": "",
+            "mode": 3,
+            "ratioItems": [
+              {
+                "count": 1,
+                "elementName": "\u63A5\u89E6\u5668",
+                "propertyFilters": []
+              },
+              {
+                "count": 1,
+                "elementName": "\u53D8\u9891\u5668",
+                "propertyFilters": []
+              }
+            ],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "[\u8DF3\u8FC7: \u63A5\u89E6\u5668 == \u70ED\u7EE7\u7535\u5668] 1\u63A5\u89E6\u5668/1\u53D8\u9891\u5668",
+      "smartGroupId": ""
+    },
+    {
+      "id": "61bf5c153a5d4fc8805c705c7fbe1221",
+      "name": "\u5355\u53D8\u9891\u5668\u72EC\u7ACB\u56DE\u8DEF",
+      "description": "",
+      "enabled": true,
+      "priority": 28,
+      "targetGroup": "*\u5355\u53D8\u9891\u5668",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "521979a5980a4e3daa5f2fdf5524aab9",
+            "elementName": "\u53D8\u9891\u5668",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "c7fdcdbb696643108afa5049015188e0",
+            "elementName": "\u63A7\u5236\u4FDD\u62A4\u5F00\u5173",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "3bfbc91f8d124d5597e46a0217bbf71c",
+            "elementName": "\u63A5\u89E6\u5668",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u53D8\u9891\u5668# \u0026 -\u63A7\u5236\u4FDD\u62A4\u5F00\u5173 \u0026 -\u63A5\u89E6\u5668",
+      "smartGroupId": ""
+    },
+    {
+      "id": "60c25ffc399546ac96890e338ab4a83a",
+      "name": "\u8F6F\u542F\u52A8\u63A7\u5236\u56DE\u8DEF",
+      "description": "",
+      "enabled": true,
+      "priority": 29,
+      "targetGroup": "*\u8F6F\u542F\u52A8",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "3c3623c735a74eb4a2f56fd460a6a646",
+            "elementName": "\u8F6F\u542F\u52A8",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u8F6F\u542F\u52A8#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "rule_1792636359018",
+      "name": "\u63A5\u89E6\u5668",
+      "description": "",
+      "enabled": true,
+      "priority": 30,
+      "targetGroup": "*\u63A5\u89E6\u5668",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "node_1792636359018",
+            "elementName": "\u70ED\u7EE7\u7535\u5668",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "node_1792636376058",
+            "elementName": "\u63A5\u89E6\u5668",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "-\u70ED\u7EE7\u7535\u5668 \u0026 \u63A5\u89E6\u5668#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "c4a46afd1b7147d58db76aa26b2fbf9a",
+      "name": "\u7535\u80FD\u8868\u8BA1\u91CF\u56DE\u8DEF",
+      "description": "",
+      "enabled": true,
+      "priority": 31,
+      "targetGroup": "*\u7535\u80FD\u8868",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "3665119ff8f8456cb4ba5df93e9302aa",
+            "elementName": "\u7535\u80FD\u8868",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u7535\u80FD\u8868#",
+      "smartGroupId": ""
+    },
+    {
+      "id": "e020a33ae58d41d5b3c43f49c5cb8e16",
+      "name": "\u76F4\u63A5\u5F0F\u8868\u901A\u8BAF",
+      "description": "",
+      "enabled": true,
+      "priority": 32,
+      "targetGroup": "*\u8868\u901A\u8BAF",
+      "policy": 1,
+      "fixedQuantity": 1,
+      "mainElementKey": "",
+      "guards": [],
+      "conditionTree": {
+        "op": 0,
+        "nodes": [
+          {
+            "id": "78d5e92183de49d3b820edc905679a79",
+            "elementName": "\u76F4\u63A5\u5F0F\u8868",
+            "mode": 2,
+            "ratioItems": [],
+            "propertyFilters": []
+          },
+          {
+            "id": "28bae61cf4eb4a3c90ba4643aa147786",
+            "elementName": "\u591A\u529F\u80FD\u8868",
+            "mode": 1,
+            "ratioItems": [],
+            "propertyFilters": []
+          }
+        ],
+        "subGroups": []
+      },
+      "rawExpression": "\u76F4\u63A5\u5F0F\u8868# \u0026 -\u591A\u529F\u80FD\u8868",
+      "smartGroupId": ""
+    }
+  ],
+  "smartMatchGroups": [
+    {
+      "id": "smg_1794836630588",
+      "name": "\u63A5\u89E6\u5668\u70ED\u7EE7\u7535\u5668xf",
+      "priority": 1,
+      "enabled": true
+    }
+  ],
+  "defaultUnitText": "\u5957",
+  "defaultCategoryText": "\u5143\u4EF6\u7EC4",
+  "enableDeduplication": true
+}

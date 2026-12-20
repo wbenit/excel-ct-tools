@@ -392,13 +392,26 @@ namespace ExcelAddInDemo
                     Path.Combine(appDir, "data", "defaults"),
                     Path.Combine(appDir, "data")
                 };
-                // 共享默认模板清单（与安装包 Defaults 目录保持 1:1 对齐）--硬编码: 共享默认模板文件--
+                // 共享默认模板清单（与安装包 Defaults 目录保持 1:1 对齐，共 17 项）--硬编码: 共享默认模板文件--
                 string[] seedFiles = new string[]
                 {
                     "ebox_export_config.json",
                     "special_keywords_config.json",
                     "personal_components.db",
-                    "formula_fee_settings.json"
+                    "formula_fee_settings.json",
+                    "ComponentGroupRules.json",
+                    "ModelParserConfig.json",
+                    "quotation_rules.json",
+                    "cabinet_pipeline_rules.json",
+                    "distribution_name_sort.json",
+                    "smart_input_config.json",
+                    "online_price_config.json",
+                    "target_price_adjust_config.json",
+                    "smart_components.json",
+                    "cloud_schemes.json",
+                    "component_match_filter_config.json",
+                    "cross_sheet_find_prefs.json",
+                    "EnterpriseSettings.json"
                 };
 
                 foreach (string fileName in seedFiles)

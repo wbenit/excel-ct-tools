@@ -1,0 +1,14 @@
+{
+  "platform": 2,
+  "brand": "\u826F\u4FE1",
+  "modelTargetCol": "NONE",
+  "priceTargetCol": "O",
+  "brandTargetCol": "NONE",
+  "orderNoTargetCol": "NONE",
+  "maxConcurrency": 6,
+  "batchSize": 10,
+  "batchCooldownSeconds": 8,
+  "batchTriggerMode": "auto",
+  "onlyUpdatePrice": false,
+  "trimParentheses": true
+}

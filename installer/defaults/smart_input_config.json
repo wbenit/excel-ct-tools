@@ -1,0 +1,23 @@
+{
+  "SelectedSheets": [
+    "分类2",
+    "分类1",
+    "导入_箱柜清单",
+    "调价",
+    "4台",
+    "20",
+    "5",
+    "1ATE",
+    "DT内囊",
+    "363",
+    "355"
+  ],
+  "FillName": true,
+  "FillManufacturer": true,
+  "FillUnit": true,
+  "FillUnitPrice": true,
+  "FillAllColumns": true,
+  "AutoDropdownEnabled": true,
+  "AutoPopupFloatWindow": false,
+  "AutoLearnNewComponents": true
+}

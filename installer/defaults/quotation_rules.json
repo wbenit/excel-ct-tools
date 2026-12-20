@@ -1,0 +1,705 @@
+{
+  "general": {
+    "elementMarkupRatio": 1,
+    "taxAndManageRatio": 1.1299999999999999,
+    "copperPricePerKg": 96,
+    "wireDirectToAux": true,
+    "mergeCopperBusbar": true,
+    "primaryCalcComponents": [
+      "断路器",
+      "漏电",
+      "开关",
+      "双电源",
+      "电涌"
+    ]
+  },
+  "shellRules": {
+    "shellMatchName": "箱体",
+    "boxAreaSafetyFactor": 1.2,
+    "cabinetAreaSafetyFactor": 1.3,
+    "cabinetMinHeight": 1500,
+    "cabinetCurrentThreshold": 250,
+    "standardSizes": [
+      "400*500",
+      "500*600",
+      "600*700",
+      "600*800",
+      "700*900",
+      "800*1000",
+      "800*1200",
+      "800*1800",
+      "800*2000",
+      "800*2200",
+      "1000*2200",
+      "600*1600",
+      "700*1700",
+      "1600*2200",
+      "2000*2200"
+    ],
+    "wiringSpaceGradients": [
+      {
+        "maxCurrent": 40,
+        "space": 100
+      },
+      {
+        "maxCurrent": 63,
+        "space": 110
+      },
+      {
+        "maxCurrent": 100,
+        "space": 125
+      },
+      {
+        "maxCurrent": 140,
+        "space": 155
+      },
+      {
+        "maxCurrent": 160,
+        "space": 200
+      },
+      {
+        "maxCurrent": 9999,
+        "space": 370
+      }
+    ],
+    "transformerSpacing": {
+      "fireTransformer": 50,
+      "oneSet": 100,
+      "twoToFiveSets": 350,
+      "overFiveSets": 600
+    },
+    "heightDepthGradients": [
+      {
+        "maxHeight": 400,
+        "depth": 230,
+        "candidateDepths": [
+          120,
+          140,
+          160
+        ],
+        "remark": "微型终端箱/照明箱"
+      },
+      {
+        "maxHeight": 600,
+        "depth": 230,
+        "candidateDepths": [
+          160,
+          180,
+          200
+        ],
+        "remark": "动力照明箱/基业箱"
+      },
+      {
+        "maxHeight": 800,
+        "depth": 230,
+        "candidateDepths": [
+          180,
+          200,
+          220,
+          250
+        ],
+        "remark": "中型动力箱/控制箱"
+      },
+      {
+        "maxHeight": 1000,
+        "depth": 230,
+        "candidateDepths": [
+          200,
+          250,
+          300
+        ],
+        "remark": "大型壁挂配电箱"
+      },
+      {
+        "maxHeight": 1400,
+        "depth": 400,
+        "candidateDepths": [
+          250,
+          300,
+          350
+        ],
+        "remark": "超高挂墙箱/落地小箱"
+      },
+      {
+        "maxHeight": 1800,
+        "depth": 400,
+        "candidateDepths": [
+          350,
+          400,
+          500
+        ],
+        "remark": "动力配电柜(如XL-21)"
+      },
+      {
+        "maxHeight": 2000,
+        "depth": 400,
+        "candidateDepths": [
+          600,
+          800,
+          1000
+        ],
+        "remark": "标准低压柜(如GGD)"
+      },
+      {
+        "maxHeight": 9999,
+        "depth": 400,
+        "candidateDepths": [
+          800,
+          1000,
+          1200
+        ],
+        "remark": "大型低压成套开关柜"
+      }
+    ],
+    "materialPrices": [
+      {
+        "materialName": "冷轧板",
+        "density": 7.8499999999999996,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 45
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 54
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 67.5
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 90
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 112.5
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 135
+          }
+        ]
+      },
+      {
+        "materialName": "不锈钢201",
+        "density": 7.9299999999999997,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 71.370000000000005
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 85.599999999999994
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 107
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 142.80000000000001
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 178.5
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 214
+          }
+        ]
+      },
+      {
+        "materialName": "不锈钢304",
+        "density": 7.9299999999999997,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 95
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 114
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 142.5
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 190
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 237.5
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 285
+          }
+        ]
+      },
+      {
+        "materialName": "镀锌板",
+        "density": 7.8499999999999996,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 48
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 58
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 72
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 96
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 120
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 144
+          }
+        ]
+      }
+    ],
+    "allowance": {
+      "widthAllowance": 50,
+      "heightAllowance": 50,
+      "depthAllowance": 20
+    }
+  },
+  "copperRules": {
+    "mccbCountThreshold": 2,
+    "mccbCurrentSumThreshold": 250,
+    "branchTotalCurrentThreshold": 300,
+    "mainSwitchCurrentThreshold": 250,
+    "fourPoleMccbThreshold": 2,
+    "specialComponentKeywords": [
+      "双电源",
+      "ATS",
+      "火灾探测器",
+      "火灾互感器",
+      "电气火灾"
+    ],
+    "widthDeduction": 120,
+    "horizontalExtraLength": 0.40000000000000002,
+    "horizontalDualPowerExtraLength": 0.80000000000000004,
+    "heightDeduction": 300,
+    "verticalBaseLength": 1.2,
+    "loadExtensionRatio": 0.10000000000000001,
+    "loadExtensionStepCurrent": 150,
+    "branchMinCurrent": 79,
+    "branchBusUnitLength": 1,
+    "mainBusSpecTable": [
+      {
+        "maxCurrent": 100,
+        "spec": "TMY-20*3",
+        "weightPerMeter": 0.53400000000000003
+      },
+      {
+        "maxCurrent": 160,
+        "spec": "TMY-25*3",
+        "weightPerMeter": 0.66800000000000004
+      },
+      {
+        "maxCurrent": 250,
+        "spec": "TMY-30*4",
+        "weightPerMeter": 1.0680000000000001
+      },
+      {
+        "maxCurrent": 400,
+        "spec": "TMY-40*4",
+        "weightPerMeter": 1.4239999999999999
+      },
+      {
+        "maxCurrent": 630,
+        "spec": "TMY-50*5",
+        "weightPerMeter": 2.2250000000000001
+      },
+      {
+        "maxCurrent": 800,
+        "spec": "TMY-60*6",
+        "weightPerMeter": 3.2040000000000002
+      },
+      {
+        "maxCurrent": 1250,
+        "spec": "TMY-80*8",
+        "weightPerMeter": 5.6959999999999997
+      },
+      {
+        "maxCurrent": 1600,
+        "spec": "TMY-100*10",
+        "weightPerMeter": 8.9000000000000004
+      },
+      {
+        "maxCurrent": 9999,
+        "spec": "TMY-120*10",
+        "weightPerMeter": 10.68
+      }
+    ],
+    "invertedTCurrent": 300,
+    "iStructureCurrent": 140,
+    "fourPoleExtra": 1400,
+    "threePoleExtra": 1200,
+    "atsInvertedTExtra": 4800,
+    "atsIExtra": 4200,
+    "attachmentRules": []
+  },
+  "auxRules": {
+    "auxMatchName": "辅材",
+    "baseFee": 10,
+    "smallBoxGroundBarFee": 30,
+    "highCabinetExtraFee": 40,
+    "wireLengthConfig": {
+      "baseVerticalHeight": 130,
+      "fireTransformerExtraHeight": 100,
+      "normalTransformerExtraHeight": 130,
+      "extraHeightRules": [
+        {
+          "keyword": "火灾",
+          "extraHeight": 100,
+          "description": "火灾漏电/探测元件垂直加成"
+        },
+        {
+          "keyword": "互感器",
+          "extraHeight": 130,
+          "description": "普通电流互感器垂直加成"
+        }
+      ],
+      "cabinetMinHeight": 1600,
+      "cabinetWidthFactor": 0.69999999999999996,
+      "cabinetHeightFactor": 0.40000000000000002,
+      "cabinetLengthMargin": 1.1000000000000001,
+      "boxWidthFactor": 0.59999999999999998,
+      "boxHeightFactor": 0.29999999999999999,
+      "boxLengthMargin": 1.05
+    },
+    "primaryWireSpecTable": [
+      {
+        "maxCurrent": 16,
+        "spec": "BV-2.5",
+        "crossSection": 2.5,
+        "pricePerMeter": 2.5
+      },
+      {
+        "maxCurrent": 25,
+        "spec": "BV-4.0",
+        "crossSection": 4,
+        "pricePerMeter": 3.2000000000000002
+      },
+      {
+        "maxCurrent": 40,
+        "spec": "BV-6.0",
+        "crossSection": 6,
+        "pricePerMeter": 4.7999999999999998
+      },
+      {
+        "maxCurrent": 63,
+        "spec": "BV-10",
+        "crossSection": 10,
+        "pricePerMeter": 8
+      },
+      {
+        "maxCurrent": 80,
+        "spec": "BV-16",
+        "crossSection": 16,
+        "pricePerMeter": 12.800000000000001
+      },
+      {
+        "maxCurrent": 100,
+        "spec": "BV-25",
+        "crossSection": 25,
+        "pricePerMeter": 20
+      },
+      {
+        "maxCurrent": 125,
+        "spec": "BV-35",
+        "crossSection": 35,
+        "pricePerMeter": 29
+      }
+    ],
+    "secondaryWirePrice": 0.80000000000000004,
+    "secondaryWidthFactor": 0.80000000000000004,
+    "secondaryHeightFactor": 0.29999999999999999,
+    "secondaryMarginLength": 300,
+    "secondaryElements": [
+      {
+        "keyword": "接触器",
+        "wireCount": 4,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 8
+      },
+      {
+        "keyword": "中间继电器",
+        "wireCount": 4,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 6
+      },
+      {
+        "keyword": "热继电器",
+        "wireCount": 2,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 4
+      },
+      {
+        "keyword": "按钮",
+        "wireCount": 2,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 3
+      },
+      {
+        "keyword": "指示灯",
+        "wireCount": 2,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 3
+      },
+      {
+        "keyword": "多功能表",
+        "wireCount": 8,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 15
+      },
+      {
+        "keyword": "电度表",
+        "wireCount": 6,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 12
+      },
+      {
+        "keyword": "变频器",
+        "wireCount": 8,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 30
+      },
+      {
+        "keyword": "断路器附件",
+        "wireCount": 3,
+        "wirePrice": 0.80000000000000004,
+        "laborPrice": 5
+      }
+    ],
+    "fixedLengthRules": [
+      {
+        "keyword": "接触器",
+        "fixedLengthMm": 300,
+        "description": "接触器短接跳线"
+      },
+      {
+        "keyword": "直接式表",
+        "fixedLengthMm": 500,
+        "description": ""
+      },
+      {
+        "keyword": "后备",
+        "fixedLengthMm": 300,
+        "description": ""
+      },
+      {
+        "keyword": "智能照明",
+        "fixedLengthMm": 300,
+        "description": ""
+      }
+    ]
+  },
+  "laborRules": {
+    "laborMatchName": "人工费",
+    "areaBaseRate": 2.9500000000000002,
+    "reservedCircuitDiscount": 0.40000000000000002,
+    "reservedMaxBreakersThreshold": 3
+  },
+  "shellPriceRules": {
+    "defaultMaterial": "镀锌板",
+    "faceCountWD": 2,
+    "faceCountHW": 2,
+    "faceCountHD": 2,
+    "secondPlateExtraHW": 1,
+    "thicknessGradients": [
+      {
+        "maxHeight": 800,
+        "thickness": 1.5,
+        "remark": "小型配电箱/照明箱"
+      },
+      {
+        "maxHeight": 2300,
+        "thickness": 1.5,
+        "remark": "中型动力箱/挂墙箱"
+      },
+      {
+        "maxHeight": 9999,
+        "thickness": 2,
+        "remark": "大型成套落地开关柜"
+      }
+    ],
+    "materialPrices": [
+      {
+        "materialName": "镀锌板",
+        "density": 7.8499999999999996,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 150
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 150
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 170
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 200
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 120
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 144
+          }
+        ]
+      },
+      {
+        "materialName": "冷轧板",
+        "density": 7.8499999999999996,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 45
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 54
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 67.5
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 90
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 112.5
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 135
+          }
+        ]
+      },
+      {
+        "materialName": "不锈钢201",
+        "density": 7.9299999999999997,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 71.370000000000005
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 85.599999999999994
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 107
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 142.80000000000001
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 178.5
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 214
+          }
+        ]
+      },
+      {
+        "materialName": "不锈钢304",
+        "density": 7.9299999999999997,
+        "thicknessPrices": [
+          {
+            "thickness": 1,
+            "pricePerSqMeter": 95
+          },
+          {
+            "thickness": 1.2,
+            "pricePerSqMeter": 114
+          },
+          {
+            "thickness": 1.5,
+            "pricePerSqMeter": 142.5
+          },
+          {
+            "thickness": 2,
+            "pricePerSqMeter": 190
+          },
+          {
+            "thickness": 2.5,
+            "pricePerSqMeter": 237.5
+          },
+          {
+            "thickness": 3,
+            "pricePerSqMeter": 285
+          }
+        ]
+      }
+    ]
+  },
+  "pz30Rules": {
+    "pz30Priority": true,
+    "minReservedModules": 1,
+    "modularComponentNames": [
+      "微断",
+      "微型断路器",
+      "小型断路器",
+      "微型漏电断路器",
+      "微型漏电",
+      "微漏",
+      "小型漏电断路器",
+      "浪涌保护器",
+      "电涌保护器",
+      "导轨式电表",
+      "电涌后备",
+      "过欠压保护器",
+      "微型隔离"
+    ],
+    "standardModSizes": [
+      6,
+      8,
+      12,
+      15,
+      18,
+      20,
+      24,
+      30,
+      36,
+      40,
+      45,
+      48,
+      54,
+      60
+    ],
+    "shellRate": 4,
+    "auxRate": 1.2,
+    "laborRate": 1.3999999999999999
+  }
+}
