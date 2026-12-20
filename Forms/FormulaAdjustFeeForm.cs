@@ -76,8 +76,11 @@ namespace ExcelAddInDemo
             // 设置窗体标题文本
             this.Text = "公式法调费";
 
-            // 依据图一物理布局设定尺寸为 880x640 像素
+            // 依据图一物理布局设定初始尺寸为 880x640 像素
             this.ClientSize = new Size(880, 640);
+
+            // 锁定当前初始尺寸为最小尺寸，允许用户向左右拉宽而不破坏布局
+            this.MinimumSize = this.Size;
 
             // 设置屏幕中央弹出
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -298,6 +301,39 @@ namespace ExcelAddInDemo
                     // 关闭窗口
                     case "close":
                         SafeInvoke(() => this.Close());
+                        break;
+
+                    // 响应窗口左右边缘非模态拉宽指令 (基于物理增量，避免 Win32 模态循环死锁)
+                    case "resizeWindowWidth":
+                        string resizeDir = root.TryGetProperty("direction", out var dirProp) ? dirProp.GetString() ?? "right" : "right";
+                        int resizeDx = root.TryGetProperty("deltaX", out var rdxProp) ? rdxProp.GetInt32() : 0;
+                        if (resizeDx != 0)
+                        {
+                            SafeInvoke(() =>
+                            {
+                                // 读取当前最小宽度下限，避免内容区被压缩错位
+                                int minW = this.MinimumSize.Width > 0 ? this.MinimumSize.Width : 880;
+                                if (resizeDir == "left")
+                                {
+                                    // 左侧拉宽时固定右侧边缘坐标，向左扩展并同步更新 Left
+                                    int rightEdge = this.Left + this.Width;
+                                    int newW = Math.Max(minW, this.Width - resizeDx);
+                                    if (newW != this.Width)
+                                    {
+                                        this.Bounds = new Rectangle(rightEdge - newW, this.Top, newW, this.Height);
+                                    }
+                                }
+                                else
+                                {
+                                    // 右侧拉宽时保持 Left 不变，直接调整窗口宽度
+                                    int newW = Math.Max(minW, this.Width + resizeDx);
+                                    if (newW != this.Width)
+                                    {
+                                        this.Width = newW;
+                                    }
+                                }
+                            });
+                        }
                         break;
 
                     // 响应窗口平滑位移拖拽 (基于非模态物理增量，彻底杜绝 Win32 模态循环死锁导致 Excel 崩溃)

@@ -107,8 +107,25 @@
         background-color: #ffffff;
       }
 
-      /* 当前选中行的高亮背景色 (绿蓝淡雅色调) */
-      .group-table-card .el-table__body tr.current-row > td.el-table__cell {
+      /* 禁用表格单元格背景过渡动画，防止切换选中行时旧行残留 #e0f2f1 高亮色 */
+      .group-table-card .el-table__body td.el-table__cell {
+        /* 显式设定默认纯白背景并关闭 CSS 过渡，确保切换瞬时精准 */
+        background-color: #ffffff;
+        transition: none !important;
+      }
+
+      /* 未选中行鼠标悬停态淡灰提示 */
+      .group-table-card .el-table__body tr:hover > td.el-table__cell,
+      .group-table-card .el-table__body tr.hover-row > td.el-table__cell {
+        /* 悬停背景色与 Element Plus 默认一致 */
+        background-color: #f5f7fa !important;
+      }
+
+      /* 当前选中行的高亮背景色 (绿蓝淡雅色调，悬停时仍保持选中色避免视觉闪烁) */
+      .group-table-card .el-table__body tr.current-row > td.el-table__cell,
+      .group-table-card .el-table__body tr.current-row:hover > td.el-table__cell,
+      .group-table-card .el-table__body tr.current-row.hover-row > td.el-table__cell {
+        /* 选中态统一固定为淡绿蓝主色 */
         background-color: #e0f2f1 !important;
       }
 
@@ -183,12 +200,21 @@
         color: #15803d;
       }
 
-      /* 云端/导出按钮底栏 */
-      .bottom-icon-bar {
-        display: flex;
-        gap: 8px;
-        justify-content: flex-end;
-        margin-top: auto;
+      /* 左右边缘透明拉宽感应区 (与 main-body 12px 内边距错开，不遮挡按钮与滚动条) */
+      .resize-edge {
+        position: fixed;
+        top: 32px;
+        bottom: 0;
+        width: 6px;
+        z-index: 9000;
+        cursor: ew-resize;
+        touch-action: none; /* 禁用手势干扰，确保指针拖拽丝滑 */
+      }
+      .resize-edge-left {
+        left: 0;
+      }
+      .resize-edge-right {
+        right: 0;
       }
 
       /* 区域2：中间 VIP 参数提示栏 */
@@ -424,11 +450,12 @@
           <div class="group-table-card">
             <el-table
               :data="groupList"
+              row-key="id"
               height="100%"
               style="width: 100%"
               size="small"
-              highlight-current-row
-              @current-change="handleGroupSelect"
+              :row-class-name="getGroupRowClassName"
+              @row-click="handleGroupSelect"
             >
               <!-- 列1：公式组名称 (支持就地编辑，带默认标记) -->
               <el-table-column prop="name" label="公式组名称" min-width="180">
@@ -480,9 +507,9 @@
                       width: 100%;
                     "
                   >
-                    <!-- 当前选择行显示功能按钮组件 -->
+                    <!-- 当前选择行显示功能按钮组件 (与行高亮样式同源判定) -->
                     <div
-                      v-if="selectedGroup && selectedGroup.id === scope.row.id"
+                      v-if="isSelectedGroup(scope.row)"
                       style="display: flex; gap: 4px; justify-content: center"
                     >
                       <el-button
@@ -531,20 +558,6 @@
             <button class="action-btn" @click="applyFormula('selectedCabinet')">
               <i class="fa-solid fa-arrow-pointer"></i> 选择箱柜更新
             </button>
-
-            <!-- 云端/导出操作小图标按钮列 -->
-            <div class="bottom-icon-bar">
-              <el-button-group>
-                <el-button size="small"
-                  ><i class="fa-solid fa-cloud-arrow-up"></i>
-                  <i class="fa-solid fa-caret-down"></i
-                ></el-button>
-                <el-button size="small"
-                  ><i class="fa-solid fa-share-from-square"></i>
-                  <i class="fa-solid fa-caret-down"></i
-                ></el-button>
-              </el-button-group>
-            </div>
           </div>
         </div>
 
@@ -863,6 +876,16 @@
           删除选中公式行
         </div>
       </div>
+
+      <!-- 左右边缘透明拉伸热区，支持非模态平滑拉宽窗口 -->
+      <div
+        class="resize-edge resize-edge-left"
+        @pointerdown="handleResizePointerDown($event, 'left')"
+      ></div>
+      <div
+        class="resize-edge resize-edge-right"
+        @pointerdown="handleResizePointerDown($event, 'right')"
+      ></div>
     </div>
 
     <script>
@@ -902,22 +925,37 @@
             });
           };
 
+          // 判断指定公式组是否为当前唯一选中行 (采用严格引用比对，杜绝重复 ID 误亮多行)
+          const isSelectedGroup = (row) => {
+            // 若无选中行或入参为空则直接返回 false
+            if (!selectedGroup.value || !row) return false;
+            // 基于同一对象引用比对，保证按钮与高亮严格唯一同步
+            return selectedGroup.value === row;
+          };
+
+          // 动态返回公式组表格行类名 (以 selectedGroup 为唯一真相源驱动 current-row)
+          const getGroupRowClassName = ({ row }) => {
+            // 命中当前选中行时赋予 current-row 样式，其余行清空
+            return isSelectedGroup(row) ? "current-row" : "";
+          };
+
           // 选择公式组处理函数 (联动切换下方明细表)
           const handleGroupSelect = (row) => {
-            if (row) {
-              // 切换前先保存当前明细
-              if (selectedGroup.value && selectedGroup.value.id !== row.id) {
-                selectedGroup.value.details = JSON.parse(
-                  JSON.stringify(detailList.value),
-                );
-              }
-
-              selectedGroup.value = row;
-              // 赋予新选公式组绑定的明细项
-              detailList.value = row.details
-                ? JSON.parse(JSON.stringify(row.details))
-                : [];
+            // 排除空行，且点击当前已选中行时直接返回避免覆盖未保存的明细编辑态
+            if (!row || selectedGroup.value === row) return;
+            // 切换前先保存当前明细至旧公式组
+            if (selectedGroup.value && selectedGroup.value.id !== row.id) {
+              selectedGroup.value.details = JSON.parse(
+                JSON.stringify(detailList.value),
+              );
             }
+
+            // 更新当前唯一选中公式组引用
+            selectedGroup.value = row;
+            // 赋予新选公式组绑定的明细项
+            detailList.value = row.details
+              ? JSON.parse(JSON.stringify(row.details))
+              : [];
           };
 
           // 校验单个单元格公式语法是否异常 (用于单元格动态红色边框警示)
@@ -1053,8 +1091,10 @@
               ),
             };
             groupList.value.push(newG);
+            // 取出响应式代理对象后再设为选中，确保 === 引用比对与表格渲染一致
+            const insertedGroup = groupList.value[groupList.value.length - 1];
             // 选中新复制的公式组
-            handleGroupSelect(newG);
+            handleGroupSelect(insertedGroup);
             // 立即存盘
             saveAllToHost();
             ElementPlus.ElMessage.success(`已创建副本【${newG.name}】`);
@@ -1174,6 +1214,73 @@
 
           // 兼容旧版调用
           const handleHeaderMouseDown = handleHeaderPointerDown;
+
+          // 左右边缘非模态平滑拉宽窗口 (基于 PointerEvents + rAF 节流，复用屏幕坐标增量防止 Win32 模态循环死锁)
+          const handleResizePointerDown = (e, direction) => {
+            // 仅响应鼠标主键点击
+            if (e.button !== 0) return;
+            // 阻止事件冒泡或触发文本选择
+            e.preventDefault();
+            e.stopPropagation();
+
+            // 计算物理像素缩放比，兼容高分屏精准跟随
+            const dpi = window.devicePixelRatio || 1;
+            let lastScreenX = e.screenX;
+            let pendingDeltaX = 0;
+            let rafId = null;
+
+            // 捕获指针确保鼠标快速移出窗体仍能持续缩放
+            try {
+              e.target.setPointerCapture(e.pointerId);
+            } catch (_) {}
+
+            // 按帧合并水平位移并通知宿主调整宽度
+            const flushResize = () => {
+              const dx = Math.round(pendingDeltaX);
+              if (dx !== 0) {
+                sendMessageToHost({
+                  action: "resizeWindowWidth",
+                  direction: direction,
+                  deltaX: dx,
+                });
+                // 扣除已发送整数像素，保留小数误差防止高分屏漂移
+                pendingDeltaX -= dx;
+              }
+            };
+
+            const onPointerMove = (moveEvt) => {
+              // 累加屏幕绝对坐标的水平物理增量
+              pendingDeltaX += (moveEvt.screenX - lastScreenX) * dpi;
+              lastScreenX = moveEvt.screenX;
+
+              if (!rafId) {
+                rafId = requestAnimationFrame(() => {
+                  flushResize();
+                  rafId = null;
+                });
+              }
+            };
+
+            const onPointerUp = () => {
+              // 释放指针捕获并刷出尾部剩余增量
+              try {
+                e.target.releasePointerCapture(e.pointerId);
+              } catch (_) {}
+              if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+              }
+              flushResize();
+              // 清理全局指针监听避免内存泄漏
+              window.removeEventListener("pointermove", onPointerMove);
+              window.removeEventListener("pointerup", onPointerUp);
+              window.removeEventListener("pointercancel", onPointerUp);
+            };
+
+            window.addEventListener("pointermove", onPointerMove);
+            window.addEventListener("pointerup", onPointerUp);
+            window.addEventListener("pointercancel", onPointerUp);
+          };
 
           // 最小化窗口
           const handleMinimize = () => {
@@ -1538,6 +1645,8 @@
             insertRowBelow,
             deleteCurrentRow,
             handleGroupSelect,
+            isSelectedGroup,
+            getGroupRowClassName,
             setDefaultGroup,
             copyGroup,
             deleteGroup,
@@ -1545,6 +1654,7 @@
             applyFormula,
             handleHeaderPointerDown,
             handleHeaderMouseDown,
+            handleResizePointerDown,
             handleMinimize,
             handleClose,
             isFormulaError,
