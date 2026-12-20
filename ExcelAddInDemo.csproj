@@ -231,10 +231,6 @@
     <None Include="Resources\quotation_check.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <!-- 自动将添加到个人库前端 Vue 3 页面复制至构建输出路径中 -->
-    <None Include="Resources\add_to_personal_db.html">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
     <!-- 自动将元器件拆分改型前端 Vue 3 页面复制至构建输出路径中 -->
     <None Include="Resources\component_split.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

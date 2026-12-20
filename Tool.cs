@@ -13,6 +13,21 @@ namespace ExcelAddInDemo
     /// </summary>
     public static class Tool
     {
+        // 全局共享小驼峰 JSON 序列化选项（大小写不敏感，避免各窗体重复实例化）
+        public static readonly JsonSerializerOptions JsonCamelCase = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true
+        };
+
+        // 全局共享带缩进的小驼峰 JSON 序列化选项（供配置文件持久化等易读场景复用）
+        public static readonly JsonSerializerOptions JsonIndentedCamelCase = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true,
+            WriteIndented = true
+        };
+
         // 静态构造函数：注册全局程序集动态解析，确保在 CAD (acad.exe) 等外部宿主调用时能自动定位加载依赖 DLL
         static Tool()
         {

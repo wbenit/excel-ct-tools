@@ -311,7 +311,7 @@
                   <el-input
                     v-model="projectInfo.projectName"
                     placeholder="请输入工程项目全称"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
@@ -319,7 +319,7 @@
                   <el-input
                     v-model="projectInfo.quotationNumber"
                     placeholder="例如: BJ-2026-001"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
@@ -330,7 +330,7 @@
                     value-format="YYYY-MM-DD"
                     style="width: 100%"
                     placeholder="选择日期"
-                  />
+                  ></el-date-picker>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -340,7 +340,7 @@
                   <el-input
                     v-model="projectInfo.customerName"
                     placeholder="客户单位 / 甲方招标方全称"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
@@ -348,7 +348,7 @@
                   <el-input
                     v-model="projectInfo.customerContact"
                     placeholder="甲方联系人"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
@@ -356,7 +356,7 @@
                   <el-input
                     v-model="projectInfo.customerPhone"
                     placeholder="联系电话 / 传真"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -366,7 +366,7 @@
                   <el-input
                     v-model="projectInfo.factoryName"
                     placeholder="本单位 / 投标方名称"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
@@ -374,12 +374,12 @@
                   <el-input
                     v-model="projectInfo.factoryContact"
                     placeholder="业务经理 / 编制人"
-                  />
+                  ></el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="6">
                 <el-form-item label="报价编制人">
-                  <el-input v-model="projectInfo.bidder" placeholder="报价人" />
+                  <el-input v-model="projectInfo.bidder" placeholder="报价人" ></el-input>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -422,13 +422,13 @@
                   v-model="isAllChecked"
                   :indeterminate="isIndeterminate"
                   @change="handleCheckAllChange"
-                />
+                ></el-checkbox>
               </template>
               <template #default="{ row }">
                 <el-checkbox
                   v-model="row.isSelected"
                   @change="handleCategorySelectionChange"
-                />
+                ></el-checkbox>
               </template>
             </el-table-column>
             <el-table-column

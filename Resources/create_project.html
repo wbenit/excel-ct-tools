@@ -245,7 +245,7 @@
             value-format="YYYY年MM月DD日"
             placeholder="选择日期"
             style="width: 140px"
-          />
+          ></el-date-picker>
         </div>
 
         <!-- 基础输入字段区域 -->
@@ -273,7 +273,7 @@
             v-model="form.projectRemark"
             placeholder=""
             @input="updateFileName"
-          />
+          ></el-input>
         </el-form-item>
 
         <!-- 展开 / 折叠 控制按钮 -->
@@ -291,7 +291,7 @@
               class="underline-input"
               v-model="form.companyName"
               placeholder="例如：扬州华科智能科技有限公司"
-            />
+            ></el-input>
           </el-form-item>
 
           <el-form-item label="英文名称：">
@@ -299,7 +299,7 @@
               class="underline-input"
               v-model="form.englishName"
               placeholder=""
-            />
+            ></el-input>
           </el-form-item>
 
           <el-form-item label="报 价 人：">
@@ -308,7 +308,7 @@
               v-model="form.quoter"
               placeholder=""
               @input="updateFileName"
-            />
+            ></el-input>
           </el-form-item>
 
           <el-row :gutter="12">
@@ -317,12 +317,12 @@
                 <el-input
                   class="underline-input"
                   v-model="form.companyContact"
-                />
+                ></el-input>
               </el-form-item>
             </el-col>
             <el-col :span="12">
               <el-form-item label="联系电话：">
-                <el-input class="underline-input" v-model="form.companyPhone" />
+                <el-input class="underline-input" v-model="form.companyPhone" ></el-input>
               </el-form-item>
             </el-col>
           </el-row>
@@ -335,7 +335,7 @@
               class="underline-input"
               v-model="form.customerName"
               placeholder="输入客户名称，回车查找历史客户......"
-            />
+            ></el-input>
           </el-form-item>
 
           <el-form-item label="客户地址：">
@@ -343,7 +343,7 @@
               class="underline-input"
               v-model="form.customerAddress"
               placeholder=""
-            />
+            ></el-input>
           </el-form-item>
 
           <el-row :gutter="12">
@@ -352,7 +352,7 @@
                 <el-input
                   class="underline-input"
                   v-model="form.customerContact"
-                />
+                ></el-input>
               </el-form-item>
             </el-col>
             <el-col :span="12">
@@ -361,7 +361,7 @@
                   class="underline-input"
                   v-model="form.customerPhone"
                   close
-                />
+                ></el-input>
               </el-form-item>
             </el-col>
           </el-row>
@@ -373,7 +373,7 @@
             class="underline-input"
             v-model="form.fileName"
             placeholder="自动拼接生成文件名称"
-          />
+          ></el-input>
         </el-form-item>
 
         <!-- 保存目录表单项：支持弹窗浏览 + 极速粘贴双轨保障，防止系统外壳慢速枚举卡死 -->

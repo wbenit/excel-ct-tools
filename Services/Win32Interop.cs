@@ -156,5 +156,41 @@ namespace ExcelAddInDemo.Services
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool IsWindow(IntPtr hWnd);
+
+        // 鼠标左键虚拟键码 --硬编码: Win32 VK_LBUTTON--
+        public const int VK_LBUTTON = 0x01;
+
+        // 非客户区左键按下消息 --硬编码: Win32 WM_NCLBUTTONDOWN--
+        public const int WM_NCLBUTTONDOWN = 0xA1;
+
+        // 标题栏命中测试常量 --硬编码: Win32 HTCAPTION--
+        public const int HTCAPTION = 0x2;
+
+        // 释放当前线程的鼠标捕获状态
+        [DllImport("user32.dll")]
+        public static extern bool ReleaseCapture();
+
+        // 向指定窗口同步发送原生 Win32 消息
+        [DllImport("user32.dll")]
+        public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        // 检测物理按键实时按下状态（用于防范幽灵鼠标捕获死锁）
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
+
+        /// <summary>
+        /// 安全触发无边框窗体原生标题栏拖拽（仅在物理左键确实按下时生效）
+        /// </summary>
+        public static void TryStartBorderlessDrag(IntPtr hWnd)
+        {
+            // 句柄无效时直接跳过
+            if (hWnd == IntPtr.Zero) return;
+            // 仅当物理左键仍处于按下状态时触发系统拖拽，防范幽灵捕获
+            if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0)
+            {
+                ReleaseCapture();
+                SendMessage(hWnd, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+            }
+        }
     }
 }

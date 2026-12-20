@@ -1,11 +1,9 @@
 using System;
 using System.Drawing;
-using System.IO;
 using System.Text.Json;
 using System.Windows.Forms;
 using ExcelAddInDemo.Controllers;
 using ExcelDna.Integration;
-using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace ExcelAddInDemo.Forms
@@ -15,13 +13,10 @@ namespace ExcelAddInDemo.Forms
     /// </summary>
     public class TargetPriceAdjustForm : Form
     {
-        // WebView2 主控件
+        // WebView2 主控件、宿主辅助器、业务 IPC 控制器与通用迷你悬浮条
         private readonly WebView2 _webView;
-
-        // 业务 IPC 控制器
+        private readonly WebViewHostHelper _hostHelper;
         private readonly TargetPriceAdjustController _controller;
-
-        // 通用迷你悬浮条辅助器
         private readonly MiniWindowHelper _miniHelper;
 
         /// <summary>
@@ -29,21 +24,12 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         public TargetPriceAdjustForm()
         {
+            // 实例化业务控制器、WebView2 控件与组合式宿主辅助器
             _controller = new TargetPriceAdjustController();
-            _webView = new WebView2();
+            _webView = new WebView2 { Dock = DockStyle.Fill };
+            _hostHelper = new WebViewHostHelper(this, _webView, nameof(TargetPriceAdjustForm));
 
-            InitializeFormProperties();
-            InitializeWebViewControl();
-
-            // 挂载通用迷你悬浮条（支持最小化收起拖动）
-            _miniHelper = new MiniWindowHelper(this, _webView);
-        }
-
-        /// <summary>
-        /// 设置窗口尺寸与无边框样式（960 x 720）
-        /// </summary>
-        private void InitializeFormProperties()
-        {
+            // 配置无边框窗口尺寸与外观（960 x 720）
             this.Text = "按目标表调价";
             this.ClientSize = new Size(960, 720);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -52,157 +38,44 @@ namespace ExcelAddInDemo.Forms
             this.MinimizeBox = true;
             this.BackColor = Color.White;
             this.DoubleBuffered = true;
-        }
 
-        /// <summary>
-        /// 挂载 WebView2 并绑定异步初始化
-        /// </summary>
-        private void InitializeWebViewControl()
-        {
-            _webView.Dock = DockStyle.Fill;
+            // 挂载 WebView2 控件与迷你悬浮条，并绑定异步加载
             this.Controls.Add(_webView);
-
-            this.Load += async (sender, e) =>
-            {
-                await InitializeWebViewAsync();
-            };
-        }
-
-        /// <summary>
-        /// 异步初始化 CoreWebView2 并加载 target_price_adjust.html
-        /// </summary>
-        private async System.Threading.Tasks.Task InitializeWebViewAsync()
-        {
-            try
-            {
-                string userDataFolder = Tool.GetWebView2UserDataFolder("WebView2_TargetPriceAdjust");
-                var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
-                await _webView.EnsureCoreWebView2Async(env);
-
-                _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-                _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
-                _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
-
-                string htmlPath = FindHtmlResourcePath("target_price_adjust.html");
-                if (File.Exists(htmlPath))
+            _miniHelper = new MiniWindowHelper(this, _webView);
+            this.Load += async (sender, e) => await _hostHelper.InitializeAsync(
+                "WebView2_TargetPriceAdjust",
+                "target_price_adjust.html",
+                HandleWebMessage,
+                core =>
                 {
-                    _webView.CoreWebView2.Navigate(new Uri(htmlPath).AbsoluteUri);
-                }
-                else
-                {
-                    MessageBox.Show($"未找到按目标表调价界面资源文件: {htmlPath}", "警告", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLog($"[TargetPriceAdjustForm] 初始化 WebView2 异常: {ex.Message}");
-                MessageBox.Show($"初始化界面失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-
-        /// <summary>
-        /// 多路径检索 HTML 前端资源文件
-        /// </summary>
-        private static string FindHtmlResourcePath(string fileName)
-        {
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string appDir = Tool.GetAppDirectory();
-
-            string[] candidates =
-            {
-                Path.Combine(appDir, "Resources", fileName),
-                Path.Combine(baseDir, "Resources", fileName),
-                Path.Combine(appDir, "publish", "Resources", fileName),
-                Path.Combine(appDir, "..", "..", "Resources", fileName),
-                Path.Combine(baseDir, "..", "..", "Resources", fileName)
-            };
-
-            foreach (var p in candidates)
-            {
-                if (File.Exists(p)) return p;
-            }
-            return candidates[0];
-        }
-
-        /// <summary>
-        /// 安全跨线程调度 UI 委托
-        /// </summary>
-        private void SafeInvoke(Action action)
-        {
-            if (this.IsDisposed || this.Disposing) return;
-            if (this.InvokeRequired) this.BeginInvoke(action);
-            else action();
-        }
-
-        /// <summary>
-        /// 安全向前端发送 JSON 消息
-        /// </summary>
-        private void PostWebMessageAsStringSafe(string message)
-        {
-            SafeInvoke(() =>
-            {
-                try
-                {
-                    if (_webView?.CoreWebView2 != null && !this.IsDisposed)
-                    {
-                        _webView.CoreWebView2.PostWebMessageAsString(message);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLog($"[TargetPriceAdjustForm] PostWebMessageAsStringSafe 异常: {ex.Message}");
-                }
-            });
+                    // 开启右键菜单并关闭底部状态栏提示
+                    core.Settings.AreDefaultContextMenusEnabled = true;
+                    core.Settings.IsStatusBarEnabled = false;
+                },
+                missingFileTip: "未找到按目标表调价界面资源文件: target_price_adjust.html");
         }
 
         /// <summary>
         /// 统一处理前端 Vue 3 postMessage 指令
         /// </summary>
-        private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+        private void HandleWebMessage(string jsonString)
         {
             try
             {
-                string jsonString = string.Empty;
-                try { jsonString = e.TryGetWebMessageAsString(); } catch { }
-                if (string.IsNullOrEmpty(jsonString))
-                {
-                    try { jsonString = e.WebMessageAsJson; } catch { }
-                }
-                if (string.IsNullOrEmpty(jsonString)) return;
-
+                // 解析前端指令 JSON 并读取 action 名称
                 using var doc = JsonDocument.Parse(jsonString);
                 if (!doc.RootElement.TryGetProperty("action", out var actionEl)) return;
                 string action = actionEl.GetString() ?? string.Empty;
 
-                // 窗口拖拽移动
-                if (action == "moveWindow")
-                {
-                    int dx = doc.RootElement.TryGetProperty("deltaX", out var dxEl) ? dxEl.GetInt32() : 0;
-                    int dy = doc.RootElement.TryGetProperty("deltaY", out var dyEl) ? dyEl.GetInt32() : 0;
-                    if (dx != 0 || dy != 0)
-                    {
-                        SafeInvoke(() => this.Location = new Point(this.Left + dx, this.Top + dy));
-                    }
-                    return;
-                }
-
-                // 窗口最小化与关闭
-                if (action == "minimize" || action == "minimizeWindow")
-                {
-                    _miniHelper.EnterMiniMode();
-                    return;
-                }
-                if (action == "close" || action == "closeWindow")
-                {
-                    SafeInvoke(() => this.Close());
-                    return;
-                }
+                // 优先委托宿主辅助器处理 moveWindow / minimize / close 等通用窗口动作
+                if (_hostHelper.TryHandleCommonWindowAction(doc.RootElement, action, _miniHelper)) return;
 
                 // 所有涉及 Excel COM 的业务操作均投递至主线程宏队列执行
                 ExcelAsyncUtil.QueueAsMacro(() =>
                 {
                     try
                     {
+                        // 分发至目标表调价控制器执行对应业务
                         string resp = action switch
                         {
                             "getInitData" => _controller.GetInitData(),
@@ -214,20 +87,23 @@ namespace ExcelAddInDemo.Forms
                             _ => string.Empty
                         };
 
+                        // 将非空响应以字符串形式安全回发前端
                         if (!string.IsNullOrEmpty(resp))
                         {
-                            PostWebMessageAsStringSafe(resp);
+                            _hostHelper.PostJsonSafe(resp, asString: true);
                         }
                     }
                     catch (Exception ex)
                     {
+                        // 记录宏队列执行异常
                         LogHelper.WriteLog($"[TargetPriceAdjustForm] 宏队列执行 {action} 异常: {ex.Message}");
                     }
                 });
             }
             catch (Exception ex)
             {
-                LogHelper.WriteLog($"[TargetPriceAdjustForm] OnWebMessageReceived 异常: {ex.Message}");
+                // 记录外层消息解析异常
+                LogHelper.WriteLog($"[TargetPriceAdjustForm] HandleWebMessage 异常: {ex.Message}");
             }
         }
     }

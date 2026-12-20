@@ -3107,7 +3107,7 @@
           <div v-if="!apActiveScheme && !apLoading"
             style="flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column;">
             <!-- 友好空状态引导插画与文案 -->
-            <el-empty description="请在左侧方案树中点击选择方案以加载物料清单" />
+            <el-empty description="请在左侧方案树中点击选择方案以加载物料清单" ></el-empty>
           </div>
 
           <!-- 加载中遮罩 -->
@@ -3255,7 +3255,7 @@
                     </td>
                     <!-- 回路倍增开关 -->
                     <td style="text-align: center;">
-                      <el-switch v-model="item.isWlDoubled" size="small" active-color="#009688" />
+                      <el-switch v-model="item.isWlDoubled" size="small" active-color="#009688" ></el-switch>
                     </td>
                   </tr>
                 </tbody>
@@ -3287,7 +3287,7 @@
                 <!-- 回路倍增器输入控件 -->
                 <div class="ap-loop-multiplier">
                   <span>回路倍增:</span>
-                  <el-input-number v-model="apLoopMultiplier" :min="1" :max="99" size="small" style="width: 88px" />
+                  <el-input-number v-model="apLoopMultiplier" :min="1" :max="99" size="small" style="width: 88px" ></el-input-number>
                   <span>倍</span>
                 </div>
               </div>
