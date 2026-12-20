@@ -1698,6 +1698,40 @@ namespace ExcelAddInDemo
 
                 // 激活并高亮显示元件汇总表
                 summarySheet.Activate();
+
+                // 根据显示设置配置冻结表头行（选中时冻结前 5 行，未选中时清除旧冻结）
+                try
+                {
+                    dynamic? activeWin = app.ActiveWindow;
+                    if (activeWin != null)
+                    {
+                        bool freezeHeader = request.DisplaySettings?.FreezeHeaderRows == true;
+                        // 先重置已有冻结状态，避免重新生成时残留历史冻结位置
+                        activeWin.FreezePanes = false;
+                        activeWin.SplitRow = 0;
+                        activeWin.SplitColumn = 0;
+
+                        if (freezeHeader)
+                        {
+                            // 先将视口滚动复位至第 1 行第 1 列，保证 1~5 行表头完整位于可视区域顶部
+                            try
+                            {
+                                activeWin.ScrollRow = 1;
+                                activeWin.ScrollColumn = 1;
+                            }
+                            catch { }
+                            // 在第 5 行下方拆分并冻结（前 5 行固定）
+                            activeWin.SplitRow = 5;
+                            activeWin.SplitColumn = 0;
+                            activeWin.FreezePanes = true;
+                        }
+                    }
+                }
+                catch (Exception freezeEx)
+                {
+                    LogHelper.WriteLog($"设置元件汇总表冻结表头行异常: {freezeEx.Message}");
+                }
+
                 // 进度上报：100% 完成
                 onProgress?.Invoke(100, "元件汇总表生成完成！");
                 return true;
@@ -2543,10 +2577,78 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 获取当前活动工作表中目标列 (EGHJKMOQRS) 的隐藏状态
+        /// 原子同步隐藏列配置：批量恢复取消勾选的列并隐藏新勾选的列
         /// </summary>
+        /// <param name="columnsToHide">需要隐藏的列字母集合</param>
+        /// <param name="columnsToShow">需要恢复显示的列字母集合</param>
+        /// <returns>操作是否成功</returns>
+        public static bool ApplySheetHiddenColumnsConfig(IEnumerable<string>? columnsToHide, IEnumerable<string>? columnsToShow)
+        {
+            try
+            {
+                dynamic? app = ExcelDnaSafeAccessor.GetApplication();
+                if (app == null) return false;
+
+                dynamic activeSheet = app.ActiveSheet;
+                if (activeSheet == null) return false;
+
+                app.ScreenUpdating = false;
+                try
+                {
+                    if (columnsToShow != null)
+                    {
+                        foreach (string col in columnsToShow)
+                        {
+                            if (string.IsNullOrWhiteSpace(col)) continue;
+                            string trimmed = col.Trim().ToUpperInvariant();
+                            try
+                            {
+                                activeSheet.Columns[trimmed].Hidden = false;
+                            }
+                            catch (Exception innerEx)
+                            {
+                                LogHelper.WriteLog($"恢复显示列 [{trimmed}] 异常: {innerEx.Message}");
+                            }
+                        }
+                    }
+
+                    if (columnsToHide != null)
+                    {
+                        foreach (string col in columnsToHide)
+                        {
+                            if (string.IsNullOrWhiteSpace(col)) continue;
+                            string trimmed = col.Trim().ToUpperInvariant();
+                            try
+                            {
+                                activeSheet.Columns[trimmed].Hidden = true;
+                            }
+                            catch (Exception innerEx)
+                            {
+                                LogHelper.WriteLog($"隐藏列 [{trimmed}] 异常: {innerEx.Message}");
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    app.ScreenUpdating = true;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"ApplySheetHiddenColumnsConfig 异常: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 获取当前活动工作表中目标隐藏列集合的隐藏状态（所有已配置列均处于隐藏状态时返回 true）
+        /// </summary>
+        /// <param name="targetColumns">要检测的列字母集合；为 null 时兼容旧版检测 E 列</param>
         /// <returns>目标列是否处于隐藏状态</returns>
-        public static bool GetSheetColumnsHiddenStatus()
+        public static bool GetSheetColumnsHiddenStatus(IEnumerable<string>? targetColumns = null)
         {
             try
             {
@@ -2560,20 +2662,45 @@ namespace ExcelAddInDemo
                 // 无活动工作表返回 false
                 if (activeSheet == null) return false;
 
-                // 优先读取 E 列的 Hidden 状态作为目标列隐藏状态的代表状态 --硬编码--
+                if (targetColumns != null)
+                {
+                    var colList = targetColumns
+                        .Where(c => !string.IsNullOrWhiteSpace(c))
+                        .Select(c => c.Trim().ToUpperInvariant())
+                        .Distinct()
+                        .ToList();
+
+                    if (colList.Count == 0) return false;
+
+                    // 所有配置列均为隐藏状态时视为已隐藏
+                    foreach (string col in colList)
+                    {
+                        try
+                        {
+                            if (!Convert.ToBoolean(activeSheet.Columns[col].Hidden))
+                            {
+                                return false;
+                            }
+                        }
+                        catch
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+
+                // 兼容无参旧版调用：优先读取 E 列的 Hidden 状态
                 bool isTargetHidden = false;
                 try
                 {
-                    // 读取 E 列隐藏状态
                     isTargetHidden = Convert.ToBoolean(activeSheet.Columns["E"].Hidden);
                 }
                 catch
                 {
-                    // 容错读取 G 列隐藏状态 --硬编码--
                     isTargetHidden = Convert.ToBoolean(activeSheet.Columns["G"].Hidden);
                 }
 
-                // 返回目标列隐藏状态
                 return isTargetHidden;
             }
             catch

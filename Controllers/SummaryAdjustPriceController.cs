@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -75,6 +77,21 @@ namespace ExcelAddInDemo.Controllers
 
         // 是否冻结单价列
         public bool FreezeUnitPrice { get; set; } = false;
+
+        // 是否冻结表头行（冻结前 5 行）
+        public bool FreezeHeaderRows { get; set; } = true;
+    }
+
+    /// <summary>
+    /// 汇总调价持久化界面偏好配置（落盘至用户数据目录 JSON）
+    /// </summary>
+    public class SummaryUiPreferenceDto
+    {
+        // 图1：是否冻结表头行（默认勾选）
+        public bool FreezeHeaderRows { get; set; } = true;
+
+        // 图2：用户自定义隐藏列集合（A~Y，默认 EGHJKMOQRS）
+        public List<string> HiddenColumns { get; set; } = new List<string> { "E", "G", "H", "J", "K", "M", "O", "Q", "R", "S" };
     }
 
     /// <summary>
@@ -122,6 +139,238 @@ namespace ExcelAddInDemo.Controllers
             PropertyNameCaseInsensitive = true,
             WriteIndented = false
         };
+
+        // 本地配置文件写入专用缩进 JSON 配置
+        private static readonly JsonSerializerOptions FileJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true,
+            WriteIndented = true
+        };
+
+        // 配置文件读写互斥锁
+        private static readonly object PrefLock = new object();
+
+        // 默认隐藏列集合（A~Y 范围内兼容历史 EGHJKMOQRS）
+        private static readonly string[] DefaultHiddenColumns = new[] { "E", "G", "H", "J", "K", "M", "O", "Q", "R", "S" };
+
+        // 允许配置的业务列有序集合（A~Y）
+        private static readonly string[] AllowedHiddenColumns = new[]
+        {
+            "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
+            "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
+            "U", "V", "W", "X", "Y"
+        };
+
+        /// <summary>
+        /// 获取汇总调价持久化配置文件路径（%APPDATA%\XingRen\XR成套报价\summary_adjust_price_config.json）
+        /// </summary>
+        private static string GetPreferenceFilePath()
+        {
+            return Path.Combine(Tool.GetUserDataDirectory(), "summary_adjust_price_config.json");
+        }
+
+        /// <summary>
+        /// 规范化隐藏列集合：仅保留 A~Y 有效列，去重并按 A~Y 顺序排列
+        /// </summary>
+        private static List<string> NormalizeHiddenColumns(IEnumerable<string>? columns)
+        {
+            if (columns == null) return new List<string>();
+            var allowedSet = new HashSet<string>(AllowedHiddenColumns, StringComparer.OrdinalIgnoreCase);
+            var selectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string col in columns)
+            {
+                if (string.IsNullOrWhiteSpace(col)) continue;
+                string normalized = col.Trim().ToUpperInvariant();
+                if (allowedSet.Contains(normalized))
+                {
+                    selectedSet.Add(normalized);
+                }
+            }
+            return AllowedHiddenColumns.Where(c => selectedSet.Contains(c)).ToList();
+        }
+
+        /// <summary>
+        /// 将列集合转换为 Excel Range 列区域表达式（如 "E:E, G:G, H:H"）
+        /// </summary>
+        private static string BuildColumnRangeExpression(IEnumerable<string> columns)
+        {
+            return string.Join(", ", columns.Select(c => $"{c}:{c}"));
+        }
+
+        /// <summary>
+        /// 从本地 JSON 读取持久化界面偏好配置（不存在或损坏时返回默认值）
+        /// </summary>
+        public SummaryUiPreferenceDto LoadUiPreferencesInternal()
+        {
+            lock (PrefLock)
+            {
+                try
+                {
+                    string filePath = GetPreferenceFilePath();
+                    if (File.Exists(filePath))
+                    {
+                        string raw = File.ReadAllText(filePath);
+                        var parsed = JsonSerializer.Deserialize<SummaryUiPreferenceDto>(raw, FileJsonOptions);
+                        if (parsed != null)
+                        {
+                            // 若配置中显式保存了数组（含空数组），尊重用户配置；仅当字段缺失为 null 时回退默认值
+                            parsed.HiddenColumns = parsed.HiddenColumns == null
+                                ? new List<string>(DefaultHiddenColumns)
+                                : NormalizeHiddenColumns(parsed.HiddenColumns);
+                            return parsed;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLog($"读取汇总调价持久化配置异常: {ex.Message}");
+                }
+
+                return new SummaryUiPreferenceDto
+                {
+                    FreezeHeaderRows = true,
+                    HiddenColumns = new List<string>(DefaultHiddenColumns)
+                };
+            }
+        }
+
+        /// <summary>
+        /// 将界面偏好配置持久化写入本地 JSON 文件
+        /// </summary>
+        private void SaveUiPreferencesInternal(SummaryUiPreferenceDto prefs)
+        {
+            lock (PrefLock)
+            {
+                try
+                {
+                    string filePath = GetPreferenceFilePath();
+                    string? dir = Path.GetDirectoryName(filePath);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    {
+                        Directory.CreateDirectory(dir);
+                    }
+                    prefs.HiddenColumns = NormalizeHiddenColumns(prefs.HiddenColumns);
+                    string json = JsonSerializer.Serialize(prefs, FileJsonOptions);
+                    File.WriteAllText(filePath, json);
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLog($"保存汇总调价持久化配置异常: {ex.Message}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// 获取持久化的界面偏好配置（冻结表头行、自定义隐藏列）
+        /// </summary>
+        public string GetUiPreferences()
+        {
+            try
+            {
+                var prefs = LoadUiPreferencesInternal();
+                return JsonSerializer.Serialize(new
+                {
+                    action = "onUiPreferencesLoaded",
+                    success = true,
+                    data = prefs
+                }, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"GetUiPreferences 异常: {ex.Message}");
+                return JsonSerializer.Serialize(new
+                {
+                    action = "onUiPreferencesLoaded",
+                    success = false,
+                    data = new SummaryUiPreferenceDto(),
+                    message = ex.Message
+                }, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 保存图1「冻结表头行」勾选偏好
+        /// </summary>
+        public string SaveFreezeHeaderRows(bool freezeHeaderRows)
+        {
+            try
+            {
+                var prefs = LoadUiPreferencesInternal();
+                prefs.FreezeHeaderRows = freezeHeaderRows;
+                SaveUiPreferencesInternal(prefs);
+                return JsonSerializer.Serialize(new
+                {
+                    action = "onUiPreferencesSaved",
+                    success = true,
+                    data = prefs
+                }, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"SaveFreezeHeaderRows 异常: {ex.Message}");
+                return JsonSerializer.Serialize(new
+                {
+                    action = "onUiPreferencesSaved",
+                    success = false,
+                    message = ex.Message
+                }, JsonOptions);
+            }
+        }
+
+        /// <summary>
+        /// 保存图2自定义隐藏列配置，并立即按新配置同步当前工作表列隐藏状态
+        /// </summary>
+        public string SaveHiddenColumnsConfig(List<string>? columns, bool applyImmediately = true)
+        {
+            try
+            {
+                var prefs = LoadUiPreferencesInternal();
+                var oldCols = NormalizeHiddenColumns(prefs.HiddenColumns);
+                var newCols = NormalizeHiddenColumns(columns);
+
+                prefs.HiddenColumns = newCols;
+                SaveUiPreferencesInternal(prefs);
+
+                bool isHiddenAfterApply = false;
+                if (applyImmediately)
+                {
+                    var newSet = new HashSet<string>(newCols, StringComparer.OrdinalIgnoreCase);
+                    var colsToShow = oldCols.Where(c => !newSet.Contains(c)).ToList();
+                    bool applyOk = ExcelServices.ApplySheetHiddenColumnsConfig(newCols, colsToShow);
+                    isHiddenAfterApply = applyOk && newCols.Count > 0;
+                }
+                else
+                {
+                    isHiddenAfterApply = ExcelServices.GetSheetColumnsHiddenStatus(newCols);
+                }
+
+                return JsonSerializer.Serialize(new
+                {
+                    action = "onHiddenColumnsConfigSaved",
+                    success = true,
+                    data = new
+                    {
+                        hiddenColumns = newCols,
+                        hideTargetColumns = isHiddenAfterApply,
+                        hidePriceColumns = isHiddenAfterApply
+                    },
+                    message = newCols.Count > 0
+                        ? $"已保存隐藏列配置（共 {newCols.Count} 列）并同步至当前表"
+                        : "已清空隐藏列配置并恢复显示原隐藏列"
+                }, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLog($"SaveHiddenColumnsConfig 异常: {ex.Message}");
+                return JsonSerializer.Serialize(new
+                {
+                    action = "onHiddenColumnsConfigSaved",
+                    success = false,
+                    message = $"保存隐藏列配置失败: {ex.Message}"
+                }, JsonOptions);
+            }
+        }
 
         /// <summary>
         /// 检查当前工作簿中是否存在有效的“元件汇总表”并返回状态 JSON
@@ -222,6 +471,17 @@ namespace ExcelAddInDemo.Controllers
                     }, JsonOptions);
                 }
 
+                // 持久化保存本次冻结表头行偏好
+                if (request.DisplaySettings != null)
+                {
+                    var prefs = LoadUiPreferencesInternal();
+                    if (prefs.FreezeHeaderRows != request.DisplaySettings.FreezeHeaderRows)
+                    {
+                        prefs.FreezeHeaderRows = request.DisplaySettings.FreezeHeaderRows;
+                        SaveUiPreferencesInternal(prefs);
+                    }
+                }
+
                 // 调用 ExcelServices 业务方法生成“元件汇总表”并传递进度委托
                 bool success = ExcelServices.GenerateComponentSummarySheet(request, onProgress);
                 // 封装成功响应
@@ -314,10 +574,22 @@ namespace ExcelAddInDemo.Controllers
         {
             try
             {
-                // 若未传入列范围则默认使用 EGHJKMOQRS 目标列范围 --硬编码--
+                // 若未传入列范围则使用持久化的自定义隐藏列配置
                 if (string.IsNullOrWhiteSpace(targetRange))
                 {
-                    targetRange = "E:E, G:H, J:K, M:M, O:O, Q:S";
+                    var prefs = LoadUiPreferencesInternal();
+                    if (prefs.HiddenColumns.Count == 0)
+                    {
+                        return JsonSerializer.Serialize(new
+                        {
+                            action = "onColumnsVisibilityChanged",
+                            success = false,
+                            targetRange = "",
+                            hidden = false,
+                            message = "尚未配置需要隐藏的列，请先点击配置"
+                        }, JsonOptions);
+                    }
+                    targetRange = BuildColumnRangeExpression(prefs.HiddenColumns);
                 }
 
                 // 调用 ExcelServices 底层服务执行列隐藏/显示
@@ -357,17 +629,20 @@ namespace ExcelAddInDemo.Controllers
         }
 
         /// <summary>
-        /// 获取当前活动工作表中目标列 (EGHJKMOQRS) 的隐藏状态
+        /// 获取当前活动工作表中自定义隐藏列的隐藏状态（同时返回持久化的列列表）
         /// </summary>
         /// <returns>JSON 响应报文</returns>
         public string GetColumnsHiddenStatus()
         {
             try
             {
-                // 调用 ExcelServices 底层服务读取目标列隐藏状态
-                bool isHidden = ExcelServices.GetSheetColumnsHiddenStatus();
+                // 读取持久化的自定义隐藏列配置
+                var prefs = LoadUiPreferencesInternal();
 
-                // 封装结构化响应结果（同时提供 hideTargetColumns 与旧版兼容字段 hidePriceColumns）
+                // 调用 ExcelServices 底层服务读取目标列隐藏状态
+                bool isHidden = ExcelServices.GetSheetColumnsHiddenStatus(prefs.HiddenColumns);
+
+                // 封装结构化响应结果（同时提供 hideTargetColumns、hiddenColumns 与旧版兼容字段 hidePriceColumns）
                 var response = new
                 {
                     action = "onColumnsHiddenStatusLoaded",
@@ -375,7 +650,8 @@ namespace ExcelAddInDemo.Controllers
                     data = new
                     {
                         hideTargetColumns = isHidden,
-                        hidePriceColumns = isHidden
+                        hidePriceColumns = isHidden,
+                        hiddenColumns = prefs.HiddenColumns
                     }
                 };
 

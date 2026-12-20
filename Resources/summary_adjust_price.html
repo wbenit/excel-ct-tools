@@ -393,11 +393,12 @@
 
     /* 图二主体内容行 */
     .editor-body {
-      flex: 1;
+      height: 85px;
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px 4px 16px;
+      padding: 0 14px 4px 14px;
     }
 
     .editor-left {
@@ -447,8 +448,125 @@
     .editor-checkbox-group {
       display: flex;
       align-items: center;
-      gap: 12px;
-      margin: 0 8px;
+      gap: 6px;
+      margin: 0 4px;
+      min-width: 0;
+    }
+
+    .column-config-btn {
+      font-size: 12px;
+      color: var(--theme-main);
+      background-color: #e0f2f1;
+      border: 1px solid #b2dfdb;
+      border-radius: 4px;
+      padding: 2px 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      line-height: 18px;
+      transition: all 0.2s ease;
+      user-select: none;
+    }
+
+    .column-config-btn:hover {
+      background-color: #b2dfdb;
+      border-color: var(--theme-main);
+    }
+
+    .column-config-btn.active {
+      background-color: var(--theme-main);
+      border-color: var(--theme-main);
+      color: #ffffff;
+    }
+
+    /* 图二展开式自定义隐藏列配置面板 */
+    .column-config-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid #e4e7ed;
+      background-color: #f8fbfb;
+      padding: 8px 14px 10px 14px;
+      overflow: hidden;
+    }
+
+    .column-config-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+
+    .column-config-title {
+      font-weight: 600;
+      color: #00796b;
+    }
+
+    .column-config-quick-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .column-quick-link {
+      color: var(--theme-main);
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .column-quick-link:hover {
+      text-decoration: underline;
+    }
+
+    .column-config-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px 6px;
+      padding: 4px 2px;
+    }
+
+    .column-config-grid .col-item-checkbox {
+      margin-right: 0 !important;
+      height: 22px !important;
+    }
+
+    .column-config-grid .col-item-checkbox .el-checkbox__label {
+      font-size: 12px !important;
+      padding-left: 4px !important;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .column-config-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: auto;
+      padding-top: 6px;
+      border-top: 1px dashed #dcdfe6;
+    }
+
+    .column-config-count {
+      font-size: 12px;
+      color: #606266;
+    }
+
+    .column-config-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .column-save-btn {
+      background-color: var(--theme-main) !important;
+      border-color: var(--theme-main) !important;
+      color: #ffffff !important;
+    }
+
+    .column-save-btn:hover {
+      background-color: var(--theme-main-hover) !important;
+      border-color: var(--theme-main-hover) !important;
     }
 
     .editor-right {
@@ -691,6 +809,7 @@
           <div class="config-group">
             <el-checkbox class="theme-checkbox" v-model="displayOpts.splitAccessoryAndDiscount">附件表价、折扣分列</el-checkbox>
             <el-checkbox class="theme-checkbox" v-model="displayOpts.freezeUnitPrice">冻结单价列</el-checkbox>
+            <el-checkbox class="theme-checkbox" v-model="displayOpts.freezeHeaderRows" @change="handleFreezeHeaderRowsChange">冻结表头行</el-checkbox>
           </div>
         </div>
 
@@ -784,12 +903,17 @@
             </div>
           </div>
 
-          <!-- 中间复选框控制区：控制指定列隐藏 -->
+          <!-- 中间复选框控制区：控制用户自定义列隐藏与展开配置 -->
           <div class="editor-checkbox-group">
-            <!-- 隐藏EGHJKMOQRS列 复选框 (显式闭合标签) -->
-            <el-checkbox class="theme-checkbox" v-model="hideTargetColumns" @change="handleToggleTargetColumns" title="隐藏E、G、H、J、K、M、O、Q、R、S列">
-              隐藏EGHJKMOQRS列
+            <!-- 一键隐藏/显示自定义列复选框 (显式闭合标签) -->
+            <el-checkbox class="theme-checkbox" v-model="hideTargetColumns" :disabled="hiddenColumns.length === 0"
+              @change="handleToggleTargetColumns" :title="hiddenColumnsTooltip">
+              {{ hiddenColumnsLabel }}
             </el-checkbox>
+            <span class="column-config-btn" :class="{ active: showColumnConfigPanel }" title="自定义需要隐藏的列"
+              @click="toggleColumnConfigPanel">
+              配置
+            </span>
           </div>
 
           <!-- 右侧操作区：重新配置、重新汇总与一键更新 -->
@@ -813,6 +937,39 @@
             <el-button class="quick-update-btn" :loading="updating" @click="handleQuickUpdate">
               一键更新
             </el-button>
+          </div>
+        </div>
+
+        <!-- 展开式自定义隐藏列配置面板 (A~Y 业务列) -->
+        <div v-if="showColumnConfigPanel" class="column-config-panel">
+          <div class="column-config-header">
+            <span class="column-config-title">自定义隐藏列配置 (A~Y)</span>
+            <div class="column-config-quick-actions">
+              <span class="column-quick-link" @click="resetEditingHiddenColumnsDefault">恢复默认</span>
+              <span class="column-quick-link" @click="selectAllEditingHiddenColumns">全选</span>
+              <span class="column-quick-link" @click="clearEditingHiddenColumns">清空</span>
+            </div>
+          </div>
+
+          <div class="column-config-grid">
+            <el-checkbox
+              v-for="item in allHideableColumns"
+              :key="item.col"
+              class="theme-checkbox col-item-checkbox"
+              :model-value="editingHiddenColumns.includes(item.col)"
+              @change="(val) => toggleEditingColumn(item.col, val)">
+              {{ item.col }} {{ item.label }}
+            </el-checkbox>
+          </div>
+
+          <div class="column-config-footer">
+            <span class="column-config-count">已选 {{ editingHiddenColumns.length }} 列：{{ editingHiddenColumns.join('') || '无' }}</span>
+            <div class="column-config-actions">
+              <el-button size="small" @click="closeColumnConfigPanel">取消</el-button>
+              <el-button size="small" class="column-save-btn" :loading="savingHiddenConfig" @click="saveHiddenColumnsConfig">
+                保存并应用
+              </el-button>
+            </div>
           </div>
         </div>
       </div>
@@ -842,9 +999,66 @@
         // 缓存上一次成功生成的完整配置参数
         const lastSummaryConfig = ref(null);
 
-        // 目标列隐藏控制状态 (控制 EGHJKMOQRS 列隐藏)
+        // 默认自定义隐藏列集合
+        const DEFAULT_HIDDEN_COLUMNS = ['E', 'G', 'H', 'J', 'K', 'M', 'O', 'Q', 'R', 'S'];
+
+        // A~Y 可配置业务列清单
+        const allHideableColumns = [
+          { col: 'A', label: '序号' },
+          { col: 'B', label: '元件名称' },
+          { col: 'C', label: '原始型号' },
+          { col: 'D', label: '型号规格' },
+          { col: 'E', label: '单位' },
+          { col: 'F', label: '数量' },
+          { col: 'G', label: '单价' },
+          { col: 'H', label: '总价' },
+          { col: 'I', label: '生产厂家' },
+          { col: 'J', label: '成本单价' },
+          { col: 'K', label: '报出系数' },
+          { col: 'L', label: '本体表价' },
+          { col: 'M', label: '本体折扣' },
+          { col: 'N', label: '附件表价' },
+          { col: 'O', label: '附件折扣' },
+          { col: 'P', label: '备注' },
+          { col: 'Q', label: '类别' },
+          { col: 'R', label: '原始型号' },
+          { col: 'S', label: '分隔空列' },
+          { col: 'T', label: '额定电流' },
+          { col: 'U', label: '极数' },
+          { col: 'V', label: '脱扣方式' },
+          { col: 'W', label: '附件' },
+          { col: 'X', label: '参数1' },
+          { col: 'Y', label: '参数2' }
+        ];
+        const colOrderMap = Object.fromEntries(allHideableColumns.map((item, idx) => [item.col, idx]));
+
+        // 目标列隐藏控制状态与用户自定义列集合
         const hideTargetColumns = ref(false);
         const hidePriceColumns = hideTargetColumns; // 向后兼容别名
+        const hiddenColumns = ref([...DEFAULT_HIDDEN_COLUMNS]);
+        const showColumnConfigPanel = ref(false);
+        const editingHiddenColumns = ref([...DEFAULT_HIDDEN_COLUMNS]);
+        const savingHiddenConfig = ref(false);
+
+        const sortColumnsByOrder = (cols) => {
+          const valid = Array.from(new Set((cols || []).map(c => String(c || '').trim().toUpperCase()).filter(c => colOrderMap[c] !== undefined)));
+          return valid.sort((a, b) => colOrderMap[a] - colOrderMap[b]);
+        };
+
+        // 主复选框动态文案
+        const hiddenColumnsLabel = computed(() => {
+          const cols = hiddenColumns.value;
+          if (!cols || cols.length === 0) return '隐藏列(未配置)';
+          if (cols.length <= 10) return `隐藏${cols.join('')}列`;
+          return `隐藏${cols.slice(0, 8).join('')}等${cols.length}列`;
+        });
+
+        // 主复选框悬停完整提示
+        const hiddenColumnsTooltip = computed(() => {
+          const cols = hiddenColumns.value;
+          if (!cols || cols.length === 0) return '尚未配置隐藏列，请点击右侧“配置”按钮选择';
+          return `隐藏列：${cols.join('、')}`;
+        });
 
         // 合并条件配置（固定必选的型号底层按明细表 U 列原始型号合并）
         const mergeOpts = ref({
@@ -859,7 +1073,8 @@
         // 显示设置配置
         const displayOpts = ref({
           splitAccessoryAndDiscount: true,
-          freezeUnitPrice: false
+          freezeUnitPrice: false,
+          freezeHeaderRows: true
         });
 
         // 排序规则选择
@@ -993,6 +1208,7 @@
 
         // 切换回图一配置面板
         const switchToConfigView = () => {
+          showColumnConfigPanel.value = false;
           currentView.value = 'config';
           // 恢复 720x620 尺寸
           sendResizeWindow(720, 620);
@@ -1004,11 +1220,86 @@
 
         // 切换为图二紧凑编辑条
         const switchToEditorView = () => {
+          showColumnConfigPanel.value = false;
           currentView.value = 'editor';
-          // 切换为 690x115 紧凑悬浮尺寸（自适应容纳复选框）
+          // 切换为 690x115 紧凑悬浮尺寸（自适应容纳复选框与配置按钮）
           sendResizeWindow(690, 115);
           // 探测当前表格的列隐藏状态
           fetchColumnsHiddenStatus();
+        };
+
+        // 展开/收起自定义隐藏列配置面板
+        const toggleColumnConfigPanel = () => {
+          if (showColumnConfigPanel.value) {
+            closeColumnConfigPanel();
+          } else {
+            editingHiddenColumns.value = [...hiddenColumns.value];
+            showColumnConfigPanel.value = true;
+            sendResizeWindow(690, 325);
+          }
+        };
+
+        const closeColumnConfigPanel = () => {
+          showColumnConfigPanel.value = false;
+          sendResizeWindow(690, 115);
+        };
+
+        const toggleEditingColumn = (col, checked) => {
+          if (checked) {
+            editingHiddenColumns.value = sortColumnsByOrder([...editingHiddenColumns.value, col]);
+          } else {
+            editingHiddenColumns.value = editingHiddenColumns.value.filter(c => c !== col);
+          }
+        };
+
+        const resetEditingHiddenColumnsDefault = () => {
+          editingHiddenColumns.value = [...DEFAULT_HIDDEN_COLUMNS];
+        };
+
+        const selectAllEditingHiddenColumns = () => {
+          editingHiddenColumns.value = allHideableColumns.map(item => item.col);
+        };
+
+        const clearEditingHiddenColumns = () => {
+          editingHiddenColumns.value = [];
+        };
+
+        // 保存自定义隐藏列配置并立即同步到当前工作表
+        const saveHiddenColumnsConfig = () => {
+          const sortedCols = sortColumnsByOrder(editingHiddenColumns.value);
+          savingHiddenConfig.value = true;
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({
+              action: 'saveHiddenColumnsConfig',
+              columns: sortedCols,
+              applyImmediately: true
+            }));
+          } else {
+            hiddenColumns.value = sortedCols;
+            hideTargetColumns.value = sortedCols.length > 0;
+            savingHiddenConfig.value = false;
+            closeColumnConfigPanel();
+            ElMessage.success('已保存自定义隐藏列配置');
+          }
+        };
+
+        // 读取持久化的界面偏好配置（冻结表头行 + 自定义隐藏列）
+        const fetchUiPreferences = () => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({
+              action: 'getUiPreferences'
+            }));
+          }
+        };
+
+        // 图1：勾选/取消「冻结表头行」时立即持久化
+        const handleFreezeHeaderRowsChange = (val) => {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({
+              action: 'saveFreezeHeaderRows',
+              freezeHeaderRows: !!val
+            }));
+          }
         };
 
         // 探测当前工作簿是否已经存在“元件汇总表”
@@ -1020,12 +1311,20 @@
           }
         };
 
-        // 切换目标列 (EGHJKMOQRS) 隐藏状态
+        // 切换用户自定义目标列隐藏状态
         const handleToggleTargetColumns = (val) => {
+          const cols = sortColumnsByOrder(hiddenColumns.value);
+          if (cols.length === 0) {
+            hideTargetColumns.value = false;
+            ElMessage.warning('请先点击“配置”选择需要隐藏的列');
+            toggleColumnConfigPanel();
+            return;
+          }
+          const targetRange = cols.map(c => `${c}:${c}`).join(', ');
           if (window.chrome && window.chrome.webview) {
             window.chrome.webview.postMessage(JSON.stringify({
               action: 'toggleColumnsVisibility',
-              targetRange: 'E:E, G:H, J:K, M:M, O:O, Q:S',
+              targetRange: targetRange,
               hidden: val
             }));
           }
@@ -1095,7 +1394,8 @@
             },
             displaySettings: {
               splitAccessoryAndDiscount: displayOpts.value.splitAccessoryAndDiscount,
-              freezeUnitPrice: displayOpts.value.freezeUnitPrice
+              freezeUnitPrice: displayOpts.value.freezeUnitPrice,
+              freezeHeaderRows: displayOpts.value.freezeHeaderRows
             },
             sortSettings: {
               sortType: sortType.value,
@@ -1238,6 +1538,9 @@
                 // 4. 列隐藏状态加载返回
                 else if (response.action === 'onColumnsHiddenStatusLoaded') {
                   if (response.success && response.data) {
+                    if (Array.isArray(response.data.hiddenColumns)) {
+                      hiddenColumns.value = sortColumnsByOrder(response.data.hiddenColumns);
+                    }
                     const isHidden = response.data.hideTargetColumns !== undefined ? response.data.hideTargetColumns : response.data.hidePriceColumns;
                     hideTargetColumns.value = !!isHidden;
                   }
@@ -1248,13 +1551,42 @@
                     ElMessage.warning(response.message || '设置列显示状态失败');
                   }
                 }
+                // 6. 持久化界面偏好配置加载返回
+                else if (response.action === 'onUiPreferencesLoaded') {
+                  if (response.success && response.data) {
+                    if (response.data.freezeHeaderRows !== undefined) {
+                      displayOpts.value.freezeHeaderRows = !!response.data.freezeHeaderRows;
+                    }
+                    if (Array.isArray(response.data.hiddenColumns)) {
+                      hiddenColumns.value = sortColumnsByOrder(response.data.hiddenColumns);
+                    }
+                  }
+                }
+                // 7. 自定义隐藏列配置保存并同步返回
+                else if (response.action === 'onHiddenColumnsConfigSaved') {
+                  savingHiddenConfig.value = false;
+                  if (response.success && response.data) {
+                    if (Array.isArray(response.data.hiddenColumns)) {
+                      hiddenColumns.value = sortColumnsByOrder(response.data.hiddenColumns);
+                    }
+                    hideTargetColumns.value = !!response.data.hideTargetColumns;
+                    closeColumnConfigPanel();
+                    ElMessage.success({
+                      message: response.message || '隐藏列配置已保存并生效',
+                      duration: 2000
+                    });
+                  } else {
+                    ElMessage.error(response.message || '保存隐藏列配置失败');
+                  }
+                }
               } catch (err) {
                 console.error('解析后端消息异常:', err);
               }
             });
           }
 
-          // 初始化时优先探测是否已存在“元件汇总表”
+          // 初始化时加载持久化界面偏好配置，并优先探测是否已存在“元件汇总表”
+          fetchUiPreferences();
           checkSummarySheet();
           setTimeout(() => {
             // 若 200ms 内处于 config 视图且分类列表为空，补充触发一次检测
@@ -1275,6 +1607,13 @@
           progressMessage,
           hideTargetColumns,
           hidePriceColumns,
+          hiddenColumns,
+          allHideableColumns,
+          showColumnConfigPanel,
+          editingHiddenColumns,
+          savingHiddenConfig,
+          hiddenColumnsLabel,
+          hiddenColumnsTooltip,
           mergeOpts,
           displayOpts,
           sortType,
@@ -1289,6 +1628,15 @@
           closeWindow,
           switchToConfigView,
           switchToEditorView,
+          toggleColumnConfigPanel,
+          closeColumnConfigPanel,
+          toggleEditingColumn,
+          resetEditingHiddenColumnsDefault,
+          selectAllEditingHiddenColumns,
+          clearEditingHiddenColumns,
+          saveHiddenColumnsConfig,
+          fetchUiPreferences,
+          handleFreezeHeaderRowsChange,
           checkSummarySheet,
           handleToggleTargetColumns,
           handleTogglePriceColumns,

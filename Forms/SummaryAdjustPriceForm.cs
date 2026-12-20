@@ -470,6 +470,63 @@ namespace ExcelAddInDemo
                         }
                     });
                 }
+                // 响应读取持久化界面偏好配置指令（冻结表头行、自定义隐藏列）
+                else if (action == "getUiPreferences")
+                {
+                    try
+                    {
+                        string resultJson = _controller.GetUiPreferences();
+                        PostWebMessageAsStringSafe(resultJson);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLog($"[SummaryAdjustPriceForm] getUiPreferences 调度异常: {ex.Message}");
+                    }
+                }
+                // 响应保存图1「冻结表头行」偏好指令
+                else if (action == "saveFreezeHeaderRows")
+                {
+                    try
+                    {
+                        bool freezeHeaderRows = root.TryGetProperty("freezeHeaderRows", out var fhElem) && fhElem.GetBoolean();
+                        string resultJson = _controller.SaveFreezeHeaderRows(freezeHeaderRows);
+                        PostWebMessageAsStringSafe(resultJson);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLog($"[SummaryAdjustPriceForm] saveFreezeHeaderRows 调度异常: {ex.Message}");
+                    }
+                }
+                // 响应保存图2自定义隐藏列配置并同步工作表指令
+                else if (action == "saveHiddenColumnsConfig")
+                {
+                    var columns = new System.Collections.Generic.List<string>();
+                    if (root.TryGetProperty("columns", out var colsElem) && colsElem.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in colsElem.EnumerateArray())
+                        {
+                            string? col = item.GetString();
+                            if (!string.IsNullOrWhiteSpace(col))
+                            {
+                                columns.Add(col!);
+                            }
+                        }
+                    }
+                    bool applyImmediately = !root.TryGetProperty("applyImmediately", out var applyElem) || applyElem.GetBoolean();
+
+                    ExcelAsyncUtil.QueueAsMacro(() =>
+                    {
+                        try
+                        {
+                            string resultJson = _controller.SaveHiddenColumnsConfig(columns, applyImmediately);
+                            PostWebMessageAsStringSafe(resultJson);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLog($"[SummaryAdjustPriceForm] saveHiddenColumnsConfig 调度异常: {ex.Message}");
+                        }
+                    });
+                }
             }
             catch (Exception ex)
             {
