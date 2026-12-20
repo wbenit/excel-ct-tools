@@ -427,9 +427,20 @@ namespace ExcelAddInDemo
             }
             try
             {
-                // 实例化在线查价窗体并采用非模态显示，不阻塞 Excel 消息泵
+                // 实例化在线查价窗体，绑定当前活动 Excel 窗口为 Owner 非模态显示（失焦时不遮挡其他应用）
                 var form = new Forms.OnlinePriceSearchForm();
-                form.Show();
+                // 获取当前活动 Excel 主窗口句柄
+                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
+                if (excelHwnd != IntPtr.Zero)
+                {
+                    // 依托 Excel Owner 显示，保证前台浮于 Excel 之上且失焦随 Excel 退后
+                    form.Show(new ExcelWin32Window(excelHwnd));
+                }
+                else
+                {
+                    // 无有效主句柄时直接非模态显示
+                    form.Show();
+                }
             }
             catch (Exception ex)
             {

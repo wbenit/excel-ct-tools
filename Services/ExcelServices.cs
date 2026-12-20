@@ -213,11 +213,21 @@ namespace ExcelAddInDemo
             }
             else
             {
-                // 若窗体处于隐藏状态，则重新显示出来
+                // 若窗体处于隐藏状态，重新绑定当前活动 Excel 窗口为 Owner 后再显示（兼容多工作簿 SDI 切换）
                 if (!formInstance.Visible)
                 {
-                    // 显示窗体
-                    formInstance.Show();
+                    // 获取当前活动 Excel 主窗口句柄
+                    IntPtr reuseExcelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
+                    if (reuseExcelHwnd != IntPtr.Zero)
+                    {
+                        // 重新绑定最新 Excel Owner，确保前台浮于 Excel 之上且失焦后不置顶覆盖其他应用
+                        formInstance.Show(new ExcelWin32Window(reuseExcelHwnd));
+                    }
+                    else
+                    {
+                        // 无有效主句柄时直接显示窗体
+                        formInstance.Show();
+                    }
                 }
 
                 // 若窗体已处于最小化状态则恢复正常大小

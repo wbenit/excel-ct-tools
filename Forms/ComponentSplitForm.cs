@@ -73,7 +73,8 @@ namespace ExcelAddInDemo.Forms
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.Sizable;
             this.ShowInTaskbar = false;
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
 
             // 绑定窗体生命周期事件
             this.Load += OnFormLoadAsync;

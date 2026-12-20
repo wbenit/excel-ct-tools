@@ -100,7 +100,8 @@ namespace ExcelAddInDemo.Forms
             this.FormBorderStyle = FormBorderStyle.None;
             this.Padding = new Padding(0);
             this.BackColor = Color.White;
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
             this.ShowInTaskbar = false;
             this.MaximizeBox = false;
             this.MinimizeBox = false;

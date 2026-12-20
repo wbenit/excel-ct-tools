@@ -24,6 +24,9 @@ namespace ExcelAddInDemo.Forms
         // 声明业务控制器对象
         private readonly ComponentMatchController _controller;
 
+        // 通用迷你悬浮条辅助器（支持最小化为 160x30px 可拖动悬浮条并随动 Excel）
+        private readonly MiniWindowHelper _miniHelper;
+
         // 强制退出销毁标记（仅插件卸载或宿主关闭时置 true，平时用户关闭仅隐藏保活）
         private bool _forceClose = false;
 
@@ -68,13 +71,18 @@ namespace ExcelAddInDemo.Forms
             this.ClientSize = new Size(DefaultWindowWidth, DefaultWindowHeight);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.None;
-            this.ShowInTaskbar = true;
-            this.TopMost = true; // 置顶显示方便对照 Excel
+            // 全程隐藏任务栏独立图标，避免最小化为迷你悬浮条时任务栏残留
+            this.ShowInTaskbar = false;
+            // 不使用系统级全局 TopMost，依托 Owner 仅浮于 Excel 之上，避免 Excel 失焦后仍遮挡其他软件
+            this.TopMost = false;
             this.BackColor = Color.FromArgb(248, 250, 252);
 
             // 配置 WebView2 填充布局
             _webView.Dock = DockStyle.Fill;
             this.Controls.Add(_webView);
+
+            // 绑定通用 160x30px 迷你悬浮条辅助器（隐藏任务栏并支持拖动放置）
+            _miniHelper = new MiniWindowHelper(this, _webView);
 
             // 注册加载与关闭生命周期事件
             this.Load += OnFormLoadAsync;
@@ -304,6 +312,13 @@ namespace ExcelAddInDemo.Forms
                         });
                         break;
 
+                    // 7.2 最小化窗口（切换为 Excel 左下角可拖动 160x30px 迷你悬浮条）
+                    case "minimizeWindow":
+                    case "minimize":
+                        // 调用通用迷你悬浮条辅助器进入迷你模式
+                        _miniHelper.EnterMiniMode();
+                        break;
+
                     // 8. 关闭窗口
                     case "closeWindow":
                         SafeInvoke(this.Close);
@@ -389,6 +404,8 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         public void OnReuseShow()
         {
+            // 若当前停留在迷你悬浮条模式，再次打开时先恢复正常窗口尺寸
+            if (_miniHelper.IsMiniMode) _miniHelper.ExitMiniMode();
             // 内核已就绪时直接下发最新配置，实现 0ms 瞬开
             if (_webView?.CoreWebView2 != null) RefreshInitDataToWeb();
         }
@@ -415,6 +432,8 @@ namespace ExcelAddInDemo.Forms
             // 用户主动关闭时取消销毁改为隐藏，保留 WebView2 实例以实现二次瞬开
             if (!_forceClose && e.CloseReason == CloseReason.UserClosing)
             {
+                // 隐藏前若处于迷你悬浮条模式则先退出，防止随动定时器将隐藏窗体重新显示
+                if (_miniHelper.IsMiniMode) _miniHelper.ExitMiniMode();
                 e.Cancel = true;
                 this.Hide();
                 return;

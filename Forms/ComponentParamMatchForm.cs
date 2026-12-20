@@ -102,8 +102,8 @@ namespace ExcelAddInDemo.Forms
             // 背景色设为纯白
             this.BackColor = Color.White;
 
-            // 始终置顶显示，保障用户在 Excel 单元格切换时窗口不被遮挡
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
 
             // 不在任务栏显示独立图标
             this.ShowInTaskbar = false;
@@ -602,10 +602,21 @@ namespace ExcelAddInDemo.Forms
                     _instance = new ComponentParamMatchForm();
                 }
 
-                // 若窗口未呈现则展示
+                // 若窗口未呈现则绑定当前活动 Excel 窗口 Owner 后展示
                 if (!_instance.Visible)
                 {
-                    _instance.Show();
+                    // 获取当前活动 Excel 主窗口句柄
+                    IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
+                    if (excelHwnd != IntPtr.Zero)
+                    {
+                        // 绑定 Excel Owner，确保前台浮于 Excel 之上且失焦时不遮挡其他应用
+                        _instance.Show(new ExcelServices.ExcelWin32Window(excelHwnd));
+                    }
+                    else
+                    {
+                        // 无有效主句柄时直接展示
+                        _instance.Show();
+                    }
                 }
 
                 // 置顶并激活窗口焦点

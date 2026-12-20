@@ -102,8 +102,8 @@ namespace ExcelAddInDemo.Forms
                 var screen = Screen.FromControl(this);
                 var workArea = screen.WorkingArea;
 
-                // 设为置顶，悬浮在 Excel 视口上空
-                this.TopMost = true;
+                // 不使用系统级全局 TopMost，依托 Excel Owner 仅浮于 Excel 之上，避免 Excel 失焦后遮挡其他应用
+                this.TopMost = false;
 
                 // 设置极小胶囊尺寸
                 this.Size = new Size(width, height);

@@ -192,7 +192,8 @@ namespace ExcelAddInDemo.Auth
                     MinimizeBox = false,
                     ShowInTaskbar = false,
                     BackColor = Color.White,
-                    TopMost = true
+                    // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+                    TopMost = false
                 };
 
                 // 顶部绿蓝主题横幅
@@ -308,7 +309,18 @@ namespace ExcelAddInDemo.Auth
                 form.Controls.Add(btnCopy);
                 form.Controls.Add(btnOk);
                 form.AcceptButton = btnOk;
-                form.ShowDialog();
+                // 获取当前活动 Excel 主窗口句柄并作为 Owner 模态展示
+                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
+                if (excelHwnd != IntPtr.Zero)
+                {
+                    // 依托 Excel Owner 模态弹出，失焦随 Excel 退后
+                    form.ShowDialog(new ExcelServices.ExcelWin32Window(excelHwnd));
+                }
+                else
+                {
+                    // 无有效主句柄时降级默认模态显示
+                    form.ShowDialog();
+                }
             }
             catch
             {

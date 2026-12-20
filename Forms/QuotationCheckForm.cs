@@ -84,8 +84,8 @@ namespace ExcelAddInDemo.Forms
             this.BackColor = Color.FromArgb(240, 244, 248);
             // 显示在 Windows 任务栏
             this.ShowInTaskbar = true;
-            // 确保窗口置顶展示，便于与 Excel 并排操作
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
         }
 
         /// <summary>

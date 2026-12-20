@@ -85,8 +85,8 @@ namespace ExcelAddInDemo.Forms
             // 设置背景为纯白
             this.BackColor = Color.White;
 
-            // 保持较高级别的窗口显示层级
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
         }
 
         /// <summary>

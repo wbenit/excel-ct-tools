@@ -34,19 +34,8 @@ namespace ExcelAddInDemo
         {
             try
             {
-                // 以非模态方式展示物料匹配设置窗口，保持 Excel 处于可交互编辑状态
+                // 以非模态方式展示物料匹配设置窗口，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
                 ShowModelessForm(ref _matchSettingForm, () => new ComponentMatchForm());
-
-                // 强制将设置窗口设为最前端并激活，确保不被置顶下拉悬浮窗遮蔽
-                if (_matchSettingForm != null && !_matchSettingForm.IsDisposed)
-                {
-                    // 开启置顶
-                    _matchSettingForm.TopMost = true;
-                    // 置于前台
-                    _matchSettingForm.BringToFront();
-                    // 激活焦点
-                    _matchSettingForm.Activate();
-                }
             }
             catch (Exception ex)
             {

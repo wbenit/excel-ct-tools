@@ -82,8 +82,8 @@ namespace ExcelAddInDemo
             // 设为无边框样式
             this.FormBorderStyle = FormBorderStyle.None;
 
-            // 窗体强力置顶显示
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
 
             // 禁用原生最大化
             this.MaximizeBox = false;

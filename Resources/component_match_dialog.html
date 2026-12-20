@@ -79,6 +79,14 @@
       white-space: nowrap;
     }
 
+    /* 标题栏右侧窗口控制按钮组（最小化 + 关闭） */
+    .title-bar .title-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
     .title-bar .ctrl-btn {
       width: 24px;
       height: 24px;
@@ -334,8 +342,14 @@
         <i class="fa-solid fa-sliders"></i>
         <span style="overflow: hidden; text-overflow: ellipsis;">物料匹配与品牌规则设置</span>
       </div>
-      <div class="ctrl-btn close-btn" title="关闭窗口" @click="onClose">
-        <i class="fa-solid fa-xmark"></i>
+      <!-- 顶部右侧窗口控制按钮组：最小化与关闭 -->
+      <div class="title-actions">
+        <div class="ctrl-btn" title="最小化" @pointerdown.stop @click.stop="onMinimize">
+          <i class="fa-solid fa-minus"></i>
+        </div>
+        <div class="ctrl-btn close-btn" title="关闭窗口" @pointerdown.stop @click.stop="onClose">
+          <i class="fa-solid fa-xmark"></i>
+        </div>
       </div>
     </div>
 
@@ -987,6 +1001,12 @@
         const onTitleBarMouseDown = onTitleBarPointerDown;
         const onFooterMouseDown = onFooterPointerDown;
 
+        // 最小化窗口（通知 C# 宿主切换为 160x30px 迷你悬浮条）
+        const onMinimize = () => {
+          // 发送最小化动作指令给宿主窗体
+          postToHost('minimizeWindow');
+        };
+
         // 关闭窗口
         const onClose = () => {
           postToHost('closeWindow');
@@ -1030,6 +1050,7 @@
           onTitleBarPointerDown,
           onFooterPointerDown,
           onTitleBarMouseDown,
+          onMinimize,
           onClose
         };
       }

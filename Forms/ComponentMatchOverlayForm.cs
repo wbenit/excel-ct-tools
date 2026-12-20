@@ -87,8 +87,8 @@ namespace ExcelAddInDemo.Forms
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-        // 置顶窗口句柄标识
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        // 非 TopMost 栈顶窗口句柄标识（仅置于 Owner 链最前，绝不跨应用遮挡）
+        private static readonly IntPtr HWND_TOP = IntPtr.Zero;
         // 保留原尺寸
         private const uint SWP_NOSIZE = 0x0001;
         // 保留原位置
@@ -138,7 +138,8 @@ namespace ExcelAddInDemo.Forms
             // 配置窗体外观与尺寸 (480 宽，高度采用用户自定义记忆值)
             this.FormBorderStyle = FormBorderStyle.None;
             this.ShowInTaskbar = false;
-            this.TopMost = true;
+            // 不使用系统级全局 TopMost，依托 Excel Owner 仅浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
             this.Size = new Size(480, _customHeight);
             this.StartPosition = FormStartPosition.Manual;
             this.BackColor = Color.White;
@@ -294,13 +295,8 @@ namespace ExcelAddInDemo.Forms
 
                 this.Location = new Point(targetX, targetY);
 
-                // 显示窗口但绝不强占 Excel 焦点
-                if (!this.Visible)
-                {
-                    this.Show();
-                }
-                // 使用 SWP_NOACTIVATE 保持窗口位于最前端，但 100% 将输入焦点留在 Excel 单元格中
-                SetWindowPos(this.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                // 依托 Excel Owner 无焦点展示浮窗，且不使用全局 TopMost 防止跨应用遮挡
+                ShowOwnedWithoutTopMost();
 
                 // 重置附件模式标记
                 _pendingAttachmentMode = false;
@@ -368,12 +364,8 @@ namespace ExcelAddInDemo.Forms
 
                 this.Location = new Point(targetX, targetY);
 
-                // 显示窗口并置顶但不抢占输入焦点
-                if (!this.Visible)
-                {
-                    this.Show();
-                }
-                SetWindowPos(this.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                // 依托 Excel Owner 无焦点展示浮窗，且不使用全局 TopMost 防止跨应用遮挡
+                ShowOwnedWithoutTopMost();
 
                 // 若前端已就绪，立即拉取配套附件并通知切入附件模式
                 if (_isWebReady)
@@ -775,7 +767,8 @@ namespace ExcelAddInDemo.Forms
                             _isPinned = pinProp.GetBoolean();
                             if (_isPinned)
                             {
-                                this.TopMost = true;
+                                // 固定模式仅保持在 Excel Owner 栈顶，不使用全局 TopMost 遮挡其他应用
+                                this.TopMost = false;
                                 this.BringToFront();
                             }
                         }
@@ -1004,6 +997,31 @@ namespace ExcelAddInDemo.Forms
             {
                 LogHelper.WriteLog($"ComponentMatchOverlayForm 消息分发异常: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 依托当前活动 Excel 主窗口 Owner 无焦点显示浮窗（不使用全局 TopMost，失焦随 Excel 自然退后）
+        /// </summary>
+        private void ShowOwnedWithoutTopMost()
+        {
+            // 若浮窗尚未显示，则重新绑定当前活动 Excel 窗口句柄为 Owner
+            if (!this.Visible)
+            {
+                // 获取当前活动 Excel 主窗口句柄
+                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
+                if (excelHwnd != IntPtr.Zero)
+                {
+                    // 绑定 Excel Owner，确保前台浮于 Excel 之上且切换其他软件时自然退后
+                    this.Show(new ExcelServices.ExcelWin32Window(excelHwnd));
+                }
+                else
+                {
+                    // 无有效主句柄时直接展示
+                    this.Show();
+                }
+            }
+            // 使用 SWP_NOACTIVATE 将浮窗置于非 TopMost 栈顶，保证 100% 不争抢 Excel 单元格输入焦点
+            SetWindowPos(this.Handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
 
         /// <summary>

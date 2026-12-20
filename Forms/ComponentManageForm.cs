@@ -68,7 +68,8 @@ namespace ExcelAddInDemo.Forms
             this.FormBorderStyle = FormBorderStyle.None;
             // 全程隐藏任务栏独立图标
             this.ShowInTaskbar = false;
-            this.TopMost = true; // 置顶悬浮，便于在 Excel 中划选单元格
+            // 不使用系统级全局 TopMost，依托 Excel Owner 浮于 Excel 之上且失焦时不遮挡其他应用
+            this.TopMost = false;
             this.BackColor = Color.White;
 
             // 填充布局
