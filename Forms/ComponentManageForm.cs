@@ -78,8 +78,34 @@ namespace ExcelAddInDemo.Forms
             // 绑定通用 160x30px 迷你悬浮条辅助器（隐藏任务栏并支持拖动放置）
             _miniHelper = new MiniWindowHelper(this, _webView);
 
+            // 订阅授权会话变更事件，窗口打开期间实时同步云端管理员权限
+            Auth.PluginAuthService.Instance.AuthSessionChanged += OnAuthSessionChanged;
+
             // 注册生命周期事件
             this.Load += OnFormLoadAsync;
+        }
+
+        /// <summary>
+        /// 授权会话变化回调：实时向前端推送最新云端公共库管理权限
+        /// </summary>
+        private void OnAuthSessionChanged()
+        {
+            // 重新读取受签名租约保护的管理员权限并推送前端刷新界面
+            PostMessageToWeb(new
+            {
+                action = "authStateChanged",
+                isCloudAdmin = Auth.PluginAuthService.Instance.IsCloudAdmin
+            });
+        }
+
+        /// <summary>
+        /// 判断当前请求的数据源是否为云端公共库且当前账号无管理权限
+        /// </summary>
+        private static bool IsCloudDenied(string dataSource)
+        {
+            // 仅当明确请求云端库且非管理员时拦截拒绝
+            return string.Equals(dataSource, "cloud", StringComparison.OrdinalIgnoreCase)
+                && !Auth.PluginAuthService.Instance.IsCloudAdmin;
         }
 
         /// <summary>
@@ -145,15 +171,20 @@ namespace ExcelAddInDemo.Forms
 
                 switch (action)
                 {
-                    // 1. 前端就绪，初始化品牌列表并探测当前选区
+                    // 1. 前端就绪，初始化权限状态、品牌列表并探测当前选区
                     case "ready":
-                        string initDs = root.TryGetProperty("dataSource", out var initDsp) ? initDsp.GetString() ?? "cloud" : "cloud";
+                        bool isCloudAdmin = Auth.PluginAuthService.Instance.IsCloudAdmin;
+                        // 非管理员强制锁定为本地个人库，避免首次初始化暴露云端公共库
+                        string initDs = isCloudAdmin
+                            ? (root.TryGetProperty("dataSource", out var initDsp) ? initDsp.GetString() ?? "personal" : "personal")
+                            : "personal";
                         var brands = _controller.GetBrandStats(initDs);
                         var defaultNames = _controller.GetNamesByBrand(null, initDs);
                         var selection = _controller.DetectSelection();
                         PostMessageToWeb(new
                         {
                             action = "initData",
+                            isCloudAdmin,
                             dataSource = initDs,
                             brands,
                             names = defaultNames,
@@ -163,7 +194,18 @@ namespace ExcelAddInDemo.Forms
 
                     // 1.1 切换数据源 (云端 vs 本地个人库)
                     case "changeDataSource":
-                        string newDs = root.TryGetProperty("dataSource", out var ndsp) ? ndsp.GetString() ?? "cloud" : "cloud";
+                        string newDs = root.TryGetProperty("dataSource", out var ndsp) ? ndsp.GetString() ?? "personal" : "personal";
+                        // 非管理员请求切换至云端公共库时直接拒绝并同步权限状态
+                        if (IsCloudDenied(newDs))
+                        {
+                            PostMessageToWeb(new
+                            {
+                                action = "authStateChanged",
+                                isCloudAdmin = false,
+                                message = "当前账号无云端公共库管理权限，仅可管理本地个人库"
+                            });
+                            break;
+                        }
                         var dsBrands = _controller.GetBrandStats(newDs);
                         var dsNames = _controller.GetNamesByBrand(null, newDs);
                         PostMessageToWeb(new
@@ -178,7 +220,18 @@ namespace ExcelAddInDemo.Forms
                     // 1.2 根据品牌获取对应的所有元器件名称
                     case "getNamesByBrand":
                         string queryBrand = root.TryGetProperty("brand", out var qbp) ? qbp.GetString() ?? "" : "";
-                        string dsName = root.TryGetProperty("dataSource", out var dsn) ? dsn.GetString() ?? "cloud" : "cloud";
+                        string dsName = root.TryGetProperty("dataSource", out var dsn) ? dsn.GetString() ?? "personal" : "personal";
+                        // 非管理员禁止从数据管理窗口拉取云端名称清单
+                        if (IsCloudDenied(dsName))
+                        {
+                            PostMessageToWeb(new
+                            {
+                                action = "namesResult",
+                                brand = queryBrand,
+                                names = new List<string>()
+                            });
+                            break;
+                        }
                         var brandNames = _controller.GetNamesByBrand(queryBrand, dsName);
                         PostMessageToWeb(new
                         {
@@ -202,8 +255,11 @@ namespace ExcelAddInDemo.Forms
                     case "loadComponents":
                         string brand = root.TryGetProperty("brand", out var bp) ? bp.GetString() ?? "" : "";
                         string keyword = root.TryGetProperty("keyword", out var kp) ? kp.GetString() ?? "" : "";
-                        string loadDs = root.TryGetProperty("dataSource", out var lds) ? lds.GetString() ?? "cloud" : "cloud";
-                        var loadRes = _controller.LoadComponents(brand, keyword, loadDs);
+                        string loadDs = root.TryGetProperty("dataSource", out var lds) ? lds.GetString() ?? "personal" : "personal";
+                        // 非管理员明确请求云端时直接报错，不做静默替换
+                        var loadRes = IsCloudDenied(loadDs)
+                            ? new ComponentManageActionResult { Success = false, Message = "当前账号无云端公共库管理权限，仅可管理本地个人库！" }
+                            : _controller.LoadComponents(brand, keyword, loadDs);
                         PostMessageToWeb(new
                         {
                             action = "loadResult",
@@ -213,8 +269,11 @@ namespace ExcelAddInDemo.Forms
 
                     // 4. 选中行精准【更新】(支持云端与个人库)
                     case "updateSelected":
-                        string updDs = root.TryGetProperty("dataSource", out var uds) ? uds.GetString() ?? "cloud" : "cloud";
-                        var updateRes = _controller.UpdateSelected(updDs);
+                        string updDs = root.TryGetProperty("dataSource", out var uds) ? uds.GetString() ?? "personal" : "personal";
+                        // 非管理员明确请求更新云端时直接拦截报错
+                        var updateRes = IsCloudDenied(updDs)
+                            ? new ComponentManageActionResult { Success = false, Message = "当前账号无云端公共库管理权限，仅可管理本地个人库！" }
+                            : _controller.UpdateSelected(updDs);
                         PostMessageToWeb(new
                         {
                             action = "actionResult",
@@ -225,8 +284,11 @@ namespace ExcelAddInDemo.Forms
 
                     // 5. 选中行精准【新增】(支持云端与个人库)
                     case "createSelected":
-                        string crtDs = root.TryGetProperty("dataSource", out var cds) ? cds.GetString() ?? "cloud" : "cloud";
-                        var createRes = _controller.CreateSelected(crtDs);
+                        string crtDs = root.TryGetProperty("dataSource", out var cds) ? cds.GetString() ?? "personal" : "personal";
+                        // 非管理员明确请求新增至云端时直接拦截报错
+                        var createRes = IsCloudDenied(crtDs)
+                            ? new ComponentManageActionResult { Success = false, Message = "当前账号无云端公共库管理权限，仅可管理本地个人库！" }
+                            : _controller.CreateSelected(crtDs);
                         PostMessageToWeb(new
                         {
                             action = "actionResult",
@@ -237,8 +299,11 @@ namespace ExcelAddInDemo.Forms
 
                     // 6. 选中行精准【删除】(支持云端与个人库)
                     case "deleteSelected":
-                        string delDs = root.TryGetProperty("dataSource", out var dds) ? dds.GetString() ?? "cloud" : "cloud";
-                        var deleteRes = _controller.DeleteSelected(delDs);
+                        string delDs = root.TryGetProperty("dataSource", out var dds) ? dds.GetString() ?? "personal" : "personal";
+                        // 非管理员明确请求删除云端时直接拦截报错
+                        var deleteRes = IsCloudDenied(delDs)
+                            ? new ComponentManageActionResult { Success = false, Message = "当前账号无云端公共库管理权限，仅可管理本地个人库！" }
+                            : _controller.DeleteSelected(delDs);
                         PostMessageToWeb(new
                         {
                             action = "actionResult",
@@ -347,6 +412,8 @@ namespace ExcelAddInDemo.Forms
         {
             try
             {
+                // 解绑授权会话变更监听防止窗体关闭后内存泄漏
+                Auth.PluginAuthService.Instance.AuthSessionChanged -= OnAuthSessionChanged;
                 // 解绑 WebMessageReceived 事件防止悬空引用
                 if (_webView?.CoreWebView2 != null)
                 {

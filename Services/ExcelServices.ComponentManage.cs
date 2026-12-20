@@ -185,6 +185,14 @@ namespace ExcelAddInDemo
             {
                 bool isPersonal = string.Equals(dataSource, "personal", StringComparison.OrdinalIgnoreCase);
 
+                // 非管理员禁止从元器件数据管理窗口拉取云端公共库
+                if (!isPersonal && !Auth.PluginAuthService.Instance.IsCloudAdmin)
+                {
+                    result.Success = false;
+                    result.Message = "当前账号无云端公共库管理权限，仅管理员可操作！";
+                    return result;
+                }
+
                 // 1. 调用远程接口或本地 SQLite 个人物料库拉取满足条件的所有数据
                 var items = isPersonal
                     ? Services.PersonalComponentDbService.QueryManageComponents(brand, nameKeyword)
@@ -354,6 +362,14 @@ namespace ExcelAddInDemo
             {
                 bool isPersonal = string.Equals(dataSource, "personal", StringComparison.OrdinalIgnoreCase);
 
+                // 非管理员禁止更新云端公共库
+                if (!isPersonal && !Auth.PluginAuthService.Instance.IsCloudAdmin)
+                {
+                    result.Success = false;
+                    result.Message = "当前账号无云端公共库管理权限，仅管理员可操作！";
+                    return result;
+                }
+
                 dynamic? app = ExcelDnaSafeAccessor.GetApplication();
                 if (app == null || app.ActiveSheet == null)
                 {
@@ -450,13 +466,15 @@ namespace ExcelAddInDemo
 
                     // 根据当前数据源执行更新
                     bool isOk = false;
+                    string cloudErr = string.Empty;
                     if (isPersonal)
                     {
                         isOk = Services.PersonalComponentDbService.UpdateComponents(new List<UpdateComponentApiRequest> { updateDto }) > 0;
                     }
                     else
                     {
-                        var updated = ComponentApiClient.UpdateComponent(updateDto);
+                        // 调用带鉴权头的云端更新接口并接收明确错误原因
+                        var updated = ComponentApiClient.UpdateComponent(updateDto, out cloudErr);
                         isOk = updated != null;
                     }
 
@@ -469,7 +487,10 @@ namespace ExcelAddInDemo
                     else
                     {
                         failCount++;
-                        string errTag = isPersonal ? "❌ 本地个人库更新失败" : "❌ 云端更新失败";
+                        // 失败时优先展示服务端或鉴权明确返回的中文原因
+                        string errTag = isPersonal
+                            ? "❌ 本地个人库更新失败"
+                            : $"❌ {(string.IsNullOrWhiteSpace(cloudErr) ? "云端更新失败" : cloudErr)}";
                         updateResults.Add((row, false, errTag));
                     }
                 }
@@ -516,6 +537,14 @@ namespace ExcelAddInDemo
             try
             {
                 bool isPersonal = string.Equals(dataSource, "personal", StringComparison.OrdinalIgnoreCase);
+
+                // 非管理员禁止向云端公共库新增元器件
+                if (!isPersonal && !Auth.PluginAuthService.Instance.IsCloudAdmin)
+                {
+                    result.Success = false;
+                    result.Message = "当前账号无云端公共库管理权限，仅管理员可操作！";
+                    return result;
+                }
 
                 dynamic? app = ExcelDnaSafeAccessor.GetApplication();
                 if (app == null || app.ActiveSheet == null)
@@ -616,6 +645,7 @@ namespace ExcelAddInDemo
 
                     // 调用 API 或本地 SQLite 新增
                     ComponentApiDto? created = null;
+                    string cloudErr = string.Empty;
                     if (isPersonal)
                     {
                         var createdList = Services.PersonalComponentDbService.CreateComponents(new List<CreateComponentApiRequest> { createDto });
@@ -623,7 +653,8 @@ namespace ExcelAddInDemo
                     }
                     else
                     {
-                        created = ComponentApiClient.CreateComponent(createDto);
+                        // 调用带鉴权头的云端新增接口并接收明确错误原因
+                        created = ComponentApiClient.CreateComponent(createDto, out cloudErr);
                     }
 
                     if (created != null && created.Id > 0)
@@ -635,7 +666,10 @@ namespace ExcelAddInDemo
                     else
                     {
                         failCount++;
-                        string errTag = isPersonal ? "❌ 本地个人库新增失败" : "❌ 云端新增失败";
+                        // 失败时优先展示服务端或鉴权明确返回的中文原因
+                        string errTag = isPersonal
+                            ? "❌ 本地个人库新增失败"
+                            : $"❌ {(string.IsNullOrWhiteSpace(cloudErr) ? "云端新增失败" : cloudErr)}";
                         createResults.Add((row, false, null, errTag));
                     }
                 }
@@ -693,6 +727,14 @@ namespace ExcelAddInDemo
             {
                 bool isPersonal = string.Equals(dataSource, "personal", StringComparison.OrdinalIgnoreCase);
 
+                // 非管理员禁止删除云端公共库元器件
+                if (!isPersonal && !Auth.PluginAuthService.Instance.IsCloudAdmin)
+                {
+                    result.Success = false;
+                    result.Message = "当前账号无云端公共库管理权限，仅管理员可操作！";
+                    return result;
+                }
+
                 dynamic? app = ExcelDnaSafeAccessor.GetApplication();
                 if (app == null || app.ActiveSheet == null)
                 {
@@ -732,13 +774,15 @@ namespace ExcelAddInDemo
 
                     // 调用本地个人库或云端接口执行硬删除
                     bool deleted = false;
+                    string cloudErr = string.Empty;
                     if (isPersonal)
                     {
                         deleted = Services.PersonalComponentDbService.DeleteComponents(new List<int> { id }) > 0;
                     }
                     else
                     {
-                        deleted = ComponentApiClient.DeleteComponent(id);
+                        // 调用带鉴权头的云端删除接口并接收明确错误原因
+                        deleted = ComponentApiClient.DeleteComponent(id, out cloudErr);
                     }
 
                     if (deleted)
@@ -750,7 +794,10 @@ namespace ExcelAddInDemo
                     {
                         failCount++;
                         dynamic statusCell = sheet.Cells[row, _manageColCfg.StatusCol];
-                        statusCell.Value2 = isPersonal ? "❌ 本地个人库删除失败" : "❌ 云端删除失败";
+                        // 失败时优先写入服务端或鉴权明确返回的中文原因
+                        statusCell.Value2 = isPersonal
+                            ? "❌ 本地个人库删除失败"
+                            : $"❌ {(string.IsNullOrWhiteSpace(cloudErr) ? "云端删除失败" : cloudErr)}";
                         statusCell.Font.Color = 0x0000FF; // 红色 --硬编码--
                     }
                 }

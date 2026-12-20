@@ -295,8 +295,8 @@
 
     <!-- 主体内容 -->
     <div class="main-body">
-      <!-- 0. 物料数据源设置 (Data Source) -->
-      <div class="section-card">
+      <!-- 0. 物料数据源设置 (仅管理员可见，普通客户完全隐藏云端公共库及切换栏) -->
+      <div class="section-card" v-if="isCloudAdmin">
         <div class="section-title" style="margin-bottom: 6px;">
           <i class="fa-solid fa-database"></i>
           <span>管理物料库源</span>
@@ -468,8 +468,10 @@
 
     createApp({
       setup() {
-        // 物料数据源 ("cloud" 或 "personal")
-        const dataSource = ref('cloud');
+        // 是否具备云端公共库管理权限 (默认 false，防止首屏闪烁暴露云端公共库)
+        const isCloudAdmin = ref(false);
+        // 物料数据源 ("cloud" 或 "personal"，默认安全锁定为本地个人库)
+        const dataSource = ref('personal');
         // 操作指引折叠状态 (默认折叠，节省 350x600 首屏空间)
         const showGuide = ref(false);
 
@@ -660,12 +662,32 @@
             try {
               const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
               switch (data.action) {
-                // 初始化品牌列表与选区
+                // 初始化管理员权限、品牌列表与选区
                 case 'initData':
-                  if (data.dataSource) dataSource.value = data.dataSource;
+                  // 同步宿主下发的管理员权限标记
+                  isCloudAdmin.value = !!data.isCloudAdmin;
+                  // 非管理员严格锁定为本地个人库
+                  dataSource.value = isCloudAdmin.value ? (data.dataSource || 'personal') : 'personal';
                   if (data.brands) brandList.value = data.brands;
                   if (data.names) nameList.value = data.names;
                   if (data.selection) selectionInfo.value = data.selection;
+                  break;
+
+                // 登录/注销/心跳引起管理员权限实时变化
+                case 'authStateChanged':
+                  isCloudAdmin.value = !!data.isCloudAdmin;
+                  // 权限收回且当前停留在云端公共库时立即切回个人库并清空云端筛选数据
+                  if (!isCloudAdmin.value && dataSource.value === 'cloud') {
+                    dataSource.value = 'personal';
+                    selectedBrand.value = '';
+                    searchKeyword.value = '';
+                    brandList.value = [];
+                    nameList.value = [];
+                    postToHost('changeDataSource', { dataSource: 'personal' });
+                    ElementPlus.ElMessage.warning(data.message || '当前账号无云端公共库管理权限，已切换至本地个人库');
+                  } else if (data.message) {
+                    ElementPlus.ElMessage.warning(data.message);
+                  }
                   break;
 
                 // 切换数据源结果
@@ -731,6 +753,7 @@
         });
 
         return {
+          isCloudAdmin,
           dataSource,
           showGuide,
           brandList,

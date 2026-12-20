@@ -21,6 +21,8 @@ namespace ExcelAddInDemo
         private IRibbonUI? _ribbon;
         // 静态缓存 Ribbon UI 控制接口，支持跨类触发 Ribbon 状态重绘
         private static IRibbonUI? _ribbonInstance;
+        // 标记是否已订阅授权会话变更事件，防止重复挂载
+        private static bool _authEventSubscribed;
         // 缓存已解码的 Ribbon 图标位图（与 xingren-portal 同源 SVG 渲染的 64x64 透明 PNG）
         private static readonly ConcurrentDictionary<string, Bitmap> _ribbonIconCache = new(StringComparer.OrdinalIgnoreCase);
         // 缓存当前程序集内所有 RibbonIcons 嵌入资源清单名
@@ -75,6 +77,32 @@ namespace ExcelAddInDemo
                 _ribbonInstance?.Invalidate();
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 动态控制 Ribbon 两处「在线查价」按钮的可见性（仅白名单管理员可见）
+        /// </summary>
+        public bool GetOnlinePriceSearchVisible(IRibbonControl control)
+        {
+            // 读取受 ECDSA 签名租约保护的管理员权限标记，未登录或普通客户一律隐藏
+            return Auth.PluginAuthService.Instance.IsCloudAdmin;
+        }
+
+        /// <summary>
+        /// 授权会话变化回调：切回 Excel 主线程刷新 Ribbon 控件可见性
+        /// </summary>
+        private static void OnAuthSessionChangedForRibbon()
+        {
+            try
+            {
+                // 后台心跳线程可能触发此事件，统一排队至 Excel 主线程执行 Invalidate
+                ExcelDna.Integration.ExcelAsyncUtil.QueueAsMacro(InvalidateRibbon);
+            }
+            catch
+            {
+                // 兜底直接调用刷新，避免异常阻断会话广播链路
+                InvalidateRibbon();
+            }
         }
 
         /// <summary>
@@ -184,8 +212,8 @@ namespace ExcelAddInDemo
             <menu id='menuCloudMaterial' label='云物料' image='DatabaseSqlServer'>
               <!-- 1. 物料匹配与品牌规则按钮 -->
               <button id='btnCloudMatchSetting' label='物料匹配与品牌规则...' image='ControlProperties' screentip='物料匹配与品牌规则' supertip='配置元器件型号识别解析管道及品牌优先匹配规则' onAction='OnMenuAction' />
-              <!-- 2. 在线查价按钮 (电气天下/天工) -->
-              <button id='btnCloudOnlinePriceSearch' label='在线查价 (电气天下/天工)...' image='WebPagePreview' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持一键批量回写' onAction='OnMenuAction' />
+              <!-- 2. 在线查价按钮 (电气天下/天工，仅管理员可见) -->
+              <button id='btnCloudOnlinePriceSearch' label='在线查价 (电气天下/天工)...' image='WebPagePreview' getVisible='GetOnlinePriceSearchVisible' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持一键批量回写' onAction='OnMenuAction' />
               <!-- 3. 元器件数据管理按钮 -->
               <button id='btnCloudComponentManage' label='元器件数据管理...' image='TableInsertRowsAbove' screentip='元器件数据管理' supertip='直接在 Excel 中维护和批量管理元器件基础数据' onAction='OnMenuAction' />
               <!-- 4. 选配配套附件按钮 (按用户要求排在最后一项) -->
@@ -205,8 +233,8 @@ namespace ExcelAddInDemo
             <button id='btnOneKeyAdjustTotalBatch' label='总价一键调整' image='CalculateNow' screentip='总价一键调整' supertip='按目标总价倒推反算，支持元件加价/报出系数与计费区域比例系数按权重联动调整' onAction='OnMenuAction' />
             <!-- 4. 一键匹配价格按钮 (使用官方标准箭头选择指针图标) -->
             <button id='btnAutoMatchPrice' label='一键匹配价格' image='ObjectsSelect' onAction='OnMenuAction' />
-            <!-- 5. 在线查价按钮 (电气天下/天工矩阵) -->
-            <button id='btnOnlinePriceSearch' label='在线查价 (电气天下/天工)' image='WebPagePreview' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持框选一键静默批量回写与自主选择回填列' onAction='OnMenuAction' />
+            <!-- 5. 在线查价按钮 (电气天下/天工矩阵，仅管理员可见) -->
+            <button id='btnOnlinePriceSearch' label='在线查价 (电气天下/天工)' image='WebPagePreview' getVisible='GetOnlinePriceSearchVisible' screentip='在线查价与静默回写' supertip='从电气天下或天工矩阵实时拉取元器件单价，支持框选一键静默批量回写与自主选择回填列' onAction='OnMenuAction' />
             <!-- 6. 母排用量一键预估按钮 -->
             <button id='btnEstimateBusbarUsage' label='母排用量一键预估' image='ChartInsert' onAction='OnMenuAction' />
             <!-- 7. 箱体尺寸一键预估级联菜单 (使用官方标准标尺测量图标) -->
@@ -511,6 +539,14 @@ namespace ExcelAddInDemo
             _ribbon = ribbon;
             // 同步更新静态实例引用以支持外部类调用 InvalidateRibbon
             _ribbonInstance = ribbon;
+            // 仅首次挂载授权会话变更监听，登录/注销/心跳撤权时实时刷新 Ribbon 按钮显隐
+            if (!_authEventSubscribed)
+            {
+                _authEventSubscribed = true;
+                Auth.PluginAuthService.Instance.AuthSessionChanged += OnAuthSessionChangedForRibbon;
+            }
+            // 若静默恢复租约早于 Ribbon 加载完成，立即刷新一次初始显隐状态
+            InvalidateRibbon();
         }
 
         /// <summary>

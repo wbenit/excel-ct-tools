@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using ExcelAddInDemo.Models;
@@ -739,32 +740,111 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 调用远程商城 WebAPI 新增单条元器件数据 (POST /api/api/Component/Create)
+        /// 构造携带 JWT 与插件设备会话请求头的云端公共库写请求（未登录或无管理员权限时返回 null 并给出明确中文错误）
+        /// </summary>
+        private static HttpRequestMessage? CreateAuthorizedWriteRequest(HttpMethod method, string url, HttpContent? content, out string errorMessage)
+        {
+            // 初始化输出错误文本
+            errorMessage = string.Empty;
+            // 1. 提取当前已授权会话上下文（未登录时内部会提示登录）
+            if (!Auth.PluginAuthService.Instance.TryGetAuthorizedContext(
+                out string jwtToken,
+                out string deviceHwid,
+                out string sessionId,
+                out string pluginCode,
+                out string reason))
+            {
+                // 回传未授权具体原因
+                errorMessage = string.IsNullOrWhiteSpace(reason) ? "请先登录后再操作云端公共库" : reason;
+                return null;
+            }
+            // 2. 客户端前置校验管理员权限，防止越权发包
+            if (!Auth.PluginAuthService.Instance.IsCloudAdmin)
+            {
+                errorMessage = "当前账号无云端公共库管理权限，仅管理员可操作";
+                return null;
+            }
+            // 3. 构建 HTTP 请求并注入与 draw-mall 一致的统一鉴权请求头
+            var req = new HttpRequestMessage(method, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwtToken);
+            req.Headers.Add("X-Device-Hwid", deviceHwid);
+            req.Headers.Add("X-Session-Id", sessionId);
+            req.Headers.Add("X-Plugin-Code", pluginCode);
+            // 按需附加请求体内容
+            if (content != null) req.Content = content;
+            return req;
+        }
+
+        /// <summary>
+        /// 从服务端错误响应中提取中文报错，并在 HTTP 401 时吊销失效会话
+        /// </summary>
+        private static string HandleWriteFailureResponse(HttpResponseMessage response, string respJson, string actionLabel)
+        {
+            // 默认组装状态码错误文案
+            string errMsg = $"{actionLabel}失败 (HTTP {(int)response.StatusCode})";
+            if (!string.IsNullOrWhiteSpace(respJson))
+            {
+                try
+                {
+                    // 优先解析服务端返回的 message / msg 字段
+                    using var doc = JsonDocument.Parse(respJson);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        (doc.RootElement.TryGetProperty("message", out var msgEl) ||
+                         doc.RootElement.TryGetProperty("Message", out msgEl) ||
+                         doc.RootElement.TryGetProperty("msg", out msgEl)) &&
+                        msgEl.ValueKind == JsonValueKind.String &&
+                        !string.IsNullOrWhiteSpace(msgEl.GetString()))
+                    {
+                        errMsg = msgEl.GetString()!;
+                    }
+                }
+                catch
+                {
+                    // 忽略非 JSON 错误体解析异常
+                }
+            }
+            // 仅在 401 会话失效时清理本地租约并引导重新登录（403 仅提示无权限不注销账号）
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Auth.PluginAuthService.Instance.HandleUnauthorizedResponse(errMsg);
+            }
+            return errMsg;
+        }
+
+        /// <summary>
+        /// 调用远程商城 WebAPI 新增单条元器件数据 (POST /api/api/Component/Create，需管理员鉴权)
         /// </summary>
         /// <param name="dto">新增参数 DTO</param>
+        /// <param name="errorMessage">失败时的明确中文原因</param>
         /// <returns>新增成功后的元器件数据 (包含新生成的 Id)，失败返回 null</returns>
-        public static ComponentApiDto? CreateComponent(CreateComponentApiRequest dto)
+        public static ComponentApiDto? CreateComponent(CreateComponentApiRequest dto, out string errorMessage)
         {
+            // 初始化输出错误文本
+            errorMessage = string.Empty;
             try
             {
                 // 动态读取 API 基准地址配置 (完全配置化)
                 string baseUrl = GetBaseUrl();
                 string url = $"{baseUrl}/api/api/Component/Create";
 
-                // 序列化请求体 JSON
+                // 序列化请求体 JSON 并构造带鉴权头的 POST 请求
                 string jsonBody = JsonSerializer.Serialize(dto, _jsonOptions);
                 var content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+                using var req = CreateAuthorizedWriteRequest(HttpMethod.Post, url, content, out errorMessage);
+                if (req == null) return null;
 
-                // 发起 POST 请求
-                var response = _httpClient.PostAsync(url, content).GetAwaiter().GetResult();
+                // 发起带鉴权头的 POST 请求
+                var response = _httpClient.SendAsync(req).GetAwaiter().GetResult();
+                string respJson = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!response.IsSuccessStatusCode)
                 {
-                    LogHelper.WriteLog($"[ComponentApiClient] 创建元器件失败, 状态码: {response.StatusCode}");
+                    // 统一解析 401/403 或其他服务端错误
+                    errorMessage = HandleWriteFailureResponse(response, respJson, "云端新增");
+                    LogHelper.WriteLog($"[ComponentApiClient] 创建元器件失败: {errorMessage}");
                     return null;
                 }
 
                 // 读取并反序列化新增成功后的实体
-                string respJson = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 var created = JsonSerializer.Deserialize<ComponentApiDto>(respJson, _jsonOptions);
 
                 // 4. 防御自愈：若远程后端成功执行写入 (HTTP 200)，但实体未正确回传自增主键 (Id <= 0)
@@ -809,72 +889,90 @@ namespace ExcelAddInDemo
             }
             catch (Exception ex)
             {
-                // 记录异常日志
+                // 透传并记录异常日志
+                errorMessage = ex.Message;
                 LogHelper.WriteLog($"[ComponentApiClient] CreateComponent 异常: {ex.Message}");
                 return null;
             }
         }
 
         /// <summary>
-        /// 调用远程商城 WebAPI 更新已存在的元器件数据 (PUT /api/api/Component/Update)
+        /// 调用远程商城 WebAPI 更新已存在的元器件数据 (PUT /api/api/Component/Update，需管理员鉴权)
         /// </summary>
         /// <param name="dto">更新参数 DTO (必须包含有效 Id)</param>
+        /// <param name="errorMessage">失败时的明确中文原因</param>
         /// <returns>更新成功后的元器件数据，失败返回 null</returns>
-        public static ComponentApiDto? UpdateComponent(UpdateComponentApiRequest dto)
+        public static ComponentApiDto? UpdateComponent(UpdateComponentApiRequest dto, out string errorMessage)
         {
+            // 初始化输出错误文本
+            errorMessage = string.Empty;
             try
             {
                 // 动态读取 API 基准地址配置 (完全配置化)
                 string baseUrl = GetBaseUrl();
                 string url = $"{baseUrl}/api/api/Component/Update";
 
-                // 序列化请求体 JSON
+                // 序列化请求体 JSON 并构造带鉴权头的 PUT 请求
                 string jsonBody = JsonSerializer.Serialize(dto, _jsonOptions);
                 var content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+                using var req = CreateAuthorizedWriteRequest(HttpMethod.Put, url, content, out errorMessage);
+                if (req == null) return null;
 
-                // 发起 PUT 请求
-                var response = _httpClient.PutAsync(url, content).GetAwaiter().GetResult();
+                // 发起带鉴权头的 PUT 请求
+                var response = _httpClient.SendAsync(req).GetAwaiter().GetResult();
+                string respJson = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!response.IsSuccessStatusCode)
                 {
-                    LogHelper.WriteLog($"[ComponentApiClient] 更新元器件 ID {dto.Id} 失败, 状态码: {response.StatusCode}");
+                    // 统一解析 401/403 或其他服务端错误
+                    errorMessage = HandleWriteFailureResponse(response, respJson, "云端更新");
+                    LogHelper.WriteLog($"[ComponentApiClient] 更新元器件 ID {dto.Id} 失败: {errorMessage}");
                     return null;
                 }
 
                 // 读取并反序列化更新结果
-                string respJson = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 return JsonSerializer.Deserialize<ComponentApiDto>(respJson, _jsonOptions);
             }
             catch (Exception ex)
             {
-                // 记录异常日志
+                // 透传并记录异常日志
+                errorMessage = ex.Message;
                 LogHelper.WriteLog($"[ComponentApiClient] UpdateComponent 异常: {ex.Message}");
                 return null;
             }
         }
 
         /// <summary>
-        /// 调用远程商城 WebAPI 根据主键 ID 删除指定的元器件数据 (DELETE /api/api/Component/Delete?id={id})
+        /// 调用远程商城 WebAPI 根据主键 ID 删除指定的元器件数据 (DELETE /api/api/Component/Delete?id={id}，需管理员鉴权)
         /// </summary>
         /// <param name="id">元器件主键 ID</param>
+        /// <param name="errorMessage">失败时的明确中文原因</param>
         /// <returns>是否删除成功</returns>
-        public static bool DeleteComponent(int id)
+        public static bool DeleteComponent(int id, out string errorMessage)
         {
+            // 初始化输出错误文本
+            errorMessage = string.Empty;
             try
             {
                 // 动态读取 API 基准地址配置 (完全配置化)
                 string baseUrl = GetBaseUrl();
                 string url = $"{baseUrl}/api/api/Component/Delete?id={id}";
 
-                // 发起 DELETE 请求
-                var response = _httpClient.DeleteAsync(url).GetAwaiter().GetResult();
+                // 构造带鉴权头的 DELETE 请求
+                using var req = CreateAuthorizedWriteRequest(HttpMethod.Delete, url, null, out errorMessage);
+                if (req == null) return false;
+
+                // 发起带鉴权头的 DELETE 请求
+                var response = _httpClient.SendAsync(req).GetAwaiter().GetResult();
+                string respJson = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!response.IsSuccessStatusCode)
                 {
-                    LogHelper.WriteLog($"[ComponentApiClient] 删除元器件 ID {id} 失败, 状态码: {response.StatusCode}");
+                    // 统一解析 401/403 或其他服务端错误
+                    errorMessage = HandleWriteFailureResponse(response, respJson, "云端删除");
+                    LogHelper.WriteLog($"[ComponentApiClient] 删除元器件 ID {id} 失败: {errorMessage}");
                     return false;
                 }
 
                 // 解析布尔结果
-                string respJson = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (bool.TryParse(respJson.Trim(), out bool result))
                 {
                     return result;
@@ -883,7 +981,8 @@ namespace ExcelAddInDemo
             }
             catch (Exception ex)
             {
-                // 记录异常日志
+                // 透传并记录异常日志
+                errorMessage = ex.Message;
                 LogHelper.WriteLog($"[ComponentApiClient] DeleteComponent 异常: {ex.Message}");
                 return false;
             }

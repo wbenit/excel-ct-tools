@@ -587,6 +587,17 @@ namespace ExcelAddInDemo
         /// </summary>
         public static void ShowOnlinePriceSearchDialog()
         {
+            // 统一服务入口权限拦截，防止通过 Ribbon、右键菜单或历史路由绕过
+            if (!Auth.PluginAuthService.Instance.IsCloudAdmin)
+            {
+                // 弹窗明确提示仅管理员可使用在线查价
+                System.Windows.Forms.MessageBox.Show(
+                    "当前账号无在线查价功能权限，仅管理员可使用！",
+                    "权限提示",
+                    System.Windows.Forms.MessageBoxButtons.OK,
+                    System.Windows.Forms.MessageBoxIcon.Warning);
+                return;
+            }
             try
             {
                 // 实例化在线查价窗体

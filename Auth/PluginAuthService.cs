@@ -338,6 +338,46 @@ namespace ExcelAddInDemo.Auth
         }
 
         /// <summary>
+        /// 判断当前已验签会话是否具备云端公共库管理及在线查价管理员权限（默认 fail-closed 返回 false）
+        /// </summary>
+        public bool IsCloudAdmin
+        {
+            get
+            {
+                // 先触发 IsAuthorized 实时验签并刷新内存 _currentLease，避免心跳更新后读到旧租约
+                if (!IsAuthorized) return false;
+                string? featuresJson;
+                // 加锁读取已验签租约中的 FeaturesJson 文本
+                lock (_lockObj)
+                {
+                    featuresJson = _currentLease?.FeaturesJson;
+                }
+                if (string.IsNullOrWhiteSpace(featuresJson)) return false;
+
+                try
+                {
+                    // 解析服务端 ECDSA 签名保护的 isCloudAdmin 布尔标记
+                    using var doc = JsonDocument.Parse(featuresJson);
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) return false;
+                    // 遍历属性以兼容大小写差异
+                    foreach (var prop in root.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "isCloudAdmin", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return prop.Value.ValueKind == JsonValueKind.True;
+                        }
+                    }
+                }
+                catch
+                {
+                    // 租约功能字段解析异常时严格按普通客户处理
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 处理云端业务接口返回的 401/403 未授权状态：吊销本地会话并弹出登录窗口
         /// </summary>
         public void HandleUnauthorizedResponse(string reason)
