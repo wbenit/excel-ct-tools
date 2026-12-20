@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param (
     # 默认发行版本号（同步写入 DLL/XLL 元数据与安装包文件名）
     [string]$Version = "1.0.2",
@@ -284,6 +284,12 @@ foreach ($subDir in @("Resources", "runtimes", "x64", "x86")) {
 }
 $global:LASTEXITCODE = 0
 
+# 直接从受控安装目录复制 EULA.txt 至载荷 Resources，确保与安装向导一致
+$eulaSourcePath = Join-Path $rootDir "installer\EULA.txt"
+if (-not (Test-Path $eulaSourcePath)) { throw "缺失最终用户许可协议文件: $eulaSourcePath" }
+New-Item -ItemType Directory -Path (Join-Path $appPayloadDir "Resources") -Force | Out-Null
+Copy-Item $eulaSourcePath (Join-Path $appPayloadDir "Resources\EULA.txt") -Force
+
 # 3.3 从仓库受控目录 installer\defaults\ 收集默认种子模板（任一缺失即阻断打包，解除本机路径依赖）
 $defaultsSourceDir = Join-Path $rootDir "installer\defaults"
 $seedFileNames = @(
@@ -309,6 +315,7 @@ $requiredAppFiles = @(
     "x64\SQLite.Interop.dll",
     "x86\SQLite.Interop.dll",
     "Resources\copper_busbar_calc.html",
+    "Resources\EULA.txt",
     "Resources\plugin_pay.html"
 )
 foreach ($relPath in $requiredAppFiles) {

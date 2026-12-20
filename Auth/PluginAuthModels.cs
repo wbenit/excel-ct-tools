@@ -67,6 +67,18 @@ namespace ExcelAddInDemo.Auth
         // 通用功能模块试用额度扣减路径
         [JsonPropertyName("moduleQuotaConsumePath")]
         public string ModuleQuotaConsumePath { get; set; } = "/api/api/PluginQuota/Consume";
+
+        // 鑫壬官方网站首页地址
+        [JsonPropertyName("portalUrl")]
+        public string PortalUrl { get; set; } = string.Empty;
+
+        // 官方账号注册/登录页面地址
+        [JsonPropertyName("registerUrl")]
+        public string RegisterUrl { get; set; } = string.Empty;
+
+        // 官方忘记密码/修改密码页面地址
+        [JsonPropertyName("forgotPasswordUrl")]
+        public string ForgotPasswordUrl { get; set; } = string.Empty;
     }
 
     /// <summary>

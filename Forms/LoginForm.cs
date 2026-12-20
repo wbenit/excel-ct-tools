@@ -102,25 +102,8 @@ namespace ExcelAddInDemo
                 // 注册监听 Vue 3 前端发出的消息事件回调
                 _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
-                // 计算 Resources/login.html 文件的绝对路径
-                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-                // 组合 HTML 文件的物理存放路径
-                string htmlPath = Path.Combine(baseDir, "Resources", "login.html");
-
-                // 如果本地没有发现资源文件，寻找项目所在路径或写入临时文件
-                if (!File.Exists(htmlPath))
-                {
-                    // 向上回溯查找工程目录中的 Resources/login.html
-                    string projectHtml = Path.Combine(Directory.GetCurrentDirectory(), "Resources", "login.html");
-
-                    // 若找到了工程内部的 HTML 则更新加载路径
-                    if (File.Exists(projectHtml))
-                    {
-                        // 使用工程文件路径
-                        htmlPath = projectHtml;
-                    }
-                }
+                // 统一复用工程资源寻址定位 login.html
+                string htmlPath = Tool.ResolveHtmlResourcePath("login.html");
 
                 // 导航 WebView2 页面至本地 Vue 3 HTML 文件
                 _webView.Source = new Uri(htmlPath);
@@ -194,6 +177,67 @@ namespace ExcelAddInDemo
                 if (action == "closeWindow")
                 {
                     SafeInvoke(() => this.Close());
+                    return;
+                }
+
+                // 动作 1.3：校验官方 HTTPS 白名单并使用默认浏览器打开外链
+                if (action == "openUrl")
+                {
+                    string targetUrl = root.TryGetProperty("url", out var urlProp)
+                        ? (urlProp.GetString() ?? string.Empty).Trim() : string.Empty;
+                    // 仅放行 https://*.xingren.online 及主域名，防止恶意跳转
+                    if (!IsOfficialHttpsUrl(targetUrl, out Uri? parsedUri) || parsedUri == null)
+                    {
+                        PostWebMessageSafe(JsonSerializer.Serialize(new { action = "openUrlResult", success = false, message = "仅支持打开官方安全链接" }));
+                        return;
+                    }
+                    // 拉起系统默认浏览器访问官方页面
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = parsedUri.AbsoluteUri,
+                        UseShellExecute = true
+                    });
+                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "openUrlResult", success = true }));
+                    return;
+                }
+
+                // 动作 1.4：主动拉起微信 Native 扫码购买/续费弹窗
+                if (action == "openPay")
+                {
+                    // 校验是否持有登录 JWT（允许已登录但租约刚过期时继续续费）
+                    bool hasLogin = Auth.PluginAuthService.Instance.TryGetPaymentContext(out _, out _, out _, out _);
+                    if (!hasLogin)
+                    {
+                        // 未登录时由前端轻提示先登录，不弹系统 MessageBox
+                        PostWebMessageSafe(JsonSerializer.Serialize(new { action = "openPayResult", success = false, message = "请先登录账号后再进行购买或续费" }));
+                        return;
+                    }
+                    // 立即应答前端避免等待扫码期间状态异常
+                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "openPayResult", success = true }));
+                    // 切回 UI 线程弹出模态支付窗口并主动回推最新授权快照
+                    SafeInvoke(() =>
+                    {
+                        bool paid = Auth.PluginPayDialog.ShowAndAwaitUnlock(
+                            "请选择套餐微信扫码购买或续费，支付后授权有效期将自动顺延。");
+                        var authStatus = Auth.PluginAuthService.Instance.GetStatusSnapshot();
+                        PostWebMessageSafe(JsonSerializer.Serialize(new { action = "authStatePush", paidUnlocked = paid, authStatus = authStatus }));
+                    });
+                    return;
+                }
+
+                // 动作 1.5：读取随附唯一真源 EULA.txt 正文并下发前端弹窗展示
+                if (action == "getEula")
+                {
+                    string eulaPath = Tool.ResolveHtmlResourcePath("EULA.txt");
+                    if (!File.Exists(eulaPath))
+                    {
+                        // 文件缺失时直接报错，不返回伪造协议文本
+                        PostWebMessageSafe(JsonSerializer.Serialize(new { action = "eulaResult", success = false, message = $"未找到用户许可协议文件：{eulaPath}" }));
+                        return;
+                    }
+                    // 使用 UTF-8 读取协议正文（自动去 BOM）
+                    string eulaText = File.ReadAllText(eulaPath, System.Text.Encoding.UTF8);
+                    PostWebMessageSafe(JsonSerializer.Serialize(new { action = "eulaResult", success = true, content = eulaText }));
                     return;
                 }
 
@@ -315,6 +359,23 @@ namespace ExcelAddInDemo
                 // 将异常响应序列化并回发
                 PostWebMessageSafe(JsonSerializer.Serialize(errResponse));
             }
+        }
+
+        /// <summary>
+        /// 校验外部跳转地址是否属于官方 https://*.xingren.online 白名单
+        /// </summary>
+        private static bool IsOfficialHttpsUrl(string url, out Uri? parsedUri)
+        {
+            // 解析绝对 URI 并严格限定为 HTTPS 协议
+            parsedUri = null;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return false;
+            if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+            // 仅放行 xingren.online 主域及其子域
+            bool allowed = uri.Host.EndsWith(".xingren.online", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(uri.Host, "xingren.online", StringComparison.OrdinalIgnoreCase);
+            if (!allowed) return false;
+            parsedUri = uri;
+            return true;
         }
 
         /// <summary>

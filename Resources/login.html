@@ -39,8 +39,9 @@
       height: 100%;
       display: flex;
       flex-direction: column;
-      padding: 12px;
-      gap: 10px;
+      /* 紧凑留白确保 390×480 固定窗体下无纵向滚动条 */
+      padding: 10px 12px;
+      gap: 8px;
     }
 
     /* 顶部绿蓝渐变 Header，与 CAD 图 2 完全一致 */
@@ -106,10 +107,11 @@
       background: #ffffff;
       border: 1px solid #d1d5db;
       border-radius: 6px;
-      padding: 12px;
+      /* 同步收紧内边距适配三视图与快捷栏 */
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       overflow-y: auto;
     }
 
@@ -123,6 +125,14 @@
       font-size: 11px;
       color: #4b5563;
       font-weight: 500;
+    }
+
+    /* 标签行支持左侧标题与右侧“忘记密码”入口两端对齐 */
+    .field-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
     }
 
     .kv-list {
@@ -169,13 +179,122 @@
       margin-top: auto;
     }
 
-    /* 底部操作按钮栏 */
+    /* 快捷入口双栏：等宽对称展示注册账号与官方网站按钮 */
+    .quick-bar {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* 覆盖 Element Plus 相邻按钮默认左边距并撑满列宽 */
+    .quick-bar .el-button {
+      width: 100%;
+      margin-left: 0 !important;
+    }
+
+    /* 按钮内联矢量图标尺寸与右边距 */
+    .btn-icon {
+      width: 13px;
+      height: 13px;
+      margin-right: 4px;
+      flex-shrink: 0;
+    }
+
+    /* 官方网站按钮采用蓝调浅底描边，呼应顶部绿蓝渐变右侧色值 */
+    .quick-btn-site {
+      --el-button-text-color: #0288d1;
+      --el-button-bg-color: #f0f9ff;
+      --el-button-border-color: #7dd3fc;
+      --el-button-hover-text-color: #ffffff;
+      --el-button-hover-bg-color: #0288d1;
+      --el-button-hover-border-color: #0288d1;
+      --el-button-active-bg-color: #0369a1;
+      --el-button-active-border-color: #0369a1;
+    }
+
+    /* 底部操作按钮栏：左下角放购买按钮，右侧紧凑排下最多 4 个操作按钮 */
     .footer-bar {
       display: flex;
       align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 6px;
       flex-shrink: 0;
+    }
+
+    /* 右侧操作按钮组保持紧凑间距且禁止折行 */
+    .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    /* 紧凑按钮水平内边距并清除默认相邻左边距，保证 5 按钮单行无溢出 */
+    .footer-bar .el-button {
+      padding: 5px 8px;
+      margin-left: 0 !important;
+    }
+
+    /* EULA 协议弹窗紧凑外壳：消除 Element Plus 2.x 默认外层留白防止双滚动条 */
+    .eula-dialog {
+      --el-dialog-padding-primary: 0px;
+      padding: 0 !important;
+      margin: 14px auto 0 !important;
+    }
+
+    /* 协议弹窗标题栏 */
+    .eula-dialog .el-dialog__header {
+      padding: 10px 36px 8px 12px;
+      margin-right: 0;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    /* 协议弹窗右上角关闭按钮对齐 */
+    .eula-dialog .el-dialog__headerbtn {
+      top: 0;
+      right: 0;
+      width: 34px;
+      height: 36px;
+    }
+
+    /* 协议弹窗标题字体 */
+    .eula-dialog .el-dialog__title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #111827;
+    }
+
+    /* 协议弹窗正文内边距 */
+    .eula-dialog .el-dialog__body {
+      padding: 10px 12px;
+    }
+
+    /* 协议正文阅读区：保留原始换行并支持选中复制 */
+    .eula-body {
+      max-height: 275px;
+      overflow-y: auto;
+      background: #f8fafc;
+      border: 1px solid #e5e7eb;
+      border-radius: 4px;
+      padding: 8px 10px;
+      font-size: 11px;
+      line-height: 1.6;
+      color: #374151;
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: text;
+    }
+
+    /* 协议加载失败提示文字颜色 */
+    .eula-error {
+      color: #dc2626;
+    }
+
+    /* 协议弹窗底部操作区 */
+    .eula-dialog .el-dialog__footer {
+      padding: 8px 12px 10px;
+      border-top: 1px solid #e5e7eb;
     }
   </style>
 </head>
@@ -216,7 +335,11 @@
         </div>
 
         <div class="field-group">
-          <div class="field-label">登录密码</div>
+          <!-- 登录密码标签右侧整合忘记密码入口，节省纵向高度 -->
+          <div class="field-label-row">
+            <div class="field-label">登录密码</div>
+            <el-button size="small" link type="primary" @click="openOfficialUrl(authStatus.forgotPasswordUrl)">忘记密码？</el-button>
+          </div>
           <el-input
             v-model="formData.password"
             type="password"
@@ -227,9 +350,15 @@
             @keyup.enter="handleLogin"></el-input>
         </div>
 
-        <div style="margin-top: 2px;">
+        <!-- 记住登录状态与用户许可协议明示勾选（默认不同意，显式双标签闭合） -->
+        <div style="display: flex; flex-direction: column; gap: 3px;">
           <el-checkbox v-model="formData.rememberMe" size="small" :disabled="loading">
             记住登录状态（15天内免登）
+          </el-checkbox>
+          <el-checkbox v-model="agreeTerms" size="small" :disabled="loading">
+            <span style="font-size: 11px; color: #4b5563;">我已阅读并同意</span>
+            <!-- 阻止冒泡与 label 默认点击行为，防止查阅协议时误触勾选框 -->
+            <el-button size="small" link type="primary" style="padding: 0; height: auto;" @click.stop.prevent="openEulaDialog">《用户许可协议》</el-button>
           </el-checkbox>
         </div>
 
@@ -305,22 +434,69 @@
         </div>
       </div>
 
-      <!-- 底部操作栏 -->
-      <div class="footer-bar">
-        <el-button size="small" :disabled="loading" @click="closeWindow">关闭</el-button>
-        <template v-if="currentStep === 'login'">
-          <el-button size="small" type="primary" :loading="loading" @click="handleLogin">登录并激活授权</el-button>
-        </template>
-        <template v-else-if="currentStep === 'selectGroup'">
-          <el-button size="small" :disabled="loading" @click="currentStep = 'login'">返回</el-button>
-          <el-button size="small" type="primary" :loading="loading" @click="handleConfirmGroup">确认进入工作组</el-button>
-        </template>
-        <template v-else>
-          <el-button size="small" :disabled="loading" @click="handleRelogin">切换账号</el-button>
-          <el-button size="small" :disabled="loading" @click="handleLogout">退出登录</el-button>
-          <el-button size="small" type="primary" :loading="loading" @click="handleHeartbeat">立即同步</el-button>
-        </template>
+      <!-- 快捷外部入口：注册账号与官方网站（三态共用，链接来自 auth_config.json） -->
+      <div class="quick-bar">
+        <!-- 注册账号按钮：打开官方注册登录页 -->
+        <el-button size="small" plain type="primary" :disabled="loading" title="打开官网注册/登录页面" @click="openOfficialUrl(authStatus.registerUrl)">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <line x1="20" y1="8" x2="20" y2="14"></line>
+            <line x1="23" y1="11" x2="17" y2="11"></line>
+          </svg>
+          <span>注册账号</span>
+        </el-button>
+        <!-- 官方网站按钮：打开鑫壬官网首页 -->
+        <el-button class="quick-btn-site" size="small" plain :disabled="loading" title="访问鑫壬官方网站" @click="openOfficialUrl(authStatus.portalUrl)">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <span>官方网站</span>
+        </el-button>
       </div>
+
+      <!-- 底部操作栏：左下角橙色购买入口，右侧按视图紧凑展示操作按钮 -->
+      <div class="footer-bar">
+        <!-- 三态均展示橙色醒目购买按钮，未登录点击由宿主返回轻提示 -->
+        <el-button size="small" type="warning" :disabled="loading" @click="handleOpenPay">购买</el-button>
+        <div class="footer-right">
+          <el-button size="small" :disabled="loading" @click="closeWindow">关闭</el-button>
+          <template v-if="currentStep === 'login'">
+            <el-button size="small" type="primary" :loading="loading" @click="handleLogin">登录并激活授权</el-button>
+          </template>
+          <template v-else-if="currentStep === 'selectGroup'">
+            <el-button size="small" :disabled="loading" @click="currentStep = 'login'">返回</el-button>
+            <el-button size="small" type="primary" :loading="loading" @click="handleConfirmGroup">确认进入工作组</el-button>
+          </template>
+          <template v-else>
+            <el-button size="small" :disabled="loading" @click="handleRelogin">切换账号</el-button>
+            <el-button size="small" :disabled="loading" @click="handleLogout">退出登录</el-button>
+            <el-button size="small" type="primary" :loading="loading" @click="handleHeartbeat">立即同步</el-button>
+          </template>
+        </div>
+      </div>
+
+      <!-- 最终用户许可协议离线阅读弹窗（正文读取自 installer/EULA.txt 唯一真源） -->
+      <el-dialog
+        v-model="eulaDialogVisible"
+        class="eula-dialog"
+        title="用户许可协议（EULA）"
+        width="94%"
+        :close-on-click-modal="true"
+        :show-close="true">
+        <div class="eula-body" :class="{ 'eula-error': !!eulaError }">
+          <template v-if="eulaLoading">正在加载用户许可协议...</template>
+          <template v-else-if="eulaError">{{ eulaError }}</template>
+          <template v-else>{{ eulaContent }}</template>
+        </div>
+        <template #footer>
+          <!-- 显式双标签闭合，点击同意自动勾选协议复选框 -->
+          <el-button size="small" @click="eulaDialogVisible = false">关闭</el-button>
+          <el-button size="small" type="primary" :disabled="eulaLoading || !!eulaError" @click="acceptEulaAndClose">我已阅读并同意</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 
@@ -333,6 +509,13 @@
         const loading = ref(false);
         const alertMessage = ref('');
         const alertType = ref('warn');
+        // 是否同意用户许可协议（默认不勾选，登录前强校验）
+        const agreeTerms = ref(false);
+        // EULA 协议弹窗显隐与按需加载状态
+        const eulaDialogVisible = ref(false);
+        const eulaLoading = ref(false);
+        const eulaContent = ref('');
+        const eulaError = ref('');
 
         const formData = reactive({
           username: '',
@@ -352,6 +535,9 @@
           isAuthorized: false,
           account: '',
           pluginCode: 'EXCEL_CT',
+          portalUrl: '',
+          registerUrl: '',
+          forgotPasswordUrl: '',
           hwid: '',
           maskedHwid: '',
           deviceName: '',
@@ -397,10 +583,49 @@
           if (window.chrome && window.chrome.webview) {
             window.chrome.webview.addEventListener('message', (event) => {
               const res = event.data;
-              loading.value = false;
+              // 外链/购买/协议/推送等异步回执不影响主登录按钮 loading 状态
+              const silentActions = ['openUrlResult', 'openPayResult', 'authStatePush', 'eulaResult'];
+              if (!silentActions.includes(res.action)) {
+                loading.value = false;
+              }
 
               if (res.authStatus) {
                 applyAuthStatus(res.authStatus);
+              }
+
+              // 处理外链打开失败提示
+              if (res.action === 'openUrlResult') {
+                if (!res.success) {
+                  ElementPlus.ElMessage.warning(res.message || '打开链接失败');
+                }
+                return;
+              }
+
+              // 处理主动购买未登录校验失败轻提示
+              if (res.action === 'openPayResult') {
+                if (!res.success) {
+                  ElementPlus.ElMessage.warning(res.message || '请先登录账号后再进行购买或续费');
+                }
+                return;
+              }
+
+              // 处理扫码支付完成后宿主推送的最新授权快照
+              if (res.action === 'authStatePush') {
+                if (res.paidUnlocked) {
+                  ElementPlus.ElMessage.success('购买/续费成功，授权有效期已更新');
+                }
+                return;
+              }
+
+              // 处理 EULA 协议正文回执
+              if (res.action === 'eulaResult') {
+                eulaLoading.value = false;
+                if (!res.success || !res.content) {
+                  eulaError.value = res.message || '协议内容为空，请联系客服核实安装完整性';
+                } else {
+                  eulaContent.value = res.content;
+                }
+                return;
               }
 
               if (res.action === 'sessionInfo') {
@@ -463,6 +688,11 @@
         });
 
         function handleLogin() {
+          // 登录前强校验明示勾选《用户许可协议》
+          if (!agreeTerms.value) {
+            ElementPlus.ElMessage.warning('请先阅读并勾选同意《用户许可协议》');
+            return;
+          }
           if (!formData.username.trim() || !formData.password) {
             ElementPlus.ElMessage.warning('请输入手机号和密码');
             return;
@@ -513,6 +743,35 @@
           postToHost({ action: 'logout' });
         }
 
+        // 交由宿主校验白名单并用系统默认浏览器打开官方链接
+        function openOfficialUrl(url) {
+          if (!url) {
+            ElementPlus.ElMessage.warning('未配置目标链接地址，请检查 auth_config.json');
+            return;
+          }
+          postToHost({ action: 'openUrl', url });
+        }
+
+        // 主动拉起微信扫码购买/续费弹窗
+        function handleOpenPay() {
+          postToHost({ action: 'openPay' });
+        }
+
+        // 打开最终用户许可协议弹窗（首次点击从宿主读取 EULA.txt）
+        function openEulaDialog() {
+          eulaDialogVisible.value = true;
+          if (eulaContent.value) return;
+          eulaError.value = '';
+          eulaLoading.value = true;
+          postToHost({ action: 'getEula' });
+        }
+
+        // 在协议弹窗中点击“我已阅读并同意”后自动勾选并关闭弹窗
+        function acceptEulaAndClose() {
+          agreeTerms.value = true;
+          eulaDialogVisible.value = false;
+        }
+
         function copyHwid() {
           if (!authStatus.hwid) return;
           navigator.clipboard.writeText(authStatus.hwid).then(() => {
@@ -527,6 +786,11 @@
         return {
           currentStep,
           loading,
+          agreeTerms,
+          eulaDialogVisible,
+          eulaLoading,
+          eulaContent,
+          eulaError,
           formData,
           sessionInfo,
           authStatus,
@@ -539,6 +803,10 @@
           handleHeartbeat,
           handleRelogin,
           handleLogout,
+          openOfficialUrl,
+          handleOpenPay,
+          openEulaDialog,
+          acceptEulaAndClose,
           copyHwid,
           closeWindow
         };

@@ -688,16 +688,31 @@ namespace ExcelAddInDemo.Auth
         public object GetStatusSnapshot()
         {
             bool ok = IsAuthorized;
+            // 读取配置文件中的插件编码及官网/注册/重置密码外链地址
             string pluginCode = "EXCEL_CT"; // --硬编码: 默认插件编码--
-            try { pluginCode = LoadAuthConfig().PluginCode; } catch { }
+            string portalUrl = string.Empty;
+            string registerUrl = string.Empty;
+            string forgotPasswordUrl = string.Empty;
+            try
+            {
+                var cfg = LoadAuthConfig();
+                pluginCode = cfg.PluginCode;
+                portalUrl = cfg.PortalUrl ?? string.Empty;
+                registerUrl = cfg.RegisterUrl ?? string.Empty;
+                forgotPasswordUrl = cfg.ForgotPasswordUrl ?? string.Empty;
+            }
+            catch { }
             lock (_lockObj)
             {
-                // 组装与 CAD 端完全一致的状态视图字段
+                // 组装与 CAD 端完全一致的状态视图字段（含配置驱动外链）
                 return new
                 {
                     isAuthorized = ok,
                     account = _currentSession?.Account ?? string.Empty,
                     pluginCode = pluginCode,
+                    portalUrl = portalUrl,
+                    registerUrl = registerUrl,
+                    forgotPasswordUrl = forgotPasswordUrl,
                     hwid = HardwareFingerprint.GetDeviceHwid(),
                     maskedHwid = HardwareFingerprint.GetMaskedHwid(),
                     deviceName = HardwareFingerprint.GetDeviceName(),

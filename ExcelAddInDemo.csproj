@@ -291,6 +291,11 @@
     <None Include="Resources\config\auth_config.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 以安装脚本 EULA.txt 为唯一真源，编译与发布时自动复制到 Resources 供弹窗离线读取 -->
+    <None Include="installer\EULA.txt">
+      <Link>Resources\EULA.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- 自动将离线 Vue3 与 ElementPlus 静态库复制至输出目录 -->
     <None Include="Resources\lib\**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
