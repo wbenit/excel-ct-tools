@@ -336,9 +336,9 @@
     <EmbeddedResource Include="Resources\RibbonIcons\*.png" />
   </ItemGroup>
 
-  <!-- 仅在传入 -p:ObfuscateBeforePack=true 时在 ExcelDnaPack 之前执行 Obfuscar 混淆并覆盖主程序集 -->
+  <!-- 仅在传入 -p:ObfuscateBeforePack=true 时在 ExcelDnaPack 之前执行自动扫描 Obfuscar 混淆并覆盖主程序集 -->
   <Target Name="ObfuscateBeforeExcelDnaPack" AfterTargets="ExcelDnaBuild" BeforeTargets="ExcelDnaPack" Condition="'$(ObfuscateBeforePack)' == 'true'">
-    <Exec Command="obfuscar.console &quot;$(MSBuildProjectDirectory)\obfuscar.xml&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\scripts\Invoke-AutoObfuscar.ps1&quot; -InputDir &quot;$(TargetDir.TrimEnd('\'))&quot; -OutputDir &quot;$(TargetDir)Obfuscated&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
     <Copy SourceFiles="$(TargetDir)Obfuscated\$(TargetFileName)" DestinationFiles="$(TargetPath)" OverwriteReadOnlyFiles="true" />
   </Target>
 

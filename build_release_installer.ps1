@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param (
     # 默认发行版本号（同步写入 DLL/XLL 元数据与安装包文件名）
     [string]$Version = "1.0.2",
@@ -144,10 +144,28 @@ Write-Host " -> 匿名类型构造参数名校验通过（共 `$(`$anonTypes.Cou
 `$serMethod = `$jsType.GetMethods() | Where-Object {
     `$_.Name -eq 'Serialize' -and -not `$_.IsGenericMethod -and `$_.GetParameters().Count -eq 3 -and `$_.GetParameters()[0].ParameterType -eq [object]
 } | Select-Object -First 1
-# 反射获取授权服务单例并生成设备指纹快照
-`$authSvcType = `$asm.GetType('ExcelAddInDemo.Auth.PluginAuthService')
-`$authInst = `$authSvcType.GetProperty('Instance', [System.Reflection.BindingFlags]'Public,Static').GetValue(`$null)
-`$snapObj = `$authSvcType.GetMethod('GetStatusSnapshot').Invoke(`$authInst, `$null)
+# 从 Mapping.txt 反向查找已被高强度混淆的 PluginAuthService 类名与成员名，在不降低混淆强度的前提下执行真实端到端序列化校验
+`$authMapPath = Join-Path (Split-Path -Parent '$obfDllPath') 'Mapping.txt'
+`$obfAuthTypeName = 'ExcelAddInDemo.Auth.PluginAuthService'
+`$obfSnapMethodName = 'GetStatusSnapshot'
+if (Test-Path `$authMapPath) {
+    `$inAuthBlock = `$false
+    foreach (`$ml in (Get-Content `$authMapPath -Encoding UTF8)) {
+        if (`$ml -match '^\[XingRenQuote\]ExcelAddInDemo\.Auth\.PluginAuthService\s*->\s*\[XingRenQuote\](.+)$') {
+            `$obfAuthTypeName = `$matches[1].Trim()
+            `$inAuthBlock = `$true
+            continue
+        }
+        if (`$inAuthBlock -and `$ml -match '^\[') { `$inAuthBlock = `$false }
+        if (`$inAuthBlock -and `$ml -match '::GetStatusSnapshot\[0\]\(\s*\)\s*->\s*(\S+)') {
+            `$obfSnapMethodName = `$matches[1].Trim()
+        }
+    }
+}
+`$authSvcType = `$asm.GetType(`$obfAuthTypeName)
+if (`$null -eq `$authSvcType) { throw "未在混淆产物中定位到授权服务类型: `$obfAuthTypeName" }
+`$authInst = `$authSvcType.GetProperty('Instance', [System.Reflection.BindingFlags]'Public,NonPublic,Static').GetValue(`$null)
+`$snapObj = `$authSvcType.GetMethod(`$obfSnapMethodName, [System.Reflection.BindingFlags]'Public,NonPublic,Instance').Invoke(`$authInst, `$null)
 # 使用 System.Text.Json 序列化快照并检查关键设备指纹字段
 `$snapJson = [string]`$serMethod.Invoke(`$null, @(`$snapObj, `$snapObj.GetType(), `$null))
 if ([string]::IsNullOrWhiteSpace(`$snapJson) -or `$snapJson -notmatch '"hwid"' -or `$snapJson -notmatch '"maskedHwid"' -or `$snapJson -notmatch '"deviceName"') {
@@ -239,16 +257,58 @@ try {
         throw "检测到 `$(`$dlrBroken.Count) 处 DLR dynamic 方法调用被混淆破坏，已阻断打包！"
     }
     Write-Host " -> DLR dynamic 动态方法调用零断裂校验通过（共审计 `$dlrAuditCount 个动态调用点，0 处断裂）"
+
+    # 校验 WinForms .resources 宿主类型在混淆后依然完整存在
+    `$checkedResx = 0
+    foreach (`$res in `$origMod.Resources) {
+        if (`$res.Name -like '*.resources' -and `$res.Name -notlike '*.g.resources') {
+            `$resType = `$res.Name.Substring(0, `$res.Name.Length - '.resources'.Length)
+            if (`$origCecilTypes | Where-Object { `$_.FullName -eq `$resType } | Select-Object -First 1) {
+                if (-not `$obfTypeMembers.ContainsKey(`$resType)) {
+                    throw "WinForms 资源宿主类型被混淆丢失: `$resType"
+                }
+                `$checkedResx++
+            }
+        }
+    }
+    Write-Host " -> WinForms .resources 完整性校验通过（核验 `$checkedResx 项）"
+
+    # 校验 RibbonController 与其公共回调方法完整保留
+    `$ribType = `$obfCecilTypes | Where-Object { `$_.FullName -eq 'ExcelAddInDemo.RibbonController' } | Select-Object -First 1
+    if (`$null -eq `$ribType) { throw "缺失 ExcelAddInDemo.RibbonController 回调类！" }
+    `$ribPubCount = @(`$ribType.Methods | Where-Object { `$_.IsPublic -and -not `$_.IsConstructor -and -not `$_.IsSpecialName }).Count
+    if (`$ribPubCount -lt 20) { throw "RibbonController 公共回调方法数量异常（当前 `$ribPubCount，预期 >= 20）！" }
+    Write-Host " -> RibbonController 回调完整性校验通过（公共回调方法 `$ribPubCount 个）"
+
+    # 从 Mapping.txt 统计实际混淆覆盖率并执行方法重命名下限断言
+    `$mapPath = Join-Path (Split-Path -Parent '$obfDllPath') 'Mapping.txt'
+    `$renamedTypes = 0; `$renamedMethods = 0; `$renamedFields = 0
+    if (Test-Path `$mapPath) {
+        foreach (`$line in (Get-Content `$mapPath -Encoding UTF8)) {
+            if (-not `$line.Contains(' -> ') -or -not `$line.Contains('[XingRenQuote]')) { continue }
+            if (`$line -match '^\[[^\]]+\].+\s->\s') { `$renamedTypes++ }
+            elseif (`$line -match '^\t\[[^\]]+\].+::.+\[') { `$renamedMethods++ }
+            elseif (`$line -match '^\t\S') { `$renamedFields++ }
+        }
+    }
+    Write-Host " -> 混淆覆盖率统计: 重命名类型=`$renamedTypes, 重命名方法=`$renamedMethods, 重命名字段=`$renamedFields"
+    if (`$renamedMethods -lt 1500) { throw "实际重命名方法数 (`$renamedMethods) 低于下限 (1500)，自动扫描混淆未充分生效！" }
 } finally {
     # 及时释放 Cecil 模块句柄，避免锁定 DLL 文件
     `$origMod.Dispose()
     `$obfMod.Dispose()
 }
 "@
-    # 使用 UTF-16LE Base64 编码启动独立子进程执行校验，确保结束后完全释放文件锁
-    $encodedVerify = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($verifyScript))
-    & powershell -NoProfile -EncodedCommand $encodedVerify
-    if ($LASTEXITCODE -ne 0) { throw "混淆产物反射自检门禁未通过，打包已中止！" }
+    # 写入临时 .ps1 文件并用独立子进程 -File 执行（避免 -EncodedCommand 超出 Windows 命令行上限）
+    $tmpVerifyPath = Join-Path $rootDir "obj\Release\verify_obf_gate.ps1"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $tmpVerifyPath) -Force | Out-Null
+    [System.IO.File]::WriteAllText($tmpVerifyPath, $verifyScript, (New-Object System.Text.UTF8Encoding($true)))
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $tmpVerifyPath
+        if ($LASTEXITCODE -ne 0) { throw "混淆产物反射自检门禁未通过，打包已中止！" }
+    } finally {
+        if (Test-Path $tmpVerifyPath) { Remove-Item $tmpVerifyPath -Force -ErrorAction SilentlyContinue }
+    }
     Write-Host " -> 反射自检门禁通过：特性零异常、导出宏完整、匿名类型序列化与 DLR 动态调用均正常。" -ForegroundColor Green
 }
 
@@ -306,7 +366,7 @@ foreach ($seedName in $seedFileNames) {
     Copy-Item $seedPath $defaultsPayloadDir -Force
 }
 
-# 3.4 执行安装包载荷完整性与开发路径污染断言
+# 3.4 执行安装包载荷完整性、HTML 自动扫描与开发路径污染断言
 $requiredAppFiles = @(
     "XingRenQuote64.xll",
     "appsettings.json",
@@ -314,10 +374,17 @@ $requiredAppFiles = @(
     "DwgDimCore.dll",
     "x64\SQLite.Interop.dll",
     "x86\SQLite.Interop.dll",
-    "Resources\copper_busbar_calc.html",
-    "Resources\EULA.txt",
-    "Resources\plugin_pay.html"
+    "Resources\EULA.txt"
 )
+# 自动扫描源码 Resources\*.html 生成完整门禁清单，新增 HTML 自动纳入校验
+$allHtmlFiles = @(Get-ChildItem -Path (Join-Path $rootDir "Resources") -Filter "*.html" -File | Select-Object -ExpandProperty Name | Sort-Object -Unique)
+if ($allHtmlFiles.Count -lt 49) {
+    throw "自动扫描前端 HTML 数量不足（当前 $($allHtmlFiles.Count)，预期 >= 49），已阻断打包！"
+}
+Write-Host " -> 自动扫描 Excel 前端 HTML 清单: 共 $($allHtmlFiles.Count) 个页面" -ForegroundColor Cyan
+foreach ($hf in $allHtmlFiles) {
+    $requiredAppFiles += "Resources\$hf"
+}
 foreach ($relPath in $requiredAppFiles) {
     $checkPath = Join-Path $appPayloadDir $relPath
     if (-not (Test-Path $checkPath)) {
@@ -328,6 +395,14 @@ foreach ($relPath in $requiredAppFiles) {
 $payloadAppSettings = Get-Content (Join-Path $appPayloadDir "appsettings.json") -Raw -Encoding UTF8
 if ($payloadAppSettings -match 'BaiduNetdiskWorkspace|x项目文件|E:\\\\Ace') {
     throw "安全门禁失败：载荷 appsettings.json 中仍包含开发机绝对路径！"
+}
+# 校验默认种子 ebox_export_config.json 未混入本机开发路径或历史层名笔误
+$payloadExportCfg = Get-Content (Join-Path $defaultsPayloadDir "ebox_export_config.json") -Raw -Encoding UTF8
+if ($payloadExportCfg -match 'BaiduNetdiskWorkspace|BaiduSyncdisk|CAD_Lib|42212|x项目文件|E:\\\\Ace') {
+    throw "安全门禁失败：载荷 Defaults\ebox_export_config.json 中仍包含开发机绝对路径！"
+}
+if ($payloadExportCfg -match '6尺寸标标注层') {
+    throw "配置门禁失败：载荷 Defaults\ebox_export_config.json 中残留层名笔误「6尺寸标标注层」！"
 }
 Write-Host " -> 载荷组装与完整性门禁通过！" -ForegroundColor Green
 
