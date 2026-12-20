@@ -200,7 +200,7 @@ namespace ExcelAddInDemo.Auth
                 _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
                 _isWebViewReady = true;
 
-                string htmlPath = ResolvePayHtmlPath();
+                string htmlPath = Tool.ResolveHtmlResourcePath("plugin_pay.html");
                 if (!File.Exists(htmlPath))
                 {
                     MessageBox.Show($"未找到支付前端页面：{htmlPath}", "系统提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -218,69 +218,6 @@ namespace ExcelAddInDemo.Auth
                 MessageBox.Show($"初始化扫码支付窗口失败: {ex.Message}", "系统提示", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
-        }
-
-        private static string ResolvePayHtmlPath()
-        {
-            var candidates = new List<string>();
-
-            // 1. 优先从 Excel-DNA XLL 所在目录查找（Excel 打包运行环境下 Assembly.Location 为空字符串）
-            try
-            {
-                string xllPath = ExcelDna.Integration.ExcelDnaUtil.XllPath;
-                if (!string.IsNullOrWhiteSpace(xllPath))
-                {
-                    string? xllDir = Path.GetDirectoryName(xllPath);
-                    if (!string.IsNullOrWhiteSpace(xllDir))
-                    {
-                        candidates.Add(Path.Combine(xllDir, "Resources", "plugin_pay.html"));
-                    }
-                }
-            }
-            catch { }
-
-            // 2. AppDomain.BaseDirectory
-            if (!string.IsNullOrWhiteSpace(AppDomain.CurrentDomain.BaseDirectory))
-            {
-                candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "plugin_pay.html"));
-            }
-
-            // 3. 程序集物理路径（仅在非内存加载且非空时调用 Path.GetDirectoryName，避免 .NET 4.8 抛路径形式不合法）
-            try
-            {
-                string asmLoc = typeof(PluginPayDialog).Assembly.Location;
-                if (!string.IsNullOrWhiteSpace(asmLoc))
-                {
-                    string? asmDir = Path.GetDirectoryName(asmLoc);
-                    if (!string.IsNullOrWhiteSpace(asmDir))
-                    {
-                        candidates.Add(Path.Combine(asmDir, "Resources", "plugin_pay.html"));
-                    }
-                }
-            }
-            catch { }
-
-            // 4. 当前工作目录及开发期源码兜底
-            try
-            {
-                string cwd = Directory.GetCurrentDirectory();
-                if (!string.IsNullOrWhiteSpace(cwd))
-                {
-                    candidates.Add(Path.Combine(cwd, "Resources", "plugin_pay.html"));
-                }
-            }
-            catch { }
-
-            candidates.Add(@"E:\Ace\excel-ct-tools\Resources\plugin_pay.html");
-
-            foreach (var p in candidates)
-            {
-                if (!string.IsNullOrWhiteSpace(p) && File.Exists(p))
-                {
-                    return p;
-                }
-            }
-            return candidates.Count > 0 ? candidates[0] : string.Empty;
         }
 
         private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

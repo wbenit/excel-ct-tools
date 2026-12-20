@@ -89,7 +89,7 @@ namespace ExcelAddInDemo.Forms
                     _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
                     // 寻找前端 HTML 资源物理路径
-                    string htmlPath = FindHtmlResourcePath("add_to_personal_db.html");
+                    string htmlPath = Tool.ResolveHtmlResourcePath("add_to_personal_db.html");
                     if (File.Exists(htmlPath))
                     {
                         string resDir = Path.GetDirectoryName(htmlPath)!;
@@ -238,22 +238,6 @@ namespace ExcelAddInDemo.Forms
             {
                 action();
             }
-        }
-
-        /// <summary>
-        /// 智能寻找 HTML 资源物理全路径 (双轨检索)
-        /// </summary>
-        private static string FindHtmlResourcePath(string fileName)
-        {
-            string appDir = Tool.GetAppDirectory();
-            string path1 = Path.Combine(appDir, "Resources", fileName);
-            if (File.Exists(path1)) return path1;
-
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string path2 = Path.Combine(baseDir, "Resources", fileName);
-            if (File.Exists(path2)) return path2;
-
-            return path1;
         }
 
         /// <summary>

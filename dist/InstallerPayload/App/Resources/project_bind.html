@@ -314,7 +314,7 @@
           clearable
           style="flex: 1;"
           @keyup.enter="handleSearch"
-        />
+        ></el-input>
         <el-button
           type="primary"
           :loading="searching"
@@ -336,7 +336,7 @@
         <div class="list-scroll-body">
           <!-- 空状态提示 -->
           <div v-if="projects.length === 0" style="padding: 30px 10px; text-align: center;">
-            <el-empty description="暂无匹配的云端项目，请输入关键词搜索" :image-size="64" />
+            <el-empty description="暂无匹配的云端项目，请输入关键词搜索" :image-size="64" ></el-empty>
           </div>
 
           <!-- 项目列表项 (已绑定项目置顶直接反显并高亮选中) -->

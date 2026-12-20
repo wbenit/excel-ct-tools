@@ -135,7 +135,7 @@ namespace ExcelAddInDemo.Forms
                 _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
                 // 检索本地 Resources 物理资源路径
-                string htmlPath = ResolveHtmlResourcePath("cabinet_aux_quick_update.html");
+                string htmlPath = Tool.ResolveHtmlResourcePath("cabinet_aux_quick_update.html");
                 if (!string.IsNullOrEmpty(htmlPath) && File.Exists(htmlPath))
                 {
                     // 映射虚拟主机域名确保离线 ./lib 资源安全加载
@@ -161,33 +161,6 @@ namespace ExcelAddInDemo.Forms
                 LogHelper.WriteLog($"[CabinetAuxQuickUpdateForm] WebView2 初始化异常: {ex.Message}");
                 MessageBox.Show($"初始化确认窗口发生异常: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-        }
-
-        /// <summary>
-        /// 定位 Resources 目录下的指定 HTML 文件路径
-        /// </summary>
-        /// <param name="fileName">HTML 文件名</param>
-        /// <returns>存在的文件绝对路径或空字符串</returns>
-        private static string ResolveHtmlResourcePath(string fileName)
-        {
-            // 按运行目录与发布目录候选顺序检索
-            string appDir = Tool.GetAppDirectory();
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] candidates = new[]
-            {
-                Path.Combine(appDir, "Resources", fileName),
-                Path.Combine(baseDir, "Resources", fileName),
-                Path.Combine(baseDir, "..", "Resources", fileName),
-                Path.Combine(baseDir, "publish", "Resources", fileName),
-                Path.Combine(System.Windows.Forms.Application.StartupPath, "Resources", fileName)
-            };
-
-            // 返回首个物理存在的资源文件路径
-            foreach (string candidate in candidates)
-            {
-                if (File.Exists(candidate)) return candidate;
-            }
-            return string.Empty;
         }
 
         /// <summary>

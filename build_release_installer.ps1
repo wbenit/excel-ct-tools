@@ -1,8 +1,17 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param (
-    [string]$Version = "1.0.0",
+    # 默认发行版本号（同步写入 DLL/XLL 元数据与安装包文件名）
+    [string]$Version = "1.0.2",
     # 是否跳过混淆步骤（调试打包排查用）
-    [switch]$SkipObfuscation = $false
+    [switch]$SkipObfuscation = $false,
+    # 可选：PFX 代码签名证书路径（留空则跳过签名并打印警告）
+    [string]$SignCertPath = "",
+    # 可选：PFX 代码签名证书密码
+    [string]$SignCertPassword = "",
+    # 可选：系统证书存储区中的代码签名证书指纹
+    [string]$SignThumbprint = "",
+    # 可选：RFC3161 时间戳服务器地址
+    [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,13 +36,15 @@ if (Test-Path (Join-Path $rootDir "dist")) {
     cmd /c "rmdir /s /q `"$rootDir\dist`"" | Out-Null
 }
 
-# 2. Release 编译并自动在 ExcelDnaPack 前触发 Obfuscar 混淆（将混淆版 XingRenQuote.dll 压入 -packed.xll）
+# 2. Release 编译并同步写入版本号元数据（自动在 ExcelDnaPack 前触发 Obfuscar 混淆）
+# 组装四段程序集版本号，确保文件属性与遥测上报一致
+$asmVersion = if ($Version -match '^\d+\.\d+\.\d+$') { "$Version.0" } else { $Version }
 if ($SkipObfuscation) {
-    Write-Host "`n[Step 2/4] 跳过混淆，直接编译并执行 ExcelDnaPack..." -ForegroundColor DarkYellow
-    dotnet build $csprojPath -c Release --no-restore
+    Write-Host "`n[Step 2/4] 跳过混淆，直接编译并执行 ExcelDnaPack (v$Version)..." -ForegroundColor DarkYellow
+    dotnet build $csprojPath -c Release -p:Version=$Version -p:AssemblyVersion=$asmVersion -p:FileVersion=$asmVersion --no-restore
 } else {
-    Write-Host "`n[Step 2/4] 编译 Release -> Obfuscar 混淆 -> ExcelDnaPack 压入单文件 XLL..." -ForegroundColor Yellow
-    dotnet build $csprojPath -c Release -p:ObfuscateBeforePack=true --no-restore
+    Write-Host "`n[Step 2/4] 编译 Release (v$Version) -> Obfuscar 混淆 -> ExcelDnaPack 压入单文件 XLL..." -ForegroundColor Yellow
+    dotnet build $csprojPath -c Release -p:ObfuscateBeforePack=true -p:Version=$Version -p:AssemblyVersion=$asmVersion -p:FileVersion=$asmVersion --no-restore
 }
 if ($LASTEXITCODE -ne 0) { throw "Release 编译或 ExcelDnaPack 打包失败！" }
 
@@ -258,8 +269,8 @@ if (Test-Path $packed32) {
     Copy-Item $packed32 (Join-Path $appPayloadDir "XingRenQuote.xll") -Force
 }
 
-# 3.2 复制运行时配置文件与原生依赖库 (SQLite / WebView2 / Interop)
-foreach ($fileName in @("appsettings.json", "System.Data.SQLite.dll", "Microsoft.Office.Interop.Excel.dll")) {
+# 3.2 复制运行时配置文件、托管外部核心与原生依赖库 (SQLite / WebView2 / Interop / DwgDimCore)
+foreach ($fileName in @("appsettings.json", "System.Data.SQLite.dll", "Microsoft.Office.Interop.Excel.dll", "DwgDimCore.dll")) {
     $src = Join-Path $releaseDir $fileName
     if (Test-Path $src) { Copy-Item $src $appPayloadDir -Force }
 }
@@ -273,19 +284,85 @@ foreach ($subDir in @("Resources", "runtimes", "x64", "x86")) {
 }
 $global:LASTEXITCODE = 0
 
-# 3.3 收集共享默认模板 (供首次安装按需播种至 %APPDATA%\XingRen\Shared\SharedData)
-$seedSources = @(
-    "E:\BaiduNetdiskWorkspace\BaseData\报价设置\ebox_export_config.json",
-    "E:\BaiduNetdiskWorkspace\BaseData\报价设置\special_keywords_config.json",
-    "E:\BaiduNetdiskWorkspace\BaseData\报价设置\personal_components.db",
-    "E:\BaiduNetdiskWorkspace\BaseData\报价设置\formula_fee_settings.json"
+# 3.3 从仓库受控目录 installer\defaults\ 收集默认种子模板（任一缺失即阻断打包，解除本机路径依赖）
+$defaultsSourceDir = Join-Path $rootDir "installer\defaults"
+$seedFileNames = @(
+    "ebox_export_config.json",
+    "special_keywords_config.json",
+    "personal_components.db",
+    "formula_fee_settings.json"
 )
-foreach ($seed in $seedSources) {
-    if (Test-Path $seed) {
-        Copy-Item $seed $defaultsPayloadDir -Force
+foreach ($seedName in $seedFileNames) {
+    $seedPath = Join-Path $defaultsSourceDir $seedName
+    if (-not (Test-Path $seedPath)) {
+        throw "缺失受控默认模板文件: $seedPath，已阻断打包！"
+    }
+    Copy-Item $seedPath $defaultsPayloadDir -Force
+}
+
+# 3.4 执行安装包载荷完整性与开发路径污染断言
+$requiredAppFiles = @(
+    "XingRenQuote64.xll",
+    "appsettings.json",
+    "System.Data.SQLite.dll",
+    "DwgDimCore.dll",
+    "x64\SQLite.Interop.dll",
+    "x86\SQLite.Interop.dll",
+    "Resources\copper_busbar_calc.html",
+    "Resources\plugin_pay.html"
+)
+foreach ($relPath in $requiredAppFiles) {
+    $checkPath = Join-Path $appPayloadDir $relPath
+    if (-not (Test-Path $checkPath)) {
+        throw "载荷完整性门禁失败，缺失必需文件: $checkPath"
     }
 }
-Write-Host " -> 载荷组装完成！" -ForegroundColor Green
+# 校验发行版 appsettings.json 未混入本机开发绝对路径
+$payloadAppSettings = Get-Content (Join-Path $appPayloadDir "appsettings.json") -Raw -Encoding UTF8
+if ($payloadAppSettings -match 'BaiduNetdiskWorkspace|x项目文件|E:\\\\Ace') {
+    throw "安全门禁失败：载荷 appsettings.json 中仍包含开发机绝对路径！"
+}
+Write-Host " -> 载荷组装与完整性门禁通过！" -ForegroundColor Green
+
+# 定义可选 Authenticode 数字签名辅助函数
+function Invoke-OptionalCodeSign([string[]]$FilePaths) {
+    # 未提供证书路径且未提供指纹时直接提示并跳过
+    if ([string]::IsNullOrWhiteSpace($SignCertPath) -and [string]::IsNullOrWhiteSpace($SignThumbprint)) {
+        Write-Host "`n[WARN] 当前构建未执行 Authenticode 数字签名（仅限内测使用，公开发售前必须传入 -SignCertPath 或 -SignThumbprint 签名）。" -ForegroundColor Yellow
+        return
+    }
+    # 自动探测 Windows SDK 中的 signtool.exe
+    $signTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\' } |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $signTool) { throw "未找到 signtool.exe，无法完成数字签名！" }
+
+    # 逐个对二进制文件执行 SHA-256 签名与时间戳加签
+    foreach ($fp in $FilePaths) {
+        if (-not (Test-Path $fp)) { continue }
+        $argsList = @("sign", "/fd", "SHA256", "/tr", $TimestampUrl, "/td", "SHA256")
+        if (-not [string]::IsNullOrWhiteSpace($SignCertPath)) {
+            $argsList += @("/f", $SignCertPath)
+            if (-not [string]::IsNullOrWhiteSpace($SignCertPassword)) {
+                $argsList += @("/p", $SignCertPassword)
+            }
+        } else {
+            $argsList += @("/sha1", $SignThumbprint)
+        }
+        $argsList += $fp
+        & $signTool @argsList
+        if ($LASTEXITCODE -ne 0) { throw "数字签名失败: $fp" }
+        Write-Host " -> 已完成数字签名: $fp" -ForegroundColor Green
+    }
+}
+
+# 安装包打包前先对核心二进制载荷执行可选签名
+Invoke-OptionalCodeSign @(
+    (Join-Path $appPayloadDir "XingRenQuote64.xll"),
+    (Join-Path $appPayloadDir "XingRenQuote.xll"),
+    (Join-Path $appPayloadDir "DwgDimCore.dll")
+)
 
 # 4. 调用 Inno Setup 6 编译生成 .exe 安装包
 Write-Host "`n[Step 4/4] 编译生成 XRQuote_Setup_v${Version}_x64.exe..." -ForegroundColor Yellow
@@ -303,5 +380,7 @@ if (-not $iscc) { throw "未检测到 Inno Setup 6 (ISCC.exe)！" }
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译安装包失败！" }
 
 $outExe = Join-Path $rootDir "dist\XRQuote_Setup_v${Version}_x64.exe"
+# 对最终生成的安装包 EXE 执行可选数字签名
+Invoke-OptionalCodeSign @($outExe)
 $sizeMb = [math]::Round(((Get-Item $outExe).Length / 1MB), 2)
 Write-Host "`n[SUCCESS] XR成套报价安装包已生成：$outExe (${sizeMb} MB)" -ForegroundColor Green

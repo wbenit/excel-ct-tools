@@ -114,6 +114,10 @@
       transform: rotate(0deg);
     }
 
+    .pin-btn.no-rotate i {
+      transform: none;
+    }
+
     /* 顶部微型关闭按钮 */
     .close-icon-btn {
       width: 26px;
@@ -624,8 +628,19 @@
           </template>
         </el-input>
 
-        <!-- 顶部操作区：规则设置、窗口固定/取消固定与微型关闭按钮 -->
+        <!-- 顶部操作区：自动弹附件开关、规则设置、窗口固定/取消固定与微型关闭按钮 -->
         <div class="header-actions">
+          <!-- 自动弹配套附件开关: 开启=点选物料后自动弹出配套附件，关闭=点选物料后直接关闭界面 -->
+          <button 
+            type="button" 
+            class="pin-btn no-rotate" 
+            :class="{ active: autoShowAttachments }" 
+            @mousedown.stop
+            @click.stop="toggleAutoShowAttachments" 
+            :title="autoShowAttachments ? '关闭自动弹配套附件 (当前开启：点选物料后自动弹出配套附件)' : '开启自动弹配套附件 (当前关闭：点选物料后直接关闭界面)'"
+          >
+            <i class="fa-solid fa-puzzle-piece"></i>
+          </button>
           <!-- 规则设置按钮: 点击直达物料匹配与品牌规则设置弹窗 (图2) -->
           <button 
             type="button" 
@@ -952,6 +967,9 @@
 
         // 窗口固定置顶状态 (固定后切行不重新搜索，直接点击物料连续回填)
         const isPinned = ref(false);
+
+        // 点选物料后是否自动弹出配套附件 (默认关闭：选完直接关闭界面；开启：保持原样自动弹附件)
+        const autoShowAttachments = ref(false);
 
         // 模式控制：false=常规物料选择模式，true=配套附件选择模式 (方式 A 原位切换)
         const isAttachmentMode = ref(false);
@@ -1391,6 +1409,7 @@
                 originalMustRules.value = [...msg.activeMustRules];
               }
               if (msg.dataSource) dataSource.value = msg.dataSource;
+              if (msg.autoShowAttachments !== undefined) autoShowAttachments.value = !!msg.autoShowAttachments;
 
               // 方案 A: 初始化时不主动抢占输入焦点，让 Excel 单元格保持原生可直接打字或 F2 编辑
               break;
@@ -1415,6 +1434,7 @@
               if (msg.currentModel) cellParams.value.currentModel = msg.currentModel;
               if (msg.name) cellParams.value.name = msg.name;
               if (msg.brand) cellParams.value.brand = msg.brand;
+              if (msg.autoShowAttachments !== undefined) autoShowAttachments.value = !!msg.autoShowAttachments;
               // 自动聚焦搜索框以支持即时过滤附件
               nextTick(() => {
                 if (searchInputRef.value && searchInputRef.value.focus) {
@@ -1520,6 +1540,25 @@
           }
         };
 
+        // 切换“点选物料后自动弹出配套附件”状态并持久化保存
+        const toggleAutoShowAttachments = () => {
+          autoShowAttachments.value = !autoShowAttachments.value;
+          postToHost('toggleAutoShowAttachments', { enabled: autoShowAttachments.value });
+          if (ElementPlus && ElementPlus.ElMessage) {
+            if (autoShowAttachments.value) {
+              ElementPlus.ElMessage.success({
+                message: '已开启：点选物料后自动弹出配套附件',
+                duration: 1800
+              });
+            } else {
+              ElementPlus.ElMessage.info({
+                message: '已关闭：点选物料后直接关闭界面',
+                duration: 1500
+              });
+            }
+          }
+        };
+
         // 切换窗口固定置顶状态 (固定后切行不重新搜索，直接点击候选连续回填)
         const togglePin = () => {
           isPinned.value = !isPinned.value;
@@ -1621,6 +1660,8 @@
           dataSource,
           isPinned,
           togglePin,
+          autoShowAttachments,
+          toggleAutoShowAttachments,
           onHeaderMouseDown,
           onResizeMouseDown,
           setEditRuleInputRef,

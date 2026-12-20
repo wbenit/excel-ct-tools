@@ -10,7 +10,7 @@
 #define MyAppName "XR成套报价"
 ; 仅在命令行未传入 /DMyAppVersion 时使用默认版本号
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.2"
 #endif
 #define MyAppPublisher "XingRen Project Team"
 #define MyAppURL "https://www.xingren.online"
@@ -35,9 +35,12 @@ PrivilegesRequired=lowest
 WizardStyle=modern
 SetupIconFile=XRQuote.ico
 UninstallDisplayIcon={app}\XRQuote.ico
+; 启用最终用户许可协议页面（UTF-8 BOM 编码）
+LicenseFile=EULA.txt
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
+; 使用仓库受控的官方简体中文语言包（兼容 Inno Setup 6.5.0+）
+Name: "chinesesimplified"; MessagesFile: "Languages\ChineseSimplified.isl"
 
 [Files]
 Source: "XRQuote.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -46,6 +49,9 @@ Source: "{#PayloadDir}\App\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 
 ; 2. 安装共享默认种子模板（供首次启动按需播种至共享目录，不覆盖用户修改）
 Source: "{#PayloadDir}\Defaults\*"; DestDir: "{app}\data\defaults"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+; 3. 随包附带微软官方 WebView2 Evergreen Bootstrapper（仅释放到临时目录供安装期按需调用）
+Source: "deps\MicrosoftEdgeWebView2Bootstrapper.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Code]
 // 检测 .NET Framework 4.8 是否已安装 (Release >= 528040)
@@ -200,6 +206,49 @@ begin
   end;
 end;
 
+// 检测并按需引导安装 Microsoft Edge WebView2 Runtime
+procedure EnsureWebView2Runtime();
+var
+  installerPath: String;
+  resultCode: Integer;
+  errCode: Integer;
+begin
+  // 若已安装则直接返回
+  if IsWebView2Installed() then
+    Exit;
+
+  // 提取随包附带的微软官方在线引导程序至临时目录
+  try
+    ExtractTemporaryFile('MicrosoftEdgeWebView2Bootstrapper.exe');
+  except
+    // 若安装包未附带引导程序，则在下面回退为提示用户自行下载
+  end;
+
+  installerPath := ExpandConstant('{tmp}\MicrosoftEdgeWebView2Bootstrapper.exe');
+  if FileExists(installerPath) then
+  begin
+    // 向用户说明即将静默联网补装运行环境
+    if MsgBox('检测到当前系统缺少 Microsoft Edge WebView2 Runtime（插件界面必需组件）。是否立即联网静默安装？', mbConfirmation, MB_YESNO) = IDYES then
+    begin
+      if Exec(installerPath, '/silent /install', '', SW_SHOW, ewWaitUntilTerminated, resultCode) and (resultCode = 0) then
+      begin
+        // 安装成功或复核通过后直接返回
+        if IsWebView2Installed() then
+          Exit;
+      end;
+      // 静默补装失败或取消时给出明确手动下载指引
+      MsgBox('WebView2 Runtime 自动安装未完成，请手动访问微软官网下载安装后再启动 Excel 使用本插件。', mbInformation, MB_OK);
+      ShellExec('open', 'https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, errCode);
+    end;
+  end
+  else
+  begin
+    // 无内置引导器时直接打开官方下载页提示用户手动安装
+    MsgBox('提示：当前系统未检测到 Microsoft Edge WebView2 Runtime。安装完成后请安装 WebView2 Runtime，否则插件界面无法正常显示。', mbInformation, MB_OK);
+    ShellExec('open', 'https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, errCode);
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 begin
   Result := True;
@@ -220,16 +269,15 @@ begin
     end;
   end;
 
-  if not IsWebView2Installed() then
-  begin
-    MsgBox('提示：当前系统未检测到 Microsoft Edge WebView2 Runtime。安装完成后请安装 WebView2 Runtime，否则插件界面无法正常显示。', mbInformation, MB_OK);
-  end;
+  // 在向导初始化完成后再触发 WebView2 补装检查，确保临时文件可正常解压
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    // 按需静默补装 WebView2 Runtime 运行环境
+    EnsureWebView2Runtime();
     RegisterExcelVersionAddin('16.0');
     RegisterExcelVersionAddin('15.0');
     RegisterExcelVersionAddin('14.0');

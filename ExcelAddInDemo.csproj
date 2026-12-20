@@ -9,6 +9,14 @@
     <LangVersion>10.0</LangVersion>
     <!-- 设置生成的程序集文件名称 -->
     <AssemblyName>XingRenQuote</AssemblyName>
+    <!-- 统一发行版本号与程序集元数据（可由构建脚本 -p: 参数覆盖） -->
+    <Version>1.0.2</Version>
+    <AssemblyVersion>1.0.2.0</AssemblyVersion>
+    <FileVersion>1.0.2.0</FileVersion>
+    <!-- 写入产品、公司与版权信息，便于文件属性与授权遥测追踪 -->
+    <Product>XR成套报价</Product>
+    <Company>XingRen</Company>
+    <Copyright>Copyright © 2026 XingRen</Copyright>
     <!-- 开启隐式全局引用 -->
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- 开启空值警告检查 -->
@@ -269,6 +277,10 @@
     </None>
     <!-- 自动将跨表查找前端 Vue 3 页面复制至构建输出路径中 -->
     <None Include="Resources\cross_sheet_find.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 自动将母排铜排计算前端 Vue 3 页面复制至构建输出路径中 -->
+    <None Include="Resources\copper_busbar_calc.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <!-- 自动将 JSON 配置文件复制至构建输出路径中 -->

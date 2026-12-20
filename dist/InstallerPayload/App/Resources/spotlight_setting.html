@@ -364,7 +364,7 @@
             </div>
           </div>
           <!-- 自定义拾色器 -->
-          <el-color-picker v-model="form.colorHex" size="default" @change="onColorPickerChange" />
+          <el-color-picker v-model="form.colorHex" size="default" @change="onColorPickerChange" ></el-color-picker>
         </div>
       </div>
 
@@ -381,7 +381,7 @@
             :max="80" 
             :step="1" 
             @input="onOpacityChange" 
-          />
+          ></el-slider>
           <div class="slider-val-badge">{{ displayOpacity }}%</div>
         </div>
       </div>
@@ -393,7 +393,7 @@
             <div class="switch-title">镂空当前活动单元格</div>
             <div class="switch-sub">开启后，正在编辑的单元格中心不覆盖颜色，避免遮挡光标与文字</div>
           </div>
-          <el-switch v-model="form.excludeActiveCell" @change="onExcludeCellChange" />
+          <el-switch v-model="form.excludeActiveCell" @change="onExcludeCellChange" ></el-switch>
         </div>
       </div>
     </div>

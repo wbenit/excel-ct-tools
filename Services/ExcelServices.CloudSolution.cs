@@ -976,12 +976,9 @@ namespace ExcelAddInDemo
                 SchemeName = "KYN28-12 PT柜(630A)",
                 CabinetModel = "", // 对齐图2图3：箱柜型号留空
                 Dimensions = "",   // 对齐图2图3：箱柜尺寸留空
-                ThumbnailUrl = "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&q=80",
-                DrawingUrls = new List<string>
-                {
-                    "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1200&q=80",
-                    "https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=1200&q=80"
-                },
+                // 正式发行不引用外网演示图，留空由前端占位展示
+                ThumbnailUrl = "",
+                DrawingUrls = new List<string>(),
                 Description = "KYN28-12型户内金属铠装移开式开关设备，适用于3.6~12kV三相交流50Hz单母线及单母线分段系统，主要用于PT电压测量与母线避雷保护。",
                 CategoryId = "cat_high_voltage",
                 CategoryName = "高压开关柜方案",
@@ -1031,11 +1028,9 @@ namespace ExcelAddInDemo
                 SchemeName = "MNS 低压主进线柜(2000A/3P)",
                 CabinetModel = "MNS",
                 Dimensions = "800*1000*2200",
-                ThumbnailUrl = "https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=500&q=80",
-                DrawingUrls = new List<string>
-                {
-                    "https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=1200&q=80"
-                },
+                // 正式发行不引用外网演示图，留空由前端占位展示
+                ThumbnailUrl = "",
+                DrawingUrls = new List<string>(),
                 Description = "低压抽出式开关柜进线单元，配置智能型框架万能断路器，支持双电源机械互锁与电气联锁保护。",
                 CategoryId = "cat_low_voltage",
                 CategoryName = "低压进线方案",
@@ -1063,11 +1058,9 @@ namespace ExcelAddInDemo
                 SchemeName = "双电源自投自复控制二次原理方案",
                 CabinetModel = "通用控制箱/柜",
                 Dimensions = "标准门板开孔",
-                ThumbnailUrl = "https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=500&q=80",
-                DrawingUrls = new List<string>
-                {
-                    "https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=1200&q=80"
-                },
+                // 正式发行不引用外网演示图，留空由前端占位展示
+                ThumbnailUrl = "",
+                DrawingUrls = new List<string>(),
                 Description = "典型双路市电自投自复二次控制原理回路，带常用/备用状态指示灯、手动/自动旋钮与故障蜂鸣报警。",
                 CategoryId = "cat_secondary_control",
                 CategoryName = "二次控制方案",
@@ -1095,11 +1088,9 @@ namespace ExcelAddInDemo
                 SchemeName = "企业标杆楼层动力照明配电箱(AL-1)",
                 CabinetModel = "PZ30",
                 Dimensions = "600*800*180",
-                ThumbnailUrl = "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&q=80",
-                DrawingUrls = new List<string>
-                {
-                    "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1200&q=80"
-                },
+                // 正式发行不引用外网演示图，留空由前端占位展示
+                ThumbnailUrl = "",
+                DrawingUrls = new List<string>(),
                 Description = "办公楼层照明动力一体化配电箱，进线配置小型断路器总开关及浪涌，分路配微型断路器与漏保。",
                 CategoryId = "cat_lighting_box",
                 CategoryName = "配电箱方案",

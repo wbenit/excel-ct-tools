@@ -1,0 +1,49 @@
+{
+  "categories": [
+    {
+      "name": "\u9632\u62A4\u7B49\u7EA7",
+      "color": "#E6A23C",
+      "keywords": [
+        "IP65",
+        "IP54",
+        "IP66",
+        "IP67",
+        "IP55"
+      ],
+      "regexPatterns": [
+        "IP\\s*\\d\u002B"
+      ]
+    },
+    {
+      "name": "\u5B89\u88C5\u65B9\u5F0F",
+      "color": "#409EFF",
+      "keywords": [
+        "\u6697\u88C5",
+        "\u6237\u5916",
+        "\u5D4C\u5899",
+        "\u5D4C\u5165"
+      ],
+      "regexPatterns": []
+    },
+    {
+      "name": "\u6750\u8D28\u4E0E\u9632\u62A4",
+      "color": "#F56C6C",
+      "keywords": [
+        "\u9632\u7206",
+        "\u9632\u8150",
+        "304",
+        "\u4E0D\u9508\u94A2"
+      ],
+      "regexPatterns": []
+    },
+    {
+      "name": "\u7279\u6B8A\u5668\u4EF6",
+      "color": "#009688",
+      "keywords": [
+        "\u5206\u52B1",
+        "\u5207\u9664"
+      ],
+      "regexPatterns": []
+    }
+  ]
+}

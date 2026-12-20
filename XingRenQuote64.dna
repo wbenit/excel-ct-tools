@@ -6,6 +6,8 @@
   <!-- 强制指示 ExcelDnaPack 将所有依赖的第三方 DLL 打包压入 -packed.xll 中 -->
   <Reference Path="Microsoft.Web.WebView2.WinForms.dll" Pack="true" />
   <Reference Path="Microsoft.Web.WebView2.Core.dll" Pack="true" />
+  <!-- 打包微信扫码支付二维码生成纯托管库，避免客户机缺失 DLL 报错 -->
+  <Reference Path="QRCoder.dll" Pack="true" />
   <Reference Path="System.Text.Json.dll" Pack="true" />
   <Reference Path="Microsoft.Bcl.AsyncInterfaces.dll" Pack="true" />
   <Reference Path="System.Text.Encodings.Web.dll" Pack="true" />

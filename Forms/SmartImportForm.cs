@@ -102,7 +102,7 @@ namespace ExcelAddInDemo.Forms
                 }
 
                 // 寻找 smart_import.html 模板文件物理路径
-                string htmlPath = FindHtmlResourcePath("smart_import.html");
+                string htmlPath = Tool.ResolveHtmlResourcePath("smart_import.html");
                 if (File.Exists(htmlPath))
                 {
                     // 提取模板所在的真实文件夹物理路径
@@ -372,30 +372,6 @@ namespace ExcelAddInDemo.Forms
             {
                 LogHelper.WriteLog($"[SmartImportForm] OnWebMessageReceived 异常: {ex.Message}");
             }
-        }
-
-        /// <summary>
-        /// 检索 HTML 页面资源物理路径
-        /// </summary>
-        private static string FindHtmlResourcePath(string fileName)
-        {
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string appDir = Tool.GetAppDirectory();
-
-            string[] paths = new string[]
-            {
-                Path.Combine(appDir, "Resources", fileName),
-                Path.Combine(baseDir, "Resources", fileName),
-                Path.Combine(appDir, "publish", "Resources", fileName),
-                Path.Combine(baseDir, "publish", "Resources", fileName)
-            };
-
-            foreach (var p in paths)
-            {
-                if (File.Exists(p)) return p;
-            }
-
-            return paths[0];
         }
 
         /// <summary>

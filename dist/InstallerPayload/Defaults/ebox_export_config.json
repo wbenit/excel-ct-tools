@@ -3,6 +3,7 @@
   "HolePitch": 70.0,
   "RowPitch": 70.0,
   "GroupPitch": 70.0,
+  "BigHoleClearance": 50.0,
   "SideMargin": 90.0,
   "TopMargin": 150.0,
   "BoxGap": 300.0,
@@ -17,7 +18,7 @@
   "DimLayerName": "6尺寸标标注层",
   "ModelTextLayerName": "壳体",
   "IdTextLayerName": "1",
-  "CustomHoleDwgDir": "D:\\CAD_Lib\\CustomHoles",
+  "CustomHoleDwgDir": "E:\\BaiduNetdiskWorkspace\\BaseData\\开孔",
   "SmFilePath": "E:\\BaiduNetdiskWorkspace\\BaseData\\图集\\说明\\说明.dwg",
   "GroupDefinitions": {
     "圆2": [
@@ -35,14 +36,17 @@
       "3"
     ],
     "圆7": [
-      "2",
-      "2",
-      "3"
+      "L3",
+      "4"
     ],
     "圆9": [
       "1",
       "4",
       "4"
+    ],
+    "KAAAV": [
+      "4",
+      "L1"
     ]
   },
   "RoundHoleNames": [
@@ -51,9 +55,8 @@
     "旋钮",
     "蜂鸣器",
     "信号灯",
-    "转换开关",
     "急停",
-    "钥匙开关"
+    "电位器"
   ],
   "OnlyOnce": false,
   "DrawSideViewWithDoor": true,

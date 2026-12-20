@@ -123,7 +123,7 @@ namespace ExcelAddInDemo.Forms
                 _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
                 // 多路径智能检索 HTML 模板资源路径 (规则 4)
-                string htmlPath = FindHtmlResourcePath("total_price_adjust.html");
+                string htmlPath = Tool.ResolveHtmlResourcePath("total_price_adjust.html");
 
                 // 若资源文件存在则导航加载
                 if (File.Exists(htmlPath))
@@ -140,40 +140,6 @@ namespace ExcelAddInDemo.Forms
                 LogHelper.WriteLog($"[TotalPriceAdjustForm] 初始化 WebView2 发生异常: {ex.Message}");
                 MessageBox.Show($"初始化 WebView2 发生异常: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-        }
-
-        /// <summary>
-        /// 多重备用路径检索指定名称的 HTML 资源文件物理全路径
-        /// </summary>
-        private string FindHtmlResourcePath(string fileName)
-        {
-            // 获取应用程序域基础基准目录
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            // 获取当前插件程序集实际物理加载目录 (兼容 XLL/DLL)
-            string appDir = Tool.GetAppDirectory();
-
-            // 候选路径 1: 优先从插件真实物理目录下的 Resources 目录查找
-            string path1 = Path.Combine(appDir, "Resources", fileName);
-            if (File.Exists(path1)) return path1;
-
-            // 候选路径 2: 应用程序基准目录下的 Resources 目录查找
-            string path2 = Path.Combine(baseDir, "Resources", fileName);
-            if (File.Exists(path2)) return path2;
-
-            // 候选路径 3: 插件物理目录下的发布目录 publish/Resources
-            string path3 = Path.Combine(appDir, "publish", "Resources", fileName);
-            if (File.Exists(path3)) return path3;
-
-            // 候选路径 4: 从插件物理目录向上一级回退至源码根目录的 Resources (针对开发调试环境)
-            string path4 = Path.Combine(appDir, "..", "..", "Resources", fileName);
-            if (File.Exists(path4)) return path4;
-
-            // 候选路径 5: 从基准目录向上一级回退至源码 Resources
-            string path5 = Path.Combine(baseDir, "..", "..", "Resources", fileName);
-            if (File.Exists(path5)) return path5;
-
-            // 默认回退第一候选路径
-            return path1;
         }
 
         /// <summary>

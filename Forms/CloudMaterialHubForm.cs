@@ -134,7 +134,7 @@ namespace ExcelAddInDemo.Forms
                 }
 
                 // 寻找目标 HTML 资源文件路径 (多层级自适应检索防缺失)
-                string htmlPath = FindHtmlResourcePath();
+                string htmlPath = Tool.ResolveHtmlResourcePath("cloud_material_hub.html");
 
                 // 导航至目标 HTML 资源
                 if (!string.IsNullOrEmpty(htmlPath) && File.Exists(htmlPath))
@@ -153,35 +153,6 @@ namespace ExcelAddInDemo.Forms
                 // 提示初始化失败
                 MessageBox.Show($"初始化 WebView2 控件失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-        }
-
-        /// <summary>
-        /// 多候选自适应检索 cloud_material_hub.html 物理路径
-        /// </summary>
-        private string FindHtmlResourcePath()
-        {
-            string appDir = Tool.GetAppDirectory();
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-            // 配置多级备选路径集 --避免调试与发布环境物理路径差异--
-            string[] candidatePaths = new string[]
-            {
-                Path.Combine(appDir, "Resources", "cloud_material_hub.html"),
-                Path.Combine(baseDir, "Resources", "cloud_material_hub.html"),
-                Path.Combine(baseDir, "publish", "Resources", "cloud_material_hub.html"),
-                Path.Combine(baseDir, "..", "Resources", "cloud_material_hub.html"),
-                Path.Combine(Directory.GetCurrentDirectory(), "Resources", "cloud_material_hub.html")
-            };
-
-            foreach (string path in candidatePaths)
-            {
-                if (File.Exists(path))
-                {
-                    return path;
-                }
-            }
-
-            return Path.Combine(baseDir, "Resources", "cloud_material_hub.html");
         }
 
         /// <summary>

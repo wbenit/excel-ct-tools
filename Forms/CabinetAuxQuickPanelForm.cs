@@ -148,7 +148,7 @@ namespace ExcelAddInDemo.Forms
                 _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
                 // 定位 HTML 资源物理路径并建立虚拟主机安全映射
-                string htmlPath = ResolveHtmlResourcePath("cabinet_aux_quick_panel.html");
+                string htmlPath = Tool.ResolveHtmlResourcePath("cabinet_aux_quick_panel.html");
                 if (!string.IsNullOrEmpty(htmlPath) && File.Exists(htmlPath))
                 {
                     string resDir = Path.GetDirectoryName(htmlPath)!;
@@ -171,31 +171,6 @@ namespace ExcelAddInDemo.Forms
                 LogHelper.WriteLog($"[CabinetAuxQuickPanelForm] 初始化 WebView2 异常: {ex.Message}");
                 MessageBox.Show($"初始化当前箱柜填写窗口异常: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-        }
-
-        /// <summary>
-        /// 定位 Resources 目录下的指定 HTML 文件路径
-        /// </summary>
-        private static string ResolveHtmlResourcePath(string fileName)
-        {
-            // 按运行目录与发布目录候选顺序探测
-            string appDir = Tool.GetAppDirectory();
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] candidates = new[]
-            {
-                Path.Combine(appDir, "Resources", fileName),
-                Path.Combine(baseDir, "Resources", fileName),
-                Path.Combine(baseDir, "..", "Resources", fileName),
-                Path.Combine(baseDir, "publish", "Resources", fileName),
-                Path.Combine(System.Windows.Forms.Application.StartupPath, "Resources", fileName)
-            };
-
-            // 返回首个存在的物理文件
-            foreach (string candidate in candidates)
-            {
-                if (File.Exists(candidate)) return candidate;
-            }
-            return string.Empty;
         }
 
         /// <summary>

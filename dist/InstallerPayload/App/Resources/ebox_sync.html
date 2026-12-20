@@ -402,7 +402,7 @@
               active-text="允许覆盖同序号箱柜"
               inactive-text="不覆盖(遇重报错)"
               style="--el-switch-on-color: #009688;"
-            />
+            ></el-switch>
             <el-tooltip
               content="开启后，若云端已存在相同序号（如 1-9）的箱柜，将更新其数据；关闭时若遇重复序号将拒绝导入。"
               placement="top"
@@ -430,7 +430,7 @@
                 :key="cat"
                 :label="cat"
                 :value="cat"
-              />
+              ></el-option>
             </el-select>
           </div>
 
@@ -444,7 +444,7 @@
               size="small"
               controls-position="right"
               style="width: 86px;"
-            />
+            ></el-input-number>
             <el-tooltip
               :content="maxProduceOrder > 0 ? `当前云端项目已有最大生产批次为第 ${maxProduceOrder} 批，已自动默认设为第 ${maxProduceOrder + 1} 批` : '云端项目尚无历史生产批次，默认第 1 批'"
               placement="top"

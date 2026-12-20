@@ -233,11 +233,8 @@ namespace ExcelAddInDemo
     /// </summary>
     public class ProjectSettings
     {
-        // 候选的工程单体 JSON 搜索目录列表 (支持相对路径与绝对路径，可随时自定义增减)
-        public System.Collections.Generic.List<string> ProjectJsonDirectories { get; set; } = new System.Collections.Generic.List<string>
-        {
-            @"E:\x项目文件\projectJsonFile"
-        };
+        // 候选的工程单体 JSON 搜索目录列表 (默认留空，杜绝残留开发机绝对路径)
+        public System.Collections.Generic.List<string> ProjectJsonDirectories { get; set; } = new System.Collections.Generic.List<string>();
     }
 
     /// <summary>

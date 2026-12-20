@@ -144,7 +144,7 @@ namespace ExcelAddInDemo.Forms
             _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
             // 探测前端 HTML 资源文件路径
-            string htmlPath = LocateHtmlResource("quotation_check.html");
+            string htmlPath = Tool.ResolveHtmlResourcePath("quotation_check.html");
             if (File.Exists(htmlPath))
             {
                 // 以本地 File 协议导航进入前端界面
@@ -345,26 +345,5 @@ namespace ExcelAddInDemo.Forms
             }
         }
 
-        /// <summary>
-        /// 多级检索前端 HTML 资源文件的物理路径
-        /// </summary>
-        private static string LocateHtmlResource(string fileName)
-        {
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] probePaths = new[]
-            {
-                Path.Combine(baseDir, "Resources", fileName),
-                Path.Combine(baseDir, "publish", "Resources", fileName),
-                Path.Combine(baseDir, fileName),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "Resources", fileName)
-            };
-
-            foreach (var path in probePaths)
-            {
-                if (File.Exists(path)) return Path.GetFullPath(path);
-            }
-
-            return Path.Combine(baseDir, "Resources", fileName);
-        }
     }
 }

@@ -139,9 +139,7 @@ namespace ExcelAddInDemo.Forms
                     Path.Combine(Application.StartupPath, "Resources", "cabinet_batch_price.html"),
                     Path.Combine(Application.StartupPath, "cabinet_batch_price.html"),
                     Path.Combine(Tool.GetAppDirectory(), "Resources", "cabinet_batch_price.html"),
-                    Path.Combine(Tool.GetAppDirectory(), "cabinet_batch_price.html"),
-                    @"d:\code\excel-ct-tools\Resources\cabinet_batch_price.html",
-                    @"d:\code\excel-ct-tools\publish\Resources\cabinet_batch_price.html"
+                    Path.Combine(Tool.GetAppDirectory(), "cabinet_batch_price.html")
                 };
 
                 string htmlPath = string.Empty;
