@@ -1124,14 +1124,14 @@ namespace ExcelAddInDemo
                 return false;
             }
 
-            // 1. 【元器件数据管理】写死输出：名称 C，最小电流 F，极数 G，脱扣 H
+            // 1. 【元器件数据管理】写死输出：名称 C，最小电流 G，极数 I，脱扣 J (D 列为系列，H 列为壳架电流)
             if (string.Equals(sheetName, Models.ComponentManageDefaults.DefaultSheetName, StringComparison.OrdinalIgnoreCase))
             {
                 sheetTypeLabel = "元器件数据管理";
                 colCat = "C";    // --硬编码-- 元器件数据管理名称列 C
-                colMinCur = "F"; // --硬编码-- 元器件数据管理最小电流列 F
-                colPole = "G";   // --硬编码-- 元器件数据管理极数列 G
-                colTrip = "H";   // --硬编码-- 元器件数据管理脱扣列 H
+                colMinCur = "G"; // --硬编码-- 元器件数据管理最小电流列 G
+                colPole = "I";   // --硬编码-- 元器件数据管理极数列 I
+                colTrip = "J";   // --硬编码-- 元器件数据管理脱扣列 J
                 return true;
             }
 

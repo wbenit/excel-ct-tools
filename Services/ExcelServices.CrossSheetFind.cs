@@ -119,6 +119,8 @@ namespace ExcelAddInDemo
             {
                 // 使用统一非模态单例调度器打开窗口
                 ShowModelessForm(ref _crossSheetFindForm, () => new CrossSheetFindForm());
+                // 若窗体处于迷你悬浮条模式，再次从入口唤起时自动还原
+                _crossSheetFindForm?.RestoreFromMiniMode();
             }
             catch (Exception ex)
             {

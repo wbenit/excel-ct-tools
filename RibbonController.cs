@@ -123,6 +123,10 @@ namespace ExcelAddInDemo
             <button id='btnEnterprise' label='企业设置' image='OrganizationChartLayoutStandard' onAction='OnMenuAction' />
             <!-- 我的资料按钮 (使用标准个人资料名片图标) -->
             <button id='btnProfile' label='我的资料' image='GroupPersonalInfo' onAction='OnMenuAction' />
+            <!-- 分割线 -->
+            <menuSeparator id='sepAccountAbout' />
+            <!-- 关于与更新入口 (免授权放行) -->
+            <button id='btnMenuAboutUpdate' label='关于与更新' image='SortUp' screentip='关于与更新' supertip='查看 XR成套报价/XR三箱/XR电气 本机与最新版本、更新日志与官方平台入口' onAction='OnMenuAction' />
           </menu>
         </group>
         <!-- “我的项目” 功能分组 -->
@@ -421,6 +425,17 @@ namespace ExcelAddInDemo
           <!-- 设置按钮 (使用标准应用程序选项齿轮图标 ApplicationOptionsDialog，彻底解决大图标空白) -->
           <button id='btnSettings' label='设置' image='ApplicationOptionsDialog' size='large' onAction='OnMenuAction' />
         </group>
+        <!-- 鑫壬平台 功能分组（3 个云端平台直达 + 版本更新红点入口，全部免授权放行） -->
+        <group id='grpXingRenPlatforms' label='鑫壬平台'>
+          <!-- 无代码平台直达按钮 -->
+          <button id='btnPlatformService' label='无代码平台' image='ServerProperties' size='large' screentip='鑫壬服务 · 无代码平台' supertip='在默认浏览器中打开无代码平台（DIY 表单、微页面、一物一码与生产流转）' onAction='OnMenuAction' />
+          <!-- 鑫壬商城直达按钮 -->
+          <button id='btnPlatformMall' label='鑫壬商城' image='AccountingFormat' size='large' screentip='鑫壬商城 · 工业电气商城' supertip='在默认浏览器中打开鑫壬商城（WMS 实时库存镜像、型号分词检索）' onAction='OnMenuAction' />
+          <!-- 电气共享平台直达按钮 -->
+          <button id='btnPlatformFlat' label='电气共享平台' image='WebPagePreview' size='large' screentip='电气共享平台 · 工程协同网络' supertip='在默认浏览器中打开电气共享平台（设计/接线/调试任务发包与结算）' onAction='OnMenuAction' />
+          <!-- 版本更新与生态中心按钮（有新版时动态高亮文案） -->
+          <button id='btnEcosystemUpdate' getLabel='GetEcosystemUpdateLabel' image='SortUp' size='large' screentip='版本更新与鑫壬生态' supertip='查看全部 3 款插件的本机与最新版本、更新说明、下载更新及平台二维码' onAction='OnMenuAction' />
+        </group>
       </tab>
     </tabs>
   </ribbon>
@@ -608,12 +623,46 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// Ribbon 下拉菜单及菜单按钮通用响应回调
+        /// 动态获取 Ribbon 右侧「版本更新」按钮文案（检测到未跳过新版时高亮提示）
+        /// </summary>
+        public string GetEcosystemUpdateLabel(IRibbonControl control)
+        {
+            // 有新版本时显示醒目红点与版本号，否则显示常规文案
+            return ExcelServices.HasPendingPluginUpdate && !string.IsNullOrWhiteSpace(ExcelServices.PendingUpdateVersion)
+                ? $"● 发现新版 v{ExcelServices.PendingUpdateVersion}"
+                : "版本更新";
+        }
+
+        /// <summary>
+        /// 统一处理所有菜单按钮点击事件分发
         /// </summary>
         public void OnMenuAction(IRibbonControl control)
         {
             // 读取触发响应的控件唯一标识 ID，按具体按钮记录中文名称（避免全部归为 OnMenuAction）
             string controlId = control.Id;
+
+            // 鑫壬平台与版本更新入口全部免登录、免授权放行
+            if (controlId == "btnPlatformService")
+            {
+                ExcelServices.OpenEcosystemPlatform("xingren_service");
+                return;
+            }
+            if (controlId == "btnPlatformMall")
+            {
+                ExcelServices.OpenEcosystemPlatform("xingren_mall");
+                return;
+            }
+            if (controlId == "btnPlatformFlat")
+            {
+                ExcelServices.OpenEcosystemPlatform("ele_flat");
+                return;
+            }
+            if (controlId == "btnEcosystemUpdate" || controlId == "btnMenuAboutUpdate")
+            {
+                ExcelServices.ShowAboutEcosystemDialog(startupToastMode: false);
+                return;
+            }
+
             if (!Auth.PluginAuthService.Instance.EnsureAuthorized(controlId, ResolveMenuLabel(controlId))) return;
 
             // 响应“新建箱柜”按钮指令
@@ -1303,6 +1352,11 @@ namespace ExcelAddInDemo
                 "btnComponentParamMatch" => "图纸参数匹配",
                 "btnCrossSheetFind" => "跨表查找",
                 "btnSettings" => "插件设置",
+                "btnMenuAboutUpdate" => "关于与更新",
+                "btnPlatformService" => "无代码平台",
+                "btnPlatformMall" => "鑫壬商城",
+                "btnPlatformFlat" => "电气共享平台",
+                "btnEcosystemUpdate" => "版本更新",
                 _ => controlId
             };
         }

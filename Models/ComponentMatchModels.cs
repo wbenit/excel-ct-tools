@@ -176,6 +176,10 @@ namespace ExcelAddInDemo.Models
         [JsonPropertyName("name")]
         public string? Name { get; set; }
 
+        // 产品系列 (如: NM1, NSX, iC65 等)
+        [JsonPropertyName("series")]
+        public string? Series { get; set; }
+
         // 规格型号 (如: iC65N 3P C32A, OTM32F4C12D380C)
         [JsonPropertyName("model")]
         public string? Model { get; set; }

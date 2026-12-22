@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,17 +31,10 @@ namespace ExcelAddInDemo.Forms
         // 上次浏览文件或文件夹的默认起始目录
         private string _lastBrowseDir = string.Empty;
 
-        // Windows 原生拖拽窗口 API 导入
-        [DllImport("user32.dll")]
-        private static extern bool ReleaseCapture();
+        // 通用迷你悬浮条辅助器（隐藏任务栏并随动 Excel）
+        private readonly MiniWindowHelper _miniHelper;
 
-        // Windows 原生消息投递 API 导入
-        [DllImport("user32.dll")]
-        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-
-        // Win32 标题栏拖动及无边框缩放常量 --硬编码: Win32 窗口消息与命中测试常量--
-        private const int WM_NCLBUTTONDOWN = 0xA1;
-        private const int HTCAPTION = 0x2;
+        // Win32 无边框缩放命中测试常量 --硬编码: Win32 窗口消息与命中测试常量--
         private const int WM_NCHITTEST = 0x84;
         private const int HTLEFT = 10;
         private const int HTRIGHT = 11;
@@ -74,6 +66,8 @@ namespace ExcelAddInDemo.Forms
             InitializeFormProperties();
             // 挂载 WebView2 并绑定生命周期事件
             InitializeWebViewControl();
+            // 绑定通用 160x30px 迷你悬浮条辅助器（须在窗体属性初始化后执行）
+            _miniHelper = new MiniWindowHelper(this, _webView);
         }
 
         /// <summary>
@@ -91,10 +85,11 @@ namespace ExcelAddInDemo.Forms
             this.StartPosition = FormStartPosition.CenterScreen;
             // 无边框现代样式
             this.FormBorderStyle = FormBorderStyle.None;
-            // 允许缩放及最大化还原
+            // 允许最大化还原；禁用原生最小化与任务栏独立图标，统一走迷你悬浮条
             this.MaximizeBox = true;
-            this.MinimizeBox = true;
-            // 默认不强制置顶，避免遮挡 Excel，可在界面右上角按需切换置顶
+            this.MinimizeBox = false;
+            this.ShowInTaskbar = false;
+            // 默认不强制置顶，依托 Excel Owner 保持在 Excel 之上
             this.TopMost = false;
             // 设置底色防止白屏闪烁
             this.BackColor = Color.White;
@@ -121,7 +116,8 @@ namespace ExcelAddInDemo.Forms
         /// </summary>
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_NCHITTEST && this.WindowState == FormWindowState.Normal)
+            // 迷你悬浮条模式下跳过边缘缩放命中测试，避免拦截拖动及还原/关闭按钮点击
+            if (m.Msg == WM_NCHITTEST && this.WindowState == FormWindowState.Normal && (_miniHelper == null || !_miniHelper.IsMiniMode))
             {
                 base.WndProc(ref m);
                 // 解析屏幕坐标并转换为窗体客户区坐标
@@ -295,21 +291,17 @@ namespace ExcelAddInDemo.Forms
                         }
                         break;
 
-                    case "toggleTopMost":
-                        // 切换窗口置顶状态
-                        bool topMost = root.TryGetProperty("topMost", out var tmProp) && tmProp.GetBoolean();
-                        SafeInvoke(() => { this.TopMost = topMost; });
-                        break;
-
                     case "minimizeWindow":
-                        // 最小化窗口
-                        SafeInvoke(() => { this.WindowState = FormWindowState.Minimized; });
+                    case "minimize":
+                        // 最小化窗口（切换为与其他窗口一致的可拖动 160x30px 迷你悬浮条）
+                        _miniHelper.EnterMiniMode();
                         break;
 
                     case "toggleMaximize":
-                        // 切换最大化与正常窗口状态
+                        // 切换最大化与正常窗口状态（迷你模式下忽略最大化请求）
                         SafeInvoke(() =>
                         {
+                            if (_miniHelper.IsMiniMode) return;
                             this.WindowState = this.WindowState == FormWindowState.Maximized
                                 ? FormWindowState.Normal
                                 : FormWindowState.Maximized;
@@ -318,13 +310,12 @@ namespace ExcelAddInDemo.Forms
                         break;
 
                     case "dragWindow":
-                        // 无边框标题栏拖拽移动
+                        // 无边框标题栏拖拽移动（交由迷你辅助器统一处理正常态与迷你态拖拽）
                         SafeInvoke(() =>
                         {
                             if (this.WindowState == FormWindowState.Normal)
                             {
-                                ReleaseCapture();
-                                SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+                                _miniHelper.HandleDragWindow();
                             }
                         });
                         break;
@@ -357,8 +348,7 @@ namespace ExcelAddInDemo.Forms
                     PostMessageSafe("initData", new
                     {
                         prefs = prefs,
-                        workbooks = opened,
-                        topMost = this.TopMost
+                        workbooks = opened
                     });
                 });
             });
@@ -647,6 +637,18 @@ namespace ExcelAddInDemo.Forms
                 }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 若当前处于迷你悬浮条模式，则展开还原至正常窗口尺寸
+        /// </summary>
+        public void RestoreFromMiniMode()
+        {
+            // 仅在迷你模式下触发还原，避免干扰正常或最大化窗口状态
+            if (_miniHelper.IsMiniMode)
+            {
+                _miniHelper.ExitMiniMode();
+            }
         }
 
         /// <summary>

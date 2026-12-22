@@ -74,6 +74,10 @@
     <None Include="Resources\plugin_pay.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 自动将关于与更新（鑫壬生态）前端 Vue 3 页面复制至构建输出路径中 -->
+    <None Include="Resources\about_ecosystem.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- 自动将企业设置前端 Vue 3 页面复制至构建输出路径中 -->
     <None Include="Resources\enterprise_settings.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

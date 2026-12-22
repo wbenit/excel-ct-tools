@@ -39,6 +39,9 @@ namespace ExcelAddInDemo
                     // 启动聚光灯服务 (内部已具备工作簿就绪判断，未就绪时自动静默)
                     ExcelServices.EnableSpotlight();
                 }
+
+                // 延迟异步静默检查三端插件版本（网络异常不打扰启动）
+                ExcelServices.StartBackgroundVersionCheckAsync();
             });
         }
 

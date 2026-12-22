@@ -65,13 +65,15 @@ namespace ExcelAddInDemo
                 if (string.Equals(Convert.ToString(sh.Name), sheetName, StringComparison.OrdinalIgnoreCase))
                 {
                     sh.Activate();
-                    // 若旧工作表第 7 列(G)不是壳架电流(A)或第 10 列(J)不是 Ics，自动刷新为最新 15 列表头避免列错位
+                    // 若旧工作表第 4 列(D)不是系列、第 8 列(H)不是壳架电流(A)或第 11 列(K)不是 Ics，自动刷新为最新 16 列表头避免列错位
+                    string? seriesColHeader = Convert.ToString(sh.Cells[1, _manageColCfg.SeriesCol].Value2);
                     string? frameColHeader = Convert.ToString(sh.Cells[1, _manageColCfg.FrameCurrentCol].Value2);
                     string? icsColHeader = Convert.ToString(sh.Cells[1, _manageColCfg.IcsCol].Value2);
-                    if (!string.Equals(frameColHeader?.Trim(), "壳架电流(A)", StringComparison.OrdinalIgnoreCase)
+                    if (!string.Equals(seriesColHeader?.Trim(), "系列", StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(frameColHeader?.Trim(), "壳架电流(A)", StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(icsColHeader?.Trim(), "Ics", StringComparison.OrdinalIgnoreCase))
                     {
-                        // 重写 15 列标准表头与列宽
+                        // 重写 16 列标准表头与列宽
                         WriteComponentManageHeaders(sh);
                     }
                     return sh;
@@ -105,28 +107,30 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 写入【元器件数据管理】工作表 14 列标准表头并设置主题样式与默认列宽
+        /// 写入【元器件数据管理】工作表 16 列标准表头并设置主题样式与默认列宽
         /// </summary>
         /// <param name="sheet">目标 Worksheet COM 实例</param>
         private static void WriteComponentManageHeaders(dynamic sheet)
         {
-            // 一次性构造 15 列表头二维数组 (A1:O1)
+            // 一次性构造 16 列表头二维数组 (A1:P1)
             object[,] headers = new object[1, _manageColCfg.TotalColumns];
             headers[0, _manageColCfg.IdCol - 1] = "系统ID";
             headers[0, _manageColCfg.BrandCol - 1] = "品牌";
             headers[0, _manageColCfg.NameCol - 1] = "元器件名称";
+            // 第 4 列(D)写入产品系列表头
+            headers[0, _manageColCfg.SeriesCol - 1] = "系列";
             headers[0, _manageColCfg.ModelCol - 1] = "规格型号";
             headers[0, _manageColCfg.PriceCol - 1] = "参考单价(元)";
             headers[0, _manageColCfg.CurrentCol - 1] = "额定电流(A)";
-            // 第 7 列(G)写入壳架电流表头
+            // 第 8 列(H)写入壳架电流表头
             headers[0, _manageColCfg.FrameCurrentCol - 1] = "壳架电流(A)";
             headers[0, _manageColCfg.PolesCol - 1] = "极数";
             headers[0, _manageColCfg.TrippingCol - 1] = "脱扣方式";
-            // 第 10 列(J)写入 Ics 分断能力表头
+            // 第 11 列(K)写入 Ics 分断能力表头
             headers[0, _manageColCfg.IcsCol - 1] = "Ics";
             headers[0, _manageColCfg.Param1Col - 1] = "扩展参数1";
             headers[0, _manageColCfg.Param2Col - 1] = "扩展参数2";
-            // 第 13 列(M)写入订货号标准表头
+            // 第 14 列(N)写入订货号标准表头
             headers[0, _manageColCfg.OrderNumberCol - 1] = "订货号";
             headers[0, _manageColCfg.RemarkCol - 1] = "备注";
             headers[0, _manageColCfg.StatusCol - 1] = "操作状态";
@@ -149,6 +153,8 @@ namespace ExcelAddInDemo
                 ((dynamic)sheet.Columns[_manageColCfg.IdCol]).ColumnWidth = 10;
                 ((dynamic)sheet.Columns[_manageColCfg.BrandCol]).ColumnWidth = 14;
                 ((dynamic)sheet.Columns[_manageColCfg.NameCol]).ColumnWidth = 18;
+                // 设置产品系列列默认宽度为 14
+                ((dynamic)sheet.Columns[_manageColCfg.SeriesCol]).ColumnWidth = 14;
                 ((dynamic)sheet.Columns[_manageColCfg.ModelCol]).ColumnWidth = 30;
                 ((dynamic)sheet.Columns[_manageColCfg.PriceCol]).ColumnWidth = 14;
                 ((dynamic)sheet.Columns[_manageColCfg.CurrentCol]).ColumnWidth = 12;
@@ -172,13 +178,14 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 根据品牌与名称筛选条件拉取数据并一次性写入【元器件数据管理】工作表 (支持云端或本地 SQLite 个人库)
+        /// 根据品牌、名称与系列筛选条件拉取数据并一次性写入【元器件数据管理】工作表 (支持云端或本地 SQLite 个人库)
         /// </summary>
         /// <param name="brand">筛选品牌</param>
         /// <param name="nameKeyword">筛选名称关键字</param>
         /// <param name="dataSource">物料数据源 ("cloud" 或 "personal")</param>
+        /// <param name="seriesKeyword">筛选产品系列关键字</param>
         /// <returns>操作响应结果</returns>
-        public static ComponentManageActionResult LoadComponentsToSheet(string? brand, string? nameKeyword, string dataSource = "cloud")
+        public static ComponentManageActionResult LoadComponentsToSheet(string? brand, string? nameKeyword, string dataSource = "cloud", string? seriesKeyword = null)
         {
             var result = new ComponentManageActionResult();
             try
@@ -195,8 +202,8 @@ namespace ExcelAddInDemo
 
                 // 1. 调用远程接口或本地 SQLite 个人物料库拉取满足条件的所有数据
                 var items = isPersonal
-                    ? Services.PersonalComponentDbService.QueryManageComponents(brand, nameKeyword)
-                    : ComponentApiClient.QueryManageComponents(brand, nameKeyword);
+                    ? Services.PersonalComponentDbService.QueryManageComponents(brand, nameKeyword, seriesKeyword)
+                    : ComponentApiClient.QueryManageComponents(brand, nameKeyword, seriesKeyword);
 
                 dynamic? app = ExcelDnaSafeAccessor.GetApplication();
                 if (app == null || app.ActiveWorkbook == null)
@@ -242,6 +249,8 @@ namespace ExcelAddInDemo
                         dataArray[i, _manageColCfg.IdCol - 1] = item.Id;
                         dataArray[i, _manageColCfg.BrandCol - 1] = item.Brand ?? string.Empty;
                         dataArray[i, _manageColCfg.NameCol - 1] = item.Name ?? string.Empty;
+                        // 写入产品系列至第 4 列(D)
+                        dataArray[i, _manageColCfg.SeriesCol - 1] = item.Series ?? string.Empty;
                         dataArray[i, _manageColCfg.ModelCol - 1] = item.Model ?? string.Empty;
                         dataArray[i, _manageColCfg.PriceCol - 1] = item.Price;
                         dataArray[i, _manageColCfg.CurrentCol - 1] = item.Current.HasValue ? item.Current.Value.ToString() : string.Empty;
@@ -408,6 +417,8 @@ namespace ExcelAddInDemo
 
                     string brand = Convert.ToString(rowValues[1, _manageColCfg.BrandCol])?.Trim() ?? string.Empty;
                     string name = Convert.ToString(rowValues[1, _manageColCfg.NameCol])?.Trim() ?? string.Empty;
+                    // 从第 4 列(D)读取产品系列
+                    string series = Convert.ToString(rowValues[1, _manageColCfg.SeriesCol])?.Trim() ?? string.Empty;
                     string model = Convert.ToString(rowValues[1, _manageColCfg.ModelCol])?.Trim() ?? string.Empty;
 
                     // 校验必填字段
@@ -431,6 +442,8 @@ namespace ExcelAddInDemo
                         Id = id,
                         Brand = brand,
                         Name = name,
+                        // 传递产品系列字段
+                        Series = series,
                         Model = model,
                         Price = price,
                         Current = ComponentApiClient.ExtractIntegerCurrent(Convert.ToString(rowValues[1, _manageColCfg.CurrentCol])),
@@ -577,6 +590,8 @@ namespace ExcelAddInDemo
 
                     string brand = Convert.ToString(rowValues[1, _manageColCfg.BrandCol])?.Trim() ?? string.Empty;
                     string name = Convert.ToString(rowValues[1, _manageColCfg.NameCol])?.Trim() ?? string.Empty;
+                    // 从第 4 列(D)读取产品系列
+                    string series = Convert.ToString(rowValues[1, _manageColCfg.SeriesCol])?.Trim() ?? string.Empty;
                     string model = Convert.ToString(rowValues[1, _manageColCfg.ModelCol])?.Trim() ?? string.Empty;
 
                     // 校验必填字段
@@ -627,6 +642,8 @@ namespace ExcelAddInDemo
                     {
                         Brand = brand,
                         Name = name,
+                        // 传递产品系列字段
+                        Series = series,
                         Model = model,
                         Price = price,
                         Current = ComponentApiClient.ExtractIntegerCurrent(Convert.ToString(rowValues[1, _manageColCfg.CurrentCol])),

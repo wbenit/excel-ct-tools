@@ -202,6 +202,7 @@ namespace ExcelAddInDemo.Services
                             brand       TEXT NOT NULL,
                             original_id INTEGER,
                             name        TEXT,
+                            series      TEXT,
                             model       TEXT NOT NULL,
                             price       REAL NOT NULL DEFAULT 0.0,
                             remark      TEXT,
@@ -452,6 +453,15 @@ namespace ExcelAddInDemo.Services
                     alterFrameCmd.ExecuteNonQuery();
                     LogHelper.WriteLog("[PersonalDb] 成功为 components 表追加 frame_current 壳架电流列");
                 }
+
+                // 若缺少 series 产品系列列，执行热迁移追加
+                if (!existingCols.Contains("series"))
+                {
+                    // 执行追加产品系列文本列指令
+                    using var alterSeriesCmd = new SQLiteCommand("ALTER TABLE components ADD COLUMN series TEXT DEFAULT '';", conn); // --硬编码: 迁移DDL--
+                    alterSeriesCmd.ExecuteNonQuery();
+                    LogHelper.WriteLog("[PersonalDb] 成功为 components 表追加 series 产品系列列");
+                }
             }
             catch (Exception ex)
             {
@@ -591,12 +601,83 @@ namespace ExcelAddInDemo.Services
         }
 
         /// <summary>
+        /// 根据品牌和元器件名称获取个人库中的所有去重产品系列列表（支持按品牌与名称联动过滤）
+        /// </summary>
+        /// <param name="brand">指定品牌 (为空表示不限品牌)</param>
+        /// <param name="name">指定元器件名称 (为空表示不限名称)</param>
+        /// <returns>产品系列列表</returns>
+        public static List<string> GetSeriesByBrandAndName(string? brand, string? name)
+        {
+            // 初始化系列集合
+            var list = new List<string>();
+
+            try
+            {
+                // 获取连接字符串
+                string connStr = GetConnectionString();
+
+                // 加锁执行查询
+                lock (_dbLock)
+                {
+                    // 创建连接并打开
+                    using var conn = new SQLiteConnection(connStr);
+                    conn.Open();
+
+                    // 动态构建去重查询 SQL 语句
+                    var sb = new StringBuilder("SELECT DISTINCT series FROM components WHERE series IS NOT NULL AND TRIM(series) != '' ");
+                    // 若指定了品牌则添加品牌相等过滤
+                    if (!string.IsNullOrWhiteSpace(brand))
+                    {
+                        sb.Append("AND brand = @brand ");
+                    }
+                    // 若指定了名称则添加名称包含过滤
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        sb.Append("AND name LIKE @name ");
+                    }
+                    // 按系列正序排列
+                    sb.Append("ORDER BY series ASC;");
+
+                    // 创建命令并按需绑定参数
+                    using var cmd = new SQLiteCommand(sb.ToString(), conn);
+                    if (!string.IsNullOrWhiteSpace(brand))
+                    {
+                        cmd.Parameters.AddWithValue("@brand", brand!.Trim());
+                    }
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        cmd.Parameters.AddWithValue("@name", $"%{name!.Trim()}%");
+                    }
+
+                    // 执行读取并收集非空系列文本
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        if (!reader.IsDBNull(0))
+                        {
+                            list.Add(reader.GetString(0));
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录查询异常日志
+                LogHelper.WriteLog($"[PersonalDb] GetSeriesByBrandAndName 异常: {ex.Message}");
+            }
+
+            // 返回产品系列列表
+            return list;
+        }
+
+        /// <summary>
         /// 供元器件数据管理窗口全量/条件拉取物料明细数据
         /// </summary>
         /// <param name="brand">品牌过滤条件</param>
         /// <param name="nameKeyword">名称过滤条件</param>
+        /// <param name="seriesKeyword">产品系列过滤条件</param>
         /// <returns>符合条件的个人库物料实体列表</returns>
-        public static List<ComponentApiDto> QueryManageComponents(string? brand, string? nameKeyword)
+        public static List<ComponentApiDto> QueryManageComponents(string? brand, string? nameKeyword, string? seriesKeyword = null)
         {
             // 初始化返回列表
             var result = new List<ComponentApiDto>();
@@ -614,9 +695,9 @@ namespace ExcelAddInDemo.Services
                     // 打开连接
                     conn.Open();
 
-                    // 构建 SQL 基础查询
+                    // 构建 SQL 基础查询 (末尾追加 series 列以保持既有索引兼容)
                     var sb = new StringBuilder(@"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current, series 
                         FROM components 
                         WHERE 1=1 
                     "); // --硬编码-- 查询字段列表
@@ -630,6 +711,11 @@ namespace ExcelAddInDemo.Services
                     if (!string.IsNullOrWhiteSpace(nameKeyword))
                     {
                         sb.Append("AND name LIKE @name ");
+                    }
+                    // 产品系列筛选
+                    if (!string.IsNullOrWhiteSpace(seriesKeyword))
+                    {
+                        sb.Append("AND series LIKE @series ");
                     }
                     // 按主键降序排列
                     sb.Append("ORDER BY id DESC;");
@@ -645,6 +731,11 @@ namespace ExcelAddInDemo.Services
                     if (!string.IsNullOrWhiteSpace(nameKeyword))
                     {
                         cmd.Parameters.AddWithValue("@name", $"%{nameKeyword!.Trim()}%");
+                    }
+                    // 绑定产品系列模糊参数
+                    if (!string.IsNullOrWhiteSpace(seriesKeyword))
+                    {
+                        cmd.Parameters.AddWithValue("@series", $"%{seriesKeyword!.Trim()}%");
                     }
 
                     // 执行查询
@@ -725,9 +816,9 @@ namespace ExcelAddInDemo.Services
                     // 打开连接
                     conn.Open();
 
-                    // 构建查询
+                    // 构建查询 (末尾追加 series 列以保持既有索引兼容)
                     var sb = new StringBuilder(@"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current, series 
                         FROM components 
                         WHERE 1=1 
                     ");
@@ -790,11 +881,11 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@trip", $"%{tripMode!.Trim()}%");
                     }
 
-                    // 6. 用户关键字模糊匹配 (同时命中 model 或 name 或 param1 或 remark 或 order_number)
+                    // 6. 用户关键字模糊匹配 (同时命中 model、name、series、param1、remark 或 order_number)
                     if (!string.IsNullOrWhiteSpace(searchKeyword))
                     {
                         string kw = searchKeyword!.Trim();
-                        sb.Append("AND (model LIKE @kw OR name LIKE @kw OR param1 LIKE @kw OR remark LIKE @kw OR order_number LIKE @kw) ");
+                        sb.Append("AND (model LIKE @kw OR name LIKE @kw OR series LIKE @kw OR param1 LIKE @kw OR remark LIKE @kw OR order_number LIKE @kw) ");
                         cmd.Parameters.AddWithValue("@kw", $"%{kw}%");
                     }
 
@@ -843,7 +934,7 @@ namespace ExcelAddInDemo.Services
                     if (result.Count == 0 && !string.IsNullOrWhiteSpace(searchKeyword))
                     {
                         var fallbackSb = new StringBuilder(@"
-                            SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
+                            SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current, series 
                             FROM components 
                             WHERE 1=1 
                         ");
@@ -866,7 +957,7 @@ namespace ExcelAddInDemo.Services
                             fallbackSb.Append($"AND brand IN ({string.Join(", ", fbBrandParamNames)}) ");
                         }
                         string kw = searchKeyword!.Trim();
-                        fallbackSb.Append("AND (model LIKE @fbKw OR name LIKE @fbKw OR param1 LIKE @fbKw OR remark LIKE @fbKw OR order_number LIKE @fbKw) ");
+                        fallbackSb.Append("AND (model LIKE @fbKw OR name LIKE @fbKw OR series LIKE @fbKw OR param1 LIKE @fbKw OR remark LIKE @fbKw OR order_number LIKE @fbKw) ");
                         fallbackCmd.Parameters.AddWithValue("@fbKw", $"%{kw}%");
 
                         // 必含规则约束 (多条规则间为 OR 或关系，满足任一关键字即可)
@@ -965,7 +1056,7 @@ namespace ExcelAddInDemo.Services
                     conn.Open();
                     // 构造查询语句，严格精确匹配品牌与型号规格 (不区分大小写)
                     string sql = @"
-                        SELECT id, brand, original_id, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
+                        SELECT id, brand, original_id, name, series, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
                         FROM components 
                         WHERE UPPER(TRIM(brand)) = UPPER(TRIM(@brand)) 
                           AND UPPER(TRIM(model)) = UPPER(TRIM(@model)) 
@@ -985,6 +1076,8 @@ namespace ExcelAddInDemo.Services
                             Id = Convert.ToInt32(reader["id"]),
                             Brand = Convert.ToString(reader["brand"]) ?? string.Empty,
                             Name = Convert.ToString(reader["name"]) ?? string.Empty,
+                            // 映射产品系列字段
+                            Series = Convert.ToString(reader["series"]),
                             Model = Convert.ToString(reader["model"]) ?? string.Empty,
                             Price = Convert.ToDecimal(reader["price"]),
                             Remark = Convert.ToString(reader["remark"]),
@@ -1033,8 +1126,8 @@ namespace ExcelAddInDemo.Services
                     using var trans = conn.BeginTransaction();
 
                     string insertSql = @"
-                        INSERT INTO components (brand, name, model, price, remark, param1, param2, current, frame_current, poles, tripping, order_number, ics, created_at, updated_at) 
-                        VALUES (@brand, @name, @model, @price, @remark, @param1, @param2, @current, @frame_current, @poles, @tripping, @order_number, @ics, @created_at, @updated_at);
+                        INSERT INTO components (brand, name, series, model, price, remark, param1, param2, current, frame_current, poles, tripping, order_number, ics, created_at, updated_at) 
+                        VALUES (@brand, @name, @series, @model, @price, @remark, @param1, @param2, @current, @frame_current, @poles, @tripping, @order_number, @ics, @created_at, @updated_at);
                         SELECT last_insert_rowid();
                     ";
 
@@ -1059,6 +1152,8 @@ namespace ExcelAddInDemo.Services
                         using var cmd = new SQLiteCommand(insertSql, conn, trans);
                         cmd.Parameters.AddWithValue("@brand", req.Brand?.Trim() ?? "通用"); // --硬编码-- 默认品牌
                         cmd.Parameters.AddWithValue("@name", req.Name?.Trim() ?? string.Empty);
+                        // 绑定产品系列参数
+                        cmd.Parameters.AddWithValue("@series", req.Series?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@model", req.Model?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@price", Convert.ToDouble(req.Price));
                         cmd.Parameters.AddWithValue("@remark", req.Remark ?? string.Empty);
@@ -1084,6 +1179,8 @@ namespace ExcelAddInDemo.Services
                             Id = (int)newId,
                             Brand = req.Brand,
                             Name = req.Name,
+                            // 填充返回的产品系列
+                            Series = req.Series,
                             Model = req.Model,
                             Price = req.Price,
                             Remark = req.Remark,
@@ -1136,6 +1233,7 @@ namespace ExcelAddInDemo.Services
                         UPDATE components 
                         SET brand = @brand,
                             name = @name,
+                            series = @series,
                             model = @model,
                             price = @price,
                             remark = @remark,
@@ -1159,6 +1257,8 @@ namespace ExcelAddInDemo.Services
                         cmd.Parameters.AddWithValue("@id", req.Id);
                         cmd.Parameters.AddWithValue("@brand", req.Brand?.Trim() ?? "通用");
                         cmd.Parameters.AddWithValue("@name", req.Name?.Trim() ?? string.Empty);
+                        // 绑定产品系列参数
+                        cmd.Parameters.AddWithValue("@series", req.Series?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@model", req.Model?.Trim() ?? string.Empty);
                         cmd.Parameters.AddWithValue("@price", Convert.ToDouble(req.Price ?? 0m));
                         cmd.Parameters.AddWithValue("@remark", req.Remark ?? string.Empty);
@@ -1248,7 +1348,7 @@ namespace ExcelAddInDemo.Services
 
                     // 新规范: 附件标记从扩展参数1移至极数(poles) --硬编码: 附件标识--
                     string sql = @"
-                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current 
+                        SELECT id, brand, name, model, price, remark, param1, param2, current, poles, tripping, order_number, ics, frame_current, series 
                         FROM components 
                         WHERE brand = @brand AND poles = '附件' 
                         ORDER BY id DESC;
@@ -1330,7 +1430,9 @@ namespace ExcelAddInDemo.Services
                 // 提取 Ics 分断能力 (若字段存在)
                 Ics = reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : string.Empty,
                 // 提取壳架电流整型值 (若字段存在)
-                FrameCurrent = reader.FieldCount > 13 && !reader.IsDBNull(13) ? (int?)reader.GetInt32(13) : null
+                FrameCurrent = reader.FieldCount > 13 && !reader.IsDBNull(13) ? (int?)reader.GetInt32(13) : null,
+                // 提取产品系列文本 (若字段存在)
+                Series = reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : string.Empty
             };
         }
 

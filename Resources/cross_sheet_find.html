@@ -86,11 +86,6 @@
       background: rgba(255, 255, 255, 0.22);
     }
 
-    .win-btn.active-pin {
-      background: rgba(255, 255, 255, 0.3);
-      color: #fef08a;
-    }
-
     .win-btn.close-btn:hover {
       background: #ef4444;
     }
@@ -532,14 +527,15 @@
         <span>跨表查找工作台</span>
         <span class="win-badge">{{ checkedSheetCount }} 张表待搜</span>
       </div>
-      <div class="window-controls" @mousedown.stop>
-        <button class="win-btn" :class="{ 'active-pin': isTopMost }" @click="toggleTopMost"
-          :title="isTopMost ? '取消窗口置顶' : '窗口置顶'">📌</button>
-        <button class="win-btn" @click="minimizeWindow" title="最小化">－</button>
-        <button class="win-btn" @click="toggleMaximize" :title="isMaximized ? '还原' : '最大化'">
+      <div class="window-controls" @mousedown.stop @dblclick.stop>
+        <!-- 最小化切换为通用迷你悬浮条 -->
+        <button class="win-btn" @click.stop="minimizeWindow" title="最小化">－</button>
+        <!-- 最大化与还原窗口切换 -->
+        <button class="win-btn" @click.stop="toggleMaximize" :title="isMaximized ? '还原' : '最大化'">
           {{ isMaximized ? '❐' : '□' }}
         </button>
-        <button class="win-btn close-btn" @click="closeWindow" title="关闭">✕</button>
+        <!-- 关闭窗口 -->
+        <button class="win-btn close-btn" @click.stop="closeWindow" title="关闭">✕</button>
       </div>
     </div>
 
@@ -877,7 +873,6 @@
     const app = createApp({
       setup() {
         // 窗口基础状态
-        const isTopMost = ref(false);
         const isMaximized = ref(false);
         const leftCollapsed = ref(false);
 
@@ -1378,11 +1373,6 @@
           if (e.button === 0) postToHost({ action: 'dragWindow' });
         };
 
-        const toggleTopMost = () => {
-          isTopMost.value = !isTopMost.value;
-          postToHost({ action: 'toggleTopMost', topMost: isTopMost.value });
-        };
-
         const minimizeWindow = () => postToHost({ action: 'minimizeWindow' });
         const toggleMaximize = () => postToHost({ action: 'toggleMaximize' });
         const closeWindow = () => postToHost({ action: 'closeDialog' });
@@ -1416,7 +1406,6 @@
 
             switch (msg.action) {
               case 'initData':
-                isTopMost.value = !!d.topMost;
                 if (d.prefs) {
                   findForm.presetDisplayCols = d.prefs.presetDisplayCols ?? 'B,C,F';
                   findForm.headerRow = d.prefs.headerRow || 1;
@@ -1536,7 +1525,6 @@
         });
 
         return {
-          isTopMost,
           isMaximized,
           leftCollapsed,
           workbooks,
@@ -1592,7 +1580,6 @@
           isColMatchedInRow,
           highlightText,
           handleHeaderMouseDown,
-          toggleTopMost,
           minimizeWindow,
           toggleMaximize,
           closeWindow

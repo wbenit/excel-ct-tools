@@ -348,6 +348,7 @@
               allow-create
               default-first-option
               :loading="loadingNames"
+              @change="onNameChange"
               style="flex: 1;"
             >
               <el-option label="-- 全部名称 --" value=""></el-option>
@@ -356,6 +357,28 @@
                 :key="name"
                 :label="name"
                 :value="name"
+              ></el-option>
+            </el-select>
+          </div>
+
+          <div class="filter-row">
+            <span class="filter-label">系列过滤:</span>
+            <el-select
+              v-model="selectedSeries"
+              placeholder="选择或输入系列 (全部)"
+              clearable
+              filterable
+              allow-create
+              default-first-option
+              :loading="loadingSeries"
+              style="flex: 1;"
+            >
+              <el-option label="-- 全部系列 --" value=""></el-option>
+              <el-option
+                v-for="s in seriesList"
+                :key="s"
+                :label="s"
+                :value="s"
               ></el-option>
             </el-select>
           </div>
@@ -455,8 +478,8 @@
           <i :class="showGuide ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"></i>
         </div>
         <ol v-show="showGuide">
-          <li><strong>更新</strong>：在表格中修改品牌/型号/单价/壳架电流/Ics/订货号等，框选要保存的行，点击【更新选中行】保存至当前库。</li>
-          <li><strong>新增</strong>：在空白行填写新物料（或复制现有行微调，可录入壳架电流、Ics 与订货号），框选这几行，点击【选中行新增】，系统自动生成并在 A 列赋予新 ID。</li>
+          <li><strong>更新</strong>：在表格中修改品牌/名称/系列/型号/单价/壳架电流/Ics/订货号等，框选要保存的行，点击【更新选中行】保存至当前库。</li>
+          <li><strong>新增</strong>：在空白行填写新物料（或复制现有行微调，可录入系列、壳架电流、Ics 与订货号），框选这几行，点击【选中行新增】，系统自动生成并在 A 列赋予新 ID。</li>
           <li><strong>删除</strong>：鼠标框选要移除的物料行，点击【删除选中行】即可同步从数据库及 Excel 整行移出。</li>
         </ol>
       </div>
@@ -481,6 +504,10 @@
         const searchKeyword = ref('');
         const nameList = ref([]);
         const loadingNames = ref(false);
+        // 产品系列下拉列表与筛选值
+        const selectedSeries = ref('');
+        const seriesList = ref([]);
+        const loadingSeries = ref(false);
 
         // 状态加载指示器
         const loadingData = ref(false);
@@ -501,15 +528,30 @@
         const onDataSourceChange = (val) => {
           selectedBrand.value = '';
           searchKeyword.value = '';
+          selectedSeries.value = '';
           nameList.value = [];
+          seriesList.value = [];
           postToHost('changeDataSource', { dataSource: val });
         };
 
-        // 切换品牌时触发：清空当前名称并自动拉取该品牌包含的所有元器件名称
+        // 切换品牌时触发：清空当前名称与系列，自动拉取该品牌包含的名称与系列列表
         const onBrandChange = (brand) => {
           searchKeyword.value = '';
+          selectedSeries.value = '';
           loadingNames.value = true;
+          loadingSeries.value = true;
           postToHost('getNamesByBrand', { brand: brand || '', dataSource: dataSource.value });
+        };
+
+        // 切换元器件名称时触发：清空当前系列，按品牌与名称联动刷新系列列表
+        const onNameChange = (name) => {
+          selectedSeries.value = '';
+          loadingSeries.value = true;
+          postToHost('getSeriesByFilter', {
+            brand: selectedBrand.value || '',
+            name: name || '',
+            dataSource: dataSource.value
+          });
         };
 
         // 窗口无模态平滑拖拽处理 (基于 PointerEvents + rAF 节流，彻底杜绝 Win32 模态循环死锁与 Excel 崩溃)
@@ -609,6 +651,7 @@
           postToHost('loadComponents', {
             brand: selectedBrand.value,
             keyword: searchKeyword.value,
+            series: selectedSeries.value,
             dataSource: dataSource.value
           });
         };
@@ -662,7 +705,7 @@
             try {
               const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
               switch (data.action) {
-                // 初始化管理员权限、品牌列表与选区
+                // 初始化管理员权限、品牌列表、名称、系列与选区
                 case 'initData':
                   // 同步宿主下发的管理员权限标记
                   isCloudAdmin.value = !!data.isCloudAdmin;
@@ -670,6 +713,7 @@
                   dataSource.value = isCloudAdmin.value ? (data.dataSource || 'personal') : 'personal';
                   if (data.brands) brandList.value = data.brands;
                   if (data.names) nameList.value = data.names;
+                  if (data.series) seriesList.value = data.series;
                   if (data.selection) selectionInfo.value = data.selection;
                   break;
 
@@ -681,8 +725,10 @@
                     dataSource.value = 'personal';
                     selectedBrand.value = '';
                     searchKeyword.value = '';
+                    selectedSeries.value = '';
                     brandList.value = [];
                     nameList.value = [];
+                    seriesList.value = [];
                     postToHost('changeDataSource', { dataSource: 'personal' });
                     ElementPlus.ElMessage.warning(data.message || '当前账号无云端公共库管理权限，已切换至本地个人库');
                   } else if (data.message) {
@@ -695,14 +741,27 @@
                   if (data.dataSource) dataSource.value = data.dataSource;
                   if (data.brands) brandList.value = data.brands;
                   if (data.names) nameList.value = data.names;
+                  if (data.series) seriesList.value = data.series;
                   ElementPlus.ElMessage.info(`已切换至【${dataSource.value === 'personal' ? '本地个人物料库' : '云端公共物料库'}】`);
                   break;
 
-                // 品牌对应的元器件名称列表回发
+                // 品牌对应的元器件名称与系列列表回发
                 case 'namesResult':
                   loadingNames.value = false;
+                  loadingSeries.value = false;
                   if (data.names) {
                     nameList.value = data.names;
+                  }
+                  if (data.series) {
+                    seriesList.value = data.series;
+                  }
+                  break;
+
+                // 按品牌与名称联动筛选的产品系列列表回发
+                case 'seriesResult':
+                  loadingSeries.value = false;
+                  if (data.series) {
+                    seriesList.value = data.series;
                   }
                   break;
 
@@ -761,6 +820,9 @@
           searchKeyword,
           nameList,
           loadingNames,
+          selectedSeries,
+          seriesList,
+          loadingSeries,
           loadingData,
           updating,
           creating,
@@ -768,6 +830,7 @@
           selectionInfo,
           onDataSourceChange,
           onBrandChange,
+          onNameChange,
           onHeaderPointerDown,
           onHeaderMouseDown: onHeaderPointerDown,
           minimizeWindow,

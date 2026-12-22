@@ -36,44 +36,47 @@ namespace ExcelAddInDemo.Models
         // 元器件名称所在列 (默认第 3 列 C)
         public int NameCol { get; set; } = 3; // --硬编码-- 元器件名称所在列索引
 
-        // 规格型号所在列 (默认第 4 列 D)
-        public int ModelCol { get; set; } = 4; // --硬编码-- 规格型号所在列索引
+        // 产品系列所在列 (默认第 4 列 D)
+        public int SeriesCol { get; set; } = 4; // --硬编码-- 产品系列所在列索引
 
-        // 参考单价所在列 (默认第 5 列 E)
-        public int PriceCol { get; set; } = 5; // --硬编码-- 参考单价所在列索引
+        // 规格型号所在列 (默认第 5 列 E)
+        public int ModelCol { get; set; } = 5; // --硬编码-- 规格型号所在列索引
 
-        // 额定电流所在列 (默认第 6 列 F)
-        public int CurrentCol { get; set; } = 6; // --硬编码-- 额定电流所在列索引
+        // 参考单价所在列 (默认第 6 列 F)
+        public int PriceCol { get; set; } = 6; // --硬编码-- 参考单价所在列索引
 
-        // 壳架电流所在列 (默认第 7 列 G)
-        public int FrameCurrentCol { get; set; } = 7; // --硬编码-- 壳架电流所在列索引
+        // 额定电流所在列 (默认第 7 列 G)
+        public int CurrentCol { get; set; } = 7; // --硬编码-- 额定电流所在列索引
 
-        // 极数所在列 (默认第 8 列 H)
-        public int PolesCol { get; set; } = 8; // --硬编码-- 极数所在列索引
+        // 壳架电流所在列 (默认第 8 列 H)
+        public int FrameCurrentCol { get; set; } = 8; // --硬编码-- 壳架电流所在列索引
 
-        // 脱扣方式所在列 (默认第 9 列 I)
-        public int TrippingCol { get; set; } = 9; // --硬编码-- 脱扣方式所在列索引
+        // 极数所在列 (默认第 9 列 I)
+        public int PolesCol { get; set; } = 9; // --硬编码-- 极数所在列索引
 
-        // 额定运行短路分断能力 Ics 所在列 (默认第 10 列 J)
-        public int IcsCol { get; set; } = 10; // --硬编码-- Ics所在列索引
+        // 脱扣方式所在列 (默认第 10 列 J)
+        public int TrippingCol { get; set; } = 10; // --硬编码-- 脱扣方式所在列索引
 
-        // 扩展参数 1 所在列 (默认第 11 列 K)
-        public int Param1Col { get; set; } = 11; // --硬编码-- 扩展参数1所在列索引
+        // 额定运行短路分断能力 Ics 所在列 (默认第 11 列 K)
+        public int IcsCol { get; set; } = 11; // --硬编码-- Ics所在列索引
 
-        // 扩展参数 2 所在列 (默认第 12 列 L)
-        public int Param2Col { get; set; } = 12; // --硬编码-- 扩展参数2所在列索引
+        // 扩展参数 1 所在列 (默认第 12 列 L)
+        public int Param1Col { get; set; } = 12; // --硬编码-- 扩展参数1所在列索引
 
-        // 订货号所在列 (默认第 13 列 M，位于扩展参数与备注之间)
-        public int OrderNumberCol { get; set; } = 13; // --硬编码-- 订货号所在列索引
+        // 扩展参数 2 所在列 (默认第 13 列 M)
+        public int Param2Col { get; set; } = 13; // --硬编码-- 扩展参数2所在列索引
 
-        // 备注说明所在列 (默认第 14 列 N)
-        public int RemarkCol { get; set; } = 14; // --硬编码-- 备注所在列索引
+        // 订货号所在列 (默认第 14 列 N，位于扩展参数与备注之间)
+        public int OrderNumberCol { get; set; } = 14; // --硬编码-- 订货号所在列索引
 
-        // 操作与同步状态提示所在列 (默认第 15 列 O)
-        public int StatusCol { get; set; } = 15; // --硬编码-- 状态提示所在列索引
+        // 备注说明所在列 (默认第 15 列 O)
+        public int RemarkCol { get; set; } = 15; // --硬编码-- 备注所在列索引
 
-        // 总列数扩充为 15 列
-        public int TotalColumns => 15;
+        // 操作与同步状态提示所在列 (默认第 16 列 P)
+        public int StatusCol { get; set; } = 16; // --硬编码-- 状态提示所在列索引
+
+        // 总列数扩充为 16 列
+        public int TotalColumns => 16;
     }
 
     /// <summary>
@@ -88,6 +91,10 @@ namespace ExcelAddInDemo.Models
         // 元器件名称 (必填)
         [JsonPropertyName("name")]
         public string? Name { get; set; }
+
+        // 产品系列 (如: NM1, NSX 等)
+        [JsonPropertyName("series")]
+        public string? Series { get; set; }
 
         // 规格型号 (必填)
         [JsonPropertyName("model")]
@@ -150,6 +157,10 @@ namespace ExcelAddInDemo.Models
         // 元器件名称
         [JsonPropertyName("name")]
         public string? Name { get; set; }
+
+        // 产品系列 (如: NM1, NSX 等)
+        [JsonPropertyName("series")]
+        public string? Series { get; set; }
 
         // 规格型号
         [JsonPropertyName("model")]

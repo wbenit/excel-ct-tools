@@ -49,38 +49,14 @@ namespace ExcelAddInDemo
         {
             try
             {
-                // 若窗体已打开且未释放，直接还原、置顶并聚焦
-                if (_cloudSolutionForm != null && !_cloudSolutionForm.IsDisposed)
+                // 统一通过 ShowModelessForm 托管非模态单例，防范 Excel SDI 关闭旧工作簿后产生僵尸窗体
+                ShowModelessForm(ref _cloudSolutionForm, () =>
                 {
-                    // 若处于最小化状态则恢复正常尺寸
-                    if (_cloudSolutionForm.WindowState == FormWindowState.Minimized)
-                    {
-                        _cloudSolutionForm.WindowState = FormWindowState.Normal;
-                    }
-                    // 推至最前台
-                    _cloudSolutionForm.BringToFront();
-                    // 激活窗口焦点
-                    _cloudSolutionForm.Activate();
-                    return;
-                }
-
-                // 实例化全新云方案窗口
-                _cloudSolutionForm = new CloudSolutionForm();
-                // 绑定窗口关闭事件，置空单例句柄
-                _cloudSolutionForm.FormClosed += (s, e) => _cloudSolutionForm = null;
-
-                // 安全获取 Excel 主窗口 HWND 句柄
-                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
-                if (excelHwnd != IntPtr.Zero)
-                {
-                    // 作为 Excel 主窗口的 Owned 窗口非模态展示
-                    _cloudSolutionForm.Show(new ExcelWin32Window(excelHwnd));
-                }
-                else
-                {
-                    // 独立非模态弹出
-                    _cloudSolutionForm.Show();
-                }
+                    // 实例化全新云方案窗口并绑定关闭置空回调
+                    var form = new CloudSolutionForm();
+                    form.FormClosed += (s, e) => _cloudSolutionForm = null;
+                    return form;
+                });
             }
             catch (Exception ex)
             {
@@ -95,10 +71,10 @@ namespace ExcelAddInDemo
         /// </summary>
         public static void NotifyCloudSolutionDirectoriesChanged()
         {
-            // 仅当云方案中心窗口当前处于打开且未释放状态时转发刷新通知
-            if (_cloudSolutionForm != null && !_cloudSolutionForm.IsDisposed)
+            // 仅当云方案中心窗口真实存活（句柄有效且未释放）时转发刷新通知
+            if (IsModelessFormAlive(_cloudSolutionForm))
             {
-                _cloudSolutionForm.RefreshCircuitDirectories();
+                _cloudSolutionForm!.RefreshCircuitDirectories();
             }
         }
 

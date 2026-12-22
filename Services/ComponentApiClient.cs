@@ -454,12 +454,13 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 根据品牌与元器件名称从远程接口获取所有符合条件的数据列表 (支持自动多页翻页拉全)
+        /// 根据品牌、元器件名称与产品系列从远程接口获取所有符合条件的数据列表 (支持自动多页翻页拉全)
         /// </summary>
         /// <param name="brand">品牌过滤条件 (为空或"全部"表示不限品牌)</param>
         /// <param name="nameKeyword">名称过滤关键字 (支持模糊搜索)</param>
+        /// <param name="seriesKeyword">产品系列过滤关键字 (支持模糊搜索)</param>
         /// <returns>符合条件的所有元器件列表</returns>
-        public static List<ComponentApiDto> QueryManageComponents(string? brand, string? nameKeyword)
+        public static List<ComponentApiDto> QueryManageComponents(string? brand, string? nameKeyword, string? seriesKeyword = null)
         {
             var allItems = new List<ComponentApiDto>();
             try
@@ -486,11 +487,18 @@ namespace ExcelAddInDemo
                         queryParams.Add($"Brand={Uri.EscapeDataString(cleanBrand)}");
                     }
 
-                    // 名称关键字筛选 (接口支持 Name 或 Keyword)
+                    // 名称关键字筛选 (使用 Name 限定名称列，避免 Keyword 串入其他字段)
                     string cleanName = nameKeyword?.Trim() ?? string.Empty;
                     if (!string.IsNullOrEmpty(cleanName))
                     {
-                        queryParams.Add($"Keyword={Uri.EscapeDataString(cleanName)}");
+                        queryParams.Add($"Name={Uri.EscapeDataString(cleanName)}");
+                    }
+
+                    // 产品系列关键字筛选
+                    string cleanSeries = seriesKeyword?.Trim() ?? string.Empty;
+                    if (!string.IsNullOrEmpty(cleanSeries))
+                    {
+                        queryParams.Add($"Series={Uri.EscapeDataString(cleanSeries)}");
                     }
 
                     string fullUrl = $"{baseUrl.TrimEnd('/')}/{endpoint.TrimStart('/')}?{string.Join("&", queryParams)}";
@@ -595,6 +603,71 @@ namespace ExcelAddInDemo
                 _brandNamesCache[cacheKey] = result;
             }
             return result;
+        }
+
+        /// <summary>
+        /// 根据品牌和元器件名称从远程接口获取不重复的产品系列列表
+        /// </summary>
+        /// <param name="brand">选中的品牌 (为空表示不限品牌)</param>
+        /// <param name="name">选中的元器件名称 (为空表示不限名称)</param>
+        /// <returns>排序好的不重复产品系列字符串列表</returns>
+        public static List<string> GetSeriesByBrandAndName(string? brand, string? name)
+        {
+            var seriesSet = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                // 动态读取 API 基准地址配置
+                string baseUrl = GetBaseUrl();
+                string cleanBrand = brand?.Trim() ?? string.Empty;
+                string cleanName = name?.Trim() ?? string.Empty;
+
+                // 组装查询参数 (支持按品牌与名称联动筛选)
+                var queryParams = new List<string>();
+                if (!string.IsNullOrEmpty(cleanBrand) && !string.Equals(cleanBrand, "全部", StringComparison.OrdinalIgnoreCase))
+                {
+                    queryParams.Add($"brand={Uri.EscapeDataString(cleanBrand)}");
+                }
+                if (!string.IsNullOrEmpty(cleanName) && !string.Equals(cleanName, "全部", StringComparison.OrdinalIgnoreCase))
+                {
+                    queryParams.Add($"name={Uri.EscapeDataString(cleanName)}");
+                }
+
+                string endpoint = $"{baseUrl}/api/api/Component/GetSeries";
+                if (queryParams.Count > 0)
+                {
+                    endpoint += $"?{string.Join("&", queryParams)}";
+                }
+
+                // 发起 HTTP GET 请求获取去重系列列表
+                var response = _httpClient.GetAsync(endpoint).GetAwaiter().GetResult();
+                if (response.IsSuccessStatusCode)
+                {
+                    string json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    if (!string.IsNullOrWhiteSpace(json))
+                    {
+                        var list = JsonSerializer.Deserialize<List<string>>(json, _jsonOptions);
+                        if (list != null && list.Count > 0)
+                        {
+                            foreach (var s in list)
+                            {
+                                if (!string.IsNullOrWhiteSpace(s)) seriesSet.Add(s.Trim());
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    // 记录非成功状态码便于排查线上接口部署状态
+                    LogHelper.WriteLog($"[ComponentApiClient] GetSeries 接口响应码: {response.StatusCode}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录异常日志
+                LogHelper.WriteLog($"[ComponentApiClient] GetSeriesByBrandAndName 异常: {ex.Message}");
+            }
+
+            return seriesSet.ToList();
         }
 
         /// <summary>

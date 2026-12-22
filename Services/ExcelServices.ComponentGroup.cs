@@ -23,34 +23,14 @@ namespace ExcelAddInDemo
         {
             try
             {
-                // 若窗体已存在且未被销毁，则直接还原并推至最前
-                if (_componentGroupBuilderForm != null && !_componentGroupBuilderForm.IsDisposed)
+                // 统一通过 ShowModelessForm 托管非模态单例，防范 Excel SDI 关闭旧工作簿后产生僵尸窗体
+                ShowModelessForm(ref _componentGroupBuilderForm, () =>
                 {
-                    // 还原最小化状态
-                    if (_componentGroupBuilderForm.WindowState == System.Windows.Forms.FormWindowState.Minimized)
-                    {
-                        _componentGroupBuilderForm.WindowState = System.Windows.Forms.FormWindowState.Normal;
-                    }
-                    _componentGroupBuilderForm.BringToFront();
-                    _componentGroupBuilderForm.Activate();
-                    return;
-                }
-
-                // 实例化全新窗体
-                _componentGroupBuilderForm = new ComponentGroupBuilderForm();
-                // 绑定销毁事件清空单例引用
-                _componentGroupBuilderForm.FormClosed += (s, e) => _componentGroupBuilderForm = null;
-
-                // 获取 Excel 主窗口 HWND 句柄以非模态方式依附弹出
-                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
-                if (excelHwnd != IntPtr.Zero)
-                {
-                    _componentGroupBuilderForm.Show(new ExcelWin32Window(excelHwnd));
-                }
-                else
-                {
-                    _componentGroupBuilderForm.Show();
-                }
+                    // 实例化全新窗体并绑定销毁事件清空单例引用
+                    var form = new ComponentGroupBuilderForm();
+                    form.FormClosed += (s, e) => _componentGroupBuilderForm = null;
+                    return form;
+                });
             }
             catch (Exception ex)
             {

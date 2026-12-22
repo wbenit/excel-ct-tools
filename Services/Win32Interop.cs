@@ -15,6 +15,9 @@ namespace ExcelAddInDemo.Services
         // 窗口扩展样式索引起始位（32位整型）--硬编码: Win32标准常量--
         public const int GWL_EXSTYLE = -20;
 
+        // 窗口所有者句柄索引（顶级非子窗口用于读写 Win32 Owner）--硬编码: Win32 GWLP_HWNDPARENT 常量--
+        public const int GWLP_HWNDPARENT = -8;
+
         // 窗口样式掩码：子窗口样式
         public const int WS_CHILD = 0x40000000;
 

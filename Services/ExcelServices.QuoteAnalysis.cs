@@ -26,31 +26,8 @@ namespace ExcelAddInDemo
         {
             try
             {
-                // 获取 Excel 主窗口的操作系统底层 HWND 句柄
-                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
-
-                // 若窗口已实例化且未释放，直接激活并拉至前台
-                if (_quoteAnalysisFormInstance != null && !_quoteAnalysisFormInstance.IsDisposed)
-                {
-                    // 激活已有窗口
-                    _quoteAnalysisFormInstance.Activate();
-                    return;
-                }
-
-                // 实例化全新的报价全景分析大屏窗口
-                _quoteAnalysisFormInstance = new QuoteAnalysisForm();
-
-                // 在 Excel 主窗口上以非模态置顶或模态呈现 (传入 ExcelWin32Window 宿主父句柄)
-                if (excelHwnd != IntPtr.Zero)
-                {
-                    // 显示窗口并以 Excel 窗口为宿主父窗体
-                    _quoteAnalysisFormInstance.Show(new ExcelWin32Window(excelHwnd));
-                }
-                else
-                {
-                    // 降级以普通 Show 形式弹出
-                    _quoteAnalysisFormInstance.Show();
-                }
+                // 统一通过 ShowModelessForm 托管非模态单例，防范 Excel SDI 关闭旧工作簿后产生僵尸窗体
+                ShowModelessForm(ref _quoteAnalysisFormInstance, () => new QuoteAnalysisForm());
             }
             catch (Exception ex)
             {

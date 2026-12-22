@@ -72,6 +72,38 @@ namespace ExcelAddInDemo.Auth
         [JsonPropertyName("portalUrl")]
         public string PortalUrl { get; set; } = string.Empty;
 
+        // 官网下载中心地址
+        [JsonPropertyName("downloadsPageUrl")]
+        public string DownloadsPageUrl { get; set; } = string.Empty;
+
+        // 生态版本与平台单一真源 JSON 地址
+        [JsonPropertyName("releasesManifestUrl")]
+        public string ReleasesManifestUrl { get; set; } = string.Empty;
+
+        // 鑫壬服务（无代码平台）默认地址
+        [JsonPropertyName("platformServiceUrl")]
+        public string PlatformServiceUrl { get; set; } = string.Empty;
+
+        // 鑫壬商城默认地址
+        [JsonPropertyName("platformMallUrl")]
+        public string PlatformMallUrl { get; set; } = string.Empty;
+
+        // 电气共享平台默认地址
+        [JsonPropertyName("platformFlatUrl")]
+        public string PlatformFlatUrl { get; set; } = string.Empty;
+
+        // 鑫壬服务（无代码平台）扫码地址
+        [JsonPropertyName("platformServiceQrUrl")]
+        public string PlatformServiceQrUrl { get; set; } = string.Empty;
+
+        // 鑫壬商城扫码地址
+        [JsonPropertyName("platformMallQrUrl")]
+        public string PlatformMallQrUrl { get; set; } = string.Empty;
+
+        // 电气共享平台扫码地址
+        [JsonPropertyName("platformFlatQrUrl")]
+        public string PlatformFlatQrUrl { get; set; } = string.Empty;
+
         // 官方账号注册/登录页面地址
         [JsonPropertyName("registerUrl")]
         public string RegisterUrl { get; set; } = string.Empty;
@@ -79,6 +111,22 @@ namespace ExcelAddInDemo.Auth
         // 官方忘记密码/修改密码页面地址
         [JsonPropertyName("forgotPasswordUrl")]
         public string ForgotPasswordUrl { get; set; } = string.Empty;
+
+        // 官方客服电话
+        [JsonPropertyName("supportPhone")]
+        public string SupportPhone { get; set; } = string.Empty;
+
+        // 官方客服微信
+        [JsonPropertyName("supportWechat")]
+        public string SupportWechat { get; set; } = string.Empty;
+
+        // 官方客服邮箱
+        [JsonPropertyName("supportEmail")]
+        public string SupportEmail { get; set; } = string.Empty;
+
+        // 官方客服工作时间
+        [JsonPropertyName("supportWorkHours")]
+        public string SupportWorkHours { get; set; } = string.Empty;
     }
 
     /// <summary>

@@ -60,10 +60,10 @@ namespace ExcelAddInDemo.Forms
             _controller = new ComponentManageController();
             _webView = new WebView2();
 
-            // 配置窗体几何与外观属性 (350x600 像素，窄屏瀑布式悬浮面板)
+            // 配置窗体几何与外观属性 (350x650 像素，窄屏瀑布式悬浮面板，兼容系列过滤筛选行)
             this.Text = "元器件数据管理";
-            // 设置窗体尺寸为 350x600 --硬编码--
-            this.ClientSize = new Size(350, 600);
+            // 设置窗体尺寸为 350x650 --硬编码--
+            this.ClientSize = new Size(350, 650);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.None;
             // 全程隐藏任务栏独立图标
@@ -172,7 +172,7 @@ namespace ExcelAddInDemo.Forms
 
                 switch (action)
                 {
-                    // 1. 前端就绪，初始化权限状态、品牌列表并探测当前选区
+                    // 1. 前端就绪，初始化权限状态、品牌列表、名称与系列列表并探测当前选区
                     case "ready":
                         bool isCloudAdmin = Auth.PluginAuthService.Instance.IsCloudAdmin;
                         // 非管理员强制锁定为本地个人库，避免首次初始化暴露云端公共库
@@ -181,6 +181,7 @@ namespace ExcelAddInDemo.Forms
                             : "personal";
                         var brands = _controller.GetBrandStats(initDs);
                         var defaultNames = _controller.GetNamesByBrand(null, initDs);
+                        var defaultSeries = _controller.GetSeriesByBrandAndName(null, null, initDs);
                         var selection = _controller.DetectSelection();
                         PostMessageToWeb(new
                         {
@@ -189,6 +190,7 @@ namespace ExcelAddInDemo.Forms
                             dataSource = initDs,
                             brands,
                             names = defaultNames,
+                            series = defaultSeries,
                             selection
                         });
                         break;
@@ -209,16 +211,18 @@ namespace ExcelAddInDemo.Forms
                         }
                         var dsBrands = _controller.GetBrandStats(newDs);
                         var dsNames = _controller.GetNamesByBrand(null, newDs);
+                        var dsSeries = _controller.GetSeriesByBrandAndName(null, null, newDs);
                         PostMessageToWeb(new
                         {
                             action = "dataSourceChanged",
                             dataSource = newDs,
                             brands = dsBrands,
-                            names = dsNames
+                            names = dsNames,
+                            series = dsSeries
                         });
                         break;
 
-                    // 1.2 根据品牌获取对应的所有元器件名称
+                    // 1.2 根据品牌获取对应的所有元器件名称及联动产品系列
                     case "getNamesByBrand":
                         string queryBrand = root.TryGetProperty("brand", out var qbp) ? qbp.GetString() ?? "" : "";
                         string dsName = root.TryGetProperty("dataSource", out var dsn) ? dsn.GetString() ?? "personal" : "personal";
@@ -229,16 +233,46 @@ namespace ExcelAddInDemo.Forms
                             {
                                 action = "namesResult",
                                 brand = queryBrand,
-                                names = new List<string>()
+                                names = new List<string>(),
+                                series = new List<string>()
                             });
                             break;
                         }
                         var brandNames = _controller.GetNamesByBrand(queryBrand, dsName);
+                        var brandSeries = _controller.GetSeriesByBrandAndName(queryBrand, null, dsName);
                         PostMessageToWeb(new
                         {
                             action = "namesResult",
                             brand = queryBrand,
-                            names = brandNames
+                            names = brandNames,
+                            series = brandSeries
+                        });
+                        break;
+
+                    // 1.3 根据品牌与元器件名称联动获取所有不重复的产品系列列表
+                    case "getSeriesByFilter":
+                        string filterBrand = root.TryGetProperty("brand", out var fbp) ? fbp.GetString() ?? "" : "";
+                        string filterName = root.TryGetProperty("name", out var fnp) ? fnp.GetString() ?? "" : "";
+                        string dsSeriesName = root.TryGetProperty("dataSource", out var dss) ? dss.GetString() ?? "personal" : "personal";
+                        // 非管理员禁止从数据管理窗口拉取云端系列清单
+                        if (IsCloudDenied(dsSeriesName))
+                        {
+                            PostMessageToWeb(new
+                            {
+                                action = "seriesResult",
+                                brand = filterBrand,
+                                name = filterName,
+                                series = new List<string>()
+                            });
+                            break;
+                        }
+                        var filteredSeries = _controller.GetSeriesByBrandAndName(filterBrand, filterName, dsSeriesName);
+                        PostMessageToWeb(new
+                        {
+                            action = "seriesResult",
+                            brand = filterBrand,
+                            name = filterName,
+                            series = filteredSeries
                         });
                         break;
 
@@ -256,11 +290,12 @@ namespace ExcelAddInDemo.Forms
                     case "loadComponents":
                         string brand = root.TryGetProperty("brand", out var bp) ? bp.GetString() ?? "" : "";
                         string keyword = root.TryGetProperty("keyword", out var kp) ? kp.GetString() ?? "" : "";
+                        string seriesKeyword = root.TryGetProperty("series", out var sp) ? sp.GetString() ?? "" : "";
                         string loadDs = root.TryGetProperty("dataSource", out var lds) ? lds.GetString() ?? "personal" : "personal";
                         // 非管理员明确请求云端时直接报错，不做静默替换
                         var loadRes = IsCloudDenied(loadDs)
                             ? new ComponentManageActionResult { Success = false, Message = "当前账号无云端公共库管理权限，仅可管理本地个人库！" }
-                            : _controller.LoadComponents(brand, keyword, loadDs);
+                            : _controller.LoadComponents(brand, keyword, loadDs, seriesKeyword);
                         PostMessageToWeb(new
                         {
                             action = "loadResult",

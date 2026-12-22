@@ -80,6 +80,8 @@ namespace ExcelAddInDemo.Forms
             _form.MinimizeBox = false;
             // 窗体关闭时自动释放定时器等资源
             _form.FormClosed += (_, __) => Dispose();
+            // 兜底监听 Disposed：确保僵尸窗体绕过 FormClosed 被 Dispose 回收时同样停止随动定时器
+            _form.Disposed += (_, __) => Dispose();
 
             // 监听 WebView2 内核就绪以绑定通用迷你条交互消息
             _webView.CoreWebView2InitializationCompleted += OnCoreWebView2InitializationCompleted;

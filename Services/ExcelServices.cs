@@ -180,6 +180,18 @@ namespace ExcelAddInDemo
             _cabinetAuxQuickPanelForm != null && !_cabinetAuxQuickPanelForm.IsDisposed && _cabinetAuxQuickPanelForm.Visible;
 
         /// <summary>
+        /// 判断非模态单例窗体是否真实存活（拦截 Excel SDI 关闭旧工作簿销毁原生 Owner 后残留的僵尸窗体）
+        /// </summary>
+        private static bool IsModelessFormAlive(System.Windows.Forms.Form? form)
+        {
+            // 严禁在未检查 IsHandleCreated 前直接访问 Handle（会隐式重建句柄掩盖僵尸状态）
+            return form != null
+                && !form.IsDisposed
+                && form.IsHandleCreated
+                && Services.Win32Interop.IsWindow(form.Handle);
+        }
+
+        /// <summary>
         /// 安全展示非模态窗体，保证弹出时 Excel 依然处于可编辑交互状态
         /// </summary>
         /// <typeparam name="T">窗体类型</typeparam>
@@ -190,17 +202,39 @@ namespace ExcelAddInDemo
             // 启用 Windows 窗体视觉样式效果
             System.Windows.Forms.Application.EnableVisualStyles();
 
-            // 若窗体尚未实例化或已被释放，则创建新实例
-            if (formInstance == null || formInstance.IsDisposed)
+            // 探测并回收原生宿主（XLMAIN）销毁后残留的僵尸单例，防止 IsDisposed=false 且 Visible=true 导致弹窗失灵
+            if (formInstance != null && !IsModelessFormAlive(formInstance))
+            {
+                if (!formInstance.IsDisposed)
+                {
+                    // 记录僵尸窗体回收诊断日志，便于后续排查 SDI 切换问题
+                    LogHelper.WriteLog($"[ShowModelessForm] 检测到原生宿主句柄已失效的僵尸窗体 {typeof(T).Name}，执行回收重建");
+                    try
+                    {
+                        // 保活窗体走强制关闭协议释放资源，普通窗体直接 Dispose 回收 WebView2
+                        if (formInstance is IKeepAliveModelessForm zombieKeepAlive)
+                            zombieKeepAlive.ForceCloseForShutdown();
+                        else
+                            formInstance.Dispose();
+                    }
+                    catch { }
+                }
+                // 置空引用以触发下方全新创建分支
+                formInstance = null;
+            }
+
+            // 获取当前活动 Excel 主窗口 HWND 句柄并校验其 Win32 有效性
+            IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
+            bool hasValidExcelHwnd = excelHwnd != IntPtr.Zero && Services.Win32Interop.IsWindow(excelHwnd);
+
+            // 若窗体尚未实例化，则创建新实例并挂载当前活动 Excel 窗口
+            if (formInstance == null)
             {
                 // 创建窗体实例
                 formInstance = factory();
 
-                // 获取 Excel 主窗口 HWND 句柄 (安全调用)
-                IntPtr excelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
-
                 // 判断句柄有效性并以非模态方式展示，保持 Excel 可直接编辑
-                if (excelHwnd != IntPtr.Zero)
+                if (hasValidExcelHwnd)
                 {
                     // 设置 Owner 为 Excel 主窗口，防止沉入后台，且不阻塞 Excel 操作
                     formInstance.Show(new ExcelWin32Window(excelHwnd));
@@ -213,20 +247,29 @@ namespace ExcelAddInDemo
             }
             else
             {
-                // 若窗体处于隐藏状态，重新绑定当前活动 Excel 窗口为 Owner 后再显示（兼容多工作簿 SDI 切换）
+                // 若窗体处于隐藏状态（如保活隐藏态），重新绑定当前活动 Excel 窗口为 Owner 后再显示
                 if (!formInstance.Visible)
                 {
-                    // 获取当前活动 Excel 主窗口句柄
-                    IntPtr reuseExcelHwnd = ExcelDnaSafeAccessor.GetWindowHandle();
-                    if (reuseExcelHwnd != IntPtr.Zero)
+                    if (hasValidExcelHwnd)
                     {
                         // 重新绑定最新 Excel Owner，确保前台浮于 Excel 之上且失焦后不置顶覆盖其他应用
-                        formInstance.Show(new ExcelWin32Window(reuseExcelHwnd));
+                        formInstance.Show(new ExcelWin32Window(excelHwnd));
                     }
                     else
                     {
                         // 无有效主句柄时直接显示窗体
                         formInstance.Show();
+                    }
+                }
+                // 窗体可见但用户已切换至另一 Excel SDI 窗口时，迁移 Owner 避免被遮挡或随旧工作簿关闭被误销毁
+                else if (hasValidExcelHwnd)
+                {
+                    // 读取当前顶级窗口 Owner 句柄
+                    IntPtr currentOwner = Services.Win32Interop.GetWindowLongPtr(formInstance.Handle, Services.Win32Interop.GWLP_HWNDPARENT);
+                    if (currentOwner != excelHwnd)
+                    {
+                        // 动态将 Owner 迁移至当前活动 Excel 窗口
+                        Services.Win32Interop.SetWindowLongPtr(formInstance.Handle, Services.Win32Interop.GWLP_HWNDPARENT, excelHwnd);
                     }
                 }
 
@@ -430,15 +473,13 @@ namespace ExcelAddInDemo
                     return;
                 }
 
-                // 2. 若窗体已打开且未释放，直接切换更新范围并置前激活
-                if (_cabinetAuxQuickUpdateForm != null && !_cabinetAuxQuickUpdateForm.IsDisposed)
+                // 2. 若窗体真实存活，先切换更新范围，再走统一复用逻辑完成 Owner 迁移、还原与激活
+                if (IsModelessFormAlive(_cabinetAuxQuickUpdateForm))
                 {
-                    _cabinetAuxQuickUpdateForm.SwitchScope(allCategories, check.TargetSheetName);
-                    if (_cabinetAuxQuickUpdateForm.WindowState == System.Windows.Forms.FormWindowState.Minimized)
-                    {
-                        _cabinetAuxQuickUpdateForm.WindowState = System.Windows.Forms.FormWindowState.Normal;
-                    }
-                    _cabinetAuxQuickUpdateForm.Activate();
+                    // 更新已有确认小窗的范围与目标工作表
+                    _cabinetAuxQuickUpdateForm!.SwitchScope(allCategories, check.TargetSheetName);
+                    // 统一复用 ShowModelessForm 处理 Owner 迁移、最小化还原与置前激活
+                    ShowModelessForm(ref _cabinetAuxQuickUpdateForm, () => new Forms.CabinetAuxQuickUpdateForm(allCategories, check.TargetSheetName));
                     return;
                 }
 
