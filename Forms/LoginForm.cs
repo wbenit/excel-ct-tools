@@ -214,14 +214,19 @@ namespace ExcelAddInDemo
                     }
                     // 立即应答前端避免等待扫码期间状态异常
                     PostWebMessageSafe(JsonSerializer.Serialize(new { action = "openPayResult", success = true }));
-                    // 切回 UI 线程弹出模态支付窗口并主动回推最新授权快照
-                    SafeInvoke(() =>
+                    // 必须使用 BeginInvoke 异步脱离 WebMessageReceived 回调栈再弹出模态支付窗口，
+                    // 否则同步嵌套 ShowDialog 会触发 WebView2 COM 重入死锁，导致支付弹窗白屏
+                    if (!this.IsDisposed && this.IsHandleCreated)
                     {
-                        bool paid = Auth.PluginPayDialog.ShowAndAwaitUnlock(
-                            "请选择套餐微信扫码购买或续费，支付后授权有效期将自动顺延。");
-                        var authStatus = Auth.PluginAuthService.Instance.GetStatusSnapshot();
-                        PostWebMessageSafe(JsonSerializer.Serialize(new { action = "authStatePush", paidUnlocked = paid, authStatus = authStatus }));
-                    });
+                        this.BeginInvoke(new Action(() =>
+                        {
+                            if (this.IsDisposed) return;
+                            bool paid = Auth.PluginPayDialog.ShowAndAwaitUnlock(
+                                "请选择套餐微信扫码购买或续费，支付后授权有效期将自动顺延。");
+                            var authStatus = Auth.PluginAuthService.Instance.GetStatusSnapshot();
+                            PostWebMessageSafe(JsonSerializer.Serialize(new { action = "authStatePush", paidUnlocked = paid, authStatus = authStatus }));
+                        }));
+                    }
                     return;
                 }
 

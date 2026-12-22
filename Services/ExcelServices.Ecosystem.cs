@@ -25,6 +25,9 @@ namespace ExcelAddInDemo
         // 防止单次会话内并发重复启动后台检查
         private static bool _ecosystemCheckStarted;
 
+        // 缓存「关于与更新」非模态单例窗体引用，供 ShowModelessForm 托管 Owner 句柄与回收
+        private static AboutEcosystemForm? _aboutEcosystemForm;
+
         /// <summary>
         /// 只读属性：当前 XR成套报价 插件是否检测到未跳过的新版本
         /// </summary>
@@ -192,11 +195,26 @@ namespace ExcelAddInDemo
         }
 
         /// <summary>
-        /// 打开或置顶非模态「关于与更新 / 鑫壬生态中心」WebView2 窗体
+        /// 打开或置顶非模态「关于与更新 · XR成套报价」WebView2 窗体
         /// </summary>
         public static void ShowAboutEcosystemDialog(bool startupToastMode = false)
         {
-            AboutEcosystemForm.ShowWindow(startupToastMode);
+            try
+            {
+                // 记录展示前是否已有存活实例，以便复用时主动推送刷新
+                bool wasAlive = _aboutEcosystemForm != null && !_aboutEcosystemForm.IsDisposed;
+                // 统一复用 ShowModelessForm 绑定 Excel 主窗口 Owner 句柄并处理僵尸窗体回收
+                ShowModelessForm(ref _aboutEcosystemForm, () => new AboutEcosystemForm(startupToastMode));
+                if (wasAlive)
+                {
+                    _aboutEcosystemForm?.RefreshForReopen(startupToastMode);
+                }
+            }
+            catch (Exception ex)
+            {
+                // 捕获弹窗异常防止击穿 Excel 进程
+                MessageBox.Show($"打开关于与更新窗口失败：{ex.Message}", "系统提示", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }

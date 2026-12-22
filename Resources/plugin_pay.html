@@ -108,6 +108,7 @@
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 10px;
+      margin-top: 6px;
       flex-shrink: 0;
     }
 
@@ -115,10 +116,14 @@
       position: relative;
       background: #ffffff;
       border: 1.5px solid #e2e8f0;
-      border-radius: 9px;
-      padding: 11px 8px 9px;
+      border-radius: 10px;
+      padding: 14px 8px 10px;
       text-align: center;
       cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
       transition: all 0.16s ease;
     }
 
@@ -146,7 +151,23 @@
       width: 18px;
       height: 18px;
       line-height: 18px;
-      border-radius: 0 7px 0 7px;
+      border-radius: 0 8px 0 7px;
+    }
+
+    .plan-badge {
+      position: absolute;
+      top: -9px;
+      left: 8px;
+      background: linear-gradient(135deg, #f97316 0%, #ef4444 100%);
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 3px 7px;
+      border-radius: 999px;
+      box-shadow: 0 2px 6px rgba(239, 68, 68, 0.25);
+      white-space: nowrap;
+      letter-spacing: 0.2px;
     }
 
     .plan-duration {
@@ -156,10 +177,11 @@
     }
 
     .plan-price {
-      margin-top: 5px;
-      font-size: 18px;
+      margin-top: 4px;
+      font-size: 20px;
       font-weight: 800;
       color: #ea580c;
+      line-height: 1.15;
     }
 
     .plan-price .yen {
@@ -168,17 +190,178 @@
       margin-right: 1px;
     }
 
+    .plan-origin-row {
+      margin-top: 4px;
+      min-height: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 11px;
+    }
+
+    .plan-origin-price {
+      color: #94a3b8;
+      text-decoration: line-through;
+    }
+
+    .plan-save-tag {
+      color: #dc2626;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 4px;
+      padding: 0 4px;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 15px;
+    }
+
+    .plan-sub-hint {
+      color: #64748b;
+      font-size: 11px;
+    }
+
+    .price-footnote {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: -4px;
+      flex-shrink: 0;
+    }
+
+    .pay-body-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 10px;
+    }
+
+    .benefits-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-height: 0;
+    }
+
+    .benefits-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px dashed #e2e8f0;
+      flex-shrink: 0;
+    }
+
+    .benefits-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .benefits-pill {
+      font-size: 10px;
+      font-weight: 600;
+      color: #00796b;
+      background: #e0f2f1;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .benefits-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      justify-content: space-between;
+    }
+
+    .benefit-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+    }
+
+    .benefit-check {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #e0f2f1;
+      color: #00796b;
+      font-size: 10px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .benefit-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .benefit-title-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .benefit-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: #1e293b;
+      line-height: 1.3;
+    }
+
+    .benefit-tag {
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 14px;
+      padding: 0 5px;
+      border-radius: 4px;
+      color: #00796b;
+      background: #e0f2f1;
+      white-space: nowrap;
+    }
+
+    .benefit-tag.is-reg {
+      color: #b45309;
+      background: #fef3c7;
+    }
+
+    .benefit-tag.is-free {
+      color: #0369a1;
+      background: #e0f2fe;
+    }
+
+    .benefit-desc {
+      font-size: 10.5px;
+      color: #64748b;
+      line-height: 1.3;
+      margin-top: 1px;
+    }
+
     .qr-card {
       flex: 1;
       background: #ffffff;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
-      padding: 12px 14px;
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 7px;
+      min-height: 0;
     }
 
     .qr-stage {
@@ -186,13 +369,13 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
     }
 
     .qr-box {
       position: relative;
-      width: 196px;
-      height: 196px;
+      width: 168px;
+      height: 168px;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
       background: #f8fafc;
@@ -203,8 +386,8 @@
     }
 
     .qr-box img {
-      width: 184px;
-      height: 184px;
+      width: 156px;
+      height: 156px;
       display: block;
       image-rendering: pixelated;
     }
@@ -343,47 +526,83 @@
             :class="{ active: p.id === activePlanId }"
             @click="onSelectPlan(p)"
           >
+            <div v-if="getDiscountBadge(p)" class="plan-badge">
+              {{ getDiscountBadge(p) }}
+            </div>
             <div class="plan-duration">{{ p.durationLabel || p.name }}</div>
             <div class="plan-price">
               <span class="yen">¥</span>{{ formatPrice(p.price) }}
             </div>
+            <div class="plan-origin-row">
+              <template v-if="getEffectiveOriginalPrice(p) > Number(p.price)">
+                <span class="plan-origin-price">原价¥{{ formatPrice(getEffectiveOriginalPrice(p)) }}</span>
+                <span class="plan-save-tag">省¥{{ formatPrice(getEffectiveOriginalPrice(p) - Number(p.price)) }}</span>
+              </template>
+              <span v-else class="plan-sub-hint">按月灵活开通</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="hasAnyDiscount" class="price-footnote">
+          * 划线原价为官方指导价或按月单购折算价，实际扣款以当前优惠价为准。
+        </div>
+
+        <!-- 左右分栏：左侧权益列表 + 右侧微信扫码区（支付成功后全宽展示） -->
+        <div v-if="!paidSuccess" class="pay-body-grid">
+          <div class="benefits-card">
+            <div class="benefits-header">
+              <div class="benefits-title">开通即享 · 核心与生态权益</div>
+              <span class="benefits-pill">同账号通用</span>
+            </div>
+            <ul class="benefits-list">
+              <li v-for="(item, idx) in activeBenefits" :key="idx" class="benefit-item">
+                <span class="benefit-check">✓</span>
+                <div class="benefit-body">
+                  <div class="benefit-title-row">
+                    <span class="benefit-name">{{ item.title }}</span>
+                    <span v-if="item.tag" class="benefit-tag" :class="getBenefitTagClass(item.tag)">{{ item.tag }}</span>
+                  </div>
+                  <div v-if="item.desc" class="benefit-desc">{{ item.desc }}</div>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="qr-card">
+            <div class="qr-stage">
+              <div class="qr-box">
+                <img v-if="qrDataUrl" :src="qrDataUrl" alt="微信收款二维码" />
+                <div v-if="overlayVisible" class="qr-overlay">
+                  <div v-if="loadingQr" class="spinner"></div>
+                  <div class="overlay-text">{{ overlayText }}</div>
+                  <el-button
+                    v-if="showOverlayRefresh"
+                    type="primary"
+                    size="small"
+                    @click="onRefreshQr"
+                  >
+                    重新生成二维码
+                  </el-button>
+                </div>
+              </div>
+
+              <div
+                class="qr-status"
+                :class="{ 'is-error': statusIsError, 'is-success': statusIsSuccess }"
+              >
+                {{ statusText }}
+              </div>
+
+              <el-tag v-if="showCountdown" type="success" effect="light" round size="small">
+                二维码有效期 {{ formattedCountdown }}
+              </el-tag>
+
+              <div class="qr-meta">{{ orderMeta }}</div>
+            </div>
           </div>
         </div>
 
-        <!-- 扫码区 / 成功解锁区 -->
-        <div class="qr-card">
-          <div v-if="!paidSuccess" class="qr-stage">
-            <div class="qr-box">
-              <img v-if="qrDataUrl" :src="qrDataUrl" alt="微信收款二维码" />
-              <div v-if="overlayVisible" class="qr-overlay">
-                <div v-if="loadingQr" class="spinner"></div>
-                <div class="overlay-text">{{ overlayText }}</div>
-                <el-button
-                  v-if="showOverlayRefresh"
-                  type="primary"
-                  size="small"
-                  @click="onRefreshQr"
-                >
-                  重新生成二维码
-                </el-button>
-              </div>
-            </div>
-
-            <div
-              class="qr-status"
-              :class="{ 'is-error': statusIsError, 'is-success': statusIsSuccess }"
-            >
-              {{ statusText }}
-            </div>
-
-            <el-tag v-if="showCountdown" type="success" effect="light" round size="small">
-              二维码有效期 {{ formattedCountdown }}
-            </el-tag>
-
-            <div class="qr-meta">{{ orderMeta }}</div>
-          </div>
-
-          <div v-else class="success-view">
+        <div v-else class="qr-card">
+          <div class="success-view">
             <div class="success-icon">✓</div>
             <div class="success-title">支付成功，授权已自动解锁！</div>
             <div class="success-desc">
@@ -447,8 +666,106 @@
 
         const formatPrice = (val) => {
           const n = Number(val);
-          return Number.isFinite(n) ? n.toFixed(2) : '0.00';
+          if (!Number.isFinite(n)) return '0';
+          return Math.abs(n - Math.round(n)) < 0.005 ? String(Math.round(n)) : n.toFixed(2);
         };
+
+        const getPlanMonths = (p) => {
+          if (!p) return 1;
+          const unit = String(p.durationUnit || '').toUpperCase();
+          const val = Number(p.durationValue) || 0;
+          if (unit === 'YEAR' && val > 0) return val * 12;
+          if (unit === 'MONTH' && val > 0) return val;
+          const label = String(p.durationLabel || p.name || '');
+          const yMatch = label.match(/(\d+)\s*年/);
+          if (yMatch) return Number(yMatch[1]) * 12;
+          const mMatch = label.match(/(\d+)\s*个?月/);
+          if (mMatch) return Number(mMatch[1]);
+          return 1;
+        };
+
+        const getEffectiveOriginalPrice = (p) => {
+          if (!p) return 0;
+          const price = Number(p.price) || 0;
+          const explicitOrigin = Number(p.originalPrice) || 0;
+          if (explicitOrigin > price) return explicitOrigin;
+          // 后端尚未配置 OriginalPrice 时，按 1 个月单价折算多月/年套餐划线原价
+          const months = getPlanMonths(p);
+          if (months <= 1) return 0;
+          const monthlyPlan = plans.value.find((item) => getPlanMonths(item) === 1);
+          const monthlyPrice = monthlyPlan ? (Number(monthlyPlan.price) || 0) : 0;
+          const derived = Number((monthlyPrice * months).toFixed(2));
+          return derived > price ? derived : 0;
+        };
+
+        const getDiscountBadge = (p) => {
+          if (!p) return '';
+          const customLabel = String(p.discountLabel || '').trim();
+          if (customLabel) return customLabel;
+          const price = Number(p.price) || 0;
+          const origin = getEffectiveOriginalPrice(p);
+          let foldText = '';
+          if (origin > price && price > 0) {
+            const rawFold = (price / origin) * 10;
+            if (rawFold >= 0.5 && rawFold < 9.95) {
+              const rounded = Number(rawFold.toFixed(1));
+              foldText = (Math.abs(rounded - Math.round(rounded)) < 0.05 ? Math.round(rounded) : rounded) + '折';
+            } else {
+              foldText = '限时特惠';
+            }
+          }
+          const isRec = !!p.isRecommended || (plans.value.every((x) => !x.isRecommended) && getPlanMonths(p) === 12);
+          if (isRec && foldText) return '推荐 · ' + foldText;
+          if (isRec) return '推荐';
+          return foldText;
+        };
+
+        const DEFAULT_BENEFITS = [
+          { title: '解锁本插件全部高级功能', desc: '支付后自动顺延有效期，畅享完整效率工具', tag: '核心授权' },
+          { title: '赠送无代码平台使用', desc: '支持数字铭牌、生产看板等无代码应用', tag: '注册开通' },
+          { title: '众包发单', desc: '在线发布成套设计与外协加工需求', tag: '注册开通' },
+          { title: '商城展示商品', desc: '库存直通车商城展示产品与库存余料', tag: '注册开通' },
+          { title: '仓库管理', desc: '物料入库、出库与库存台账协同管理', tag: '注册开通' },
+          { title: '个人文件管理工作台', desc: '图纸、报价单与项目资料集中归档检索', tag: '免费配套' }
+        ];
+
+        const activeBenefits = computed(() => {
+          const current = plans.value.find((p) => p.id === activePlanId.value) || plans.value[0];
+          const raw = current && current.benefitsJson ? String(current.benefitsJson).trim() : '';
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                const normalized = parsed
+                  .map((item) => {
+                    if (typeof item === 'string') return { title: item.trim(), desc: '', tag: '' };
+                    if (item && typeof item === 'object') {
+                      return {
+                        title: String(item.title || item.name || '').trim(),
+                        desc: String(item.desc || '').trim(),
+                        tag: String(item.tag || '').trim()
+                      };
+                    }
+                    return null;
+                  })
+                  .filter((x) => x && x.title);
+                if (normalized.length > 0) return normalized;
+              }
+            } catch (e) {}
+          }
+          return DEFAULT_BENEFITS;
+        });
+
+        const getBenefitTagClass = (tag) => {
+          const t = String(tag || '');
+          if (t.includes('注册')) return 'is-reg';
+          if (t.includes('免费') || t.includes('配套')) return 'is-free';
+          return '';
+        };
+
+        const hasAnyDiscount = computed(() =>
+          plans.value.some((p) => getEffectiveOriginalPrice(p) > Number(p.price))
+        );
 
         const formattedCountdown = computed(() => {
           const sec = Math.max(0, Number(remainingSeconds.value) || 0);
@@ -488,7 +805,7 @@
             case 'PLANS':
               plans.value = Array.isArray(msg.plans) ? msg.plans : [];
               if (plans.value.length > 0) {
-                activePlanId.value = plans.value[0].id;
+                activePlanId.value = msg.defaultPlanId || plans.value[0].id;
               }
               break;
 
@@ -592,7 +909,12 @@
           paidSuccess,
           paidExpireText,
           paidOrderNo,
+          hasAnyDiscount,
+          activeBenefits,
+          getBenefitTagClass,
           formatPrice,
+          getEffectiveOriginalPrice,
+          getDiscountBadge,
           onSelectPlan,
           onRefreshQr,
           onCheckNow,

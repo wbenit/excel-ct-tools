@@ -40,7 +40,7 @@ namespace ExcelAddInDemo.Forms
             _instance = this;
 
             // 设置窗体标题与紧凑布局尺寸 --硬编码: 标准窗口尺寸 500x600--
-            Text = "关于与更新 · 鑫壬生态";
+            Text = "关于与更新 · XR成套报价";
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(500, 600);
             MinimumSize = new Size(460, 520);
@@ -72,25 +72,22 @@ namespace ExcelAddInDemo.Forms
         }
 
         /// <summary>
-        /// 打开或置顶单例「关于与更新」窗体
+        /// 复用单例窗口重新唤起时更新提醒模式并刷新快照
+        /// </summary>
+        public void RefreshForReopen(bool startupToastMode)
+        {
+            // 更新当前提醒模式标记并触发异步快照推送
+            _startupToastMode = startupToastMode;
+            PushSnapshotToWebAsync(forceRemote: false);
+        }
+
+        /// <summary>
+        /// 打开或置顶单例「关于与更新」窗体（统一转发至 ExcelServices.ShowAboutEcosystemDialog 绑定宿主 Owner）
         /// </summary>
         public static void ShowWindow(bool startupToastMode = false)
         {
-            if (_instance != null && !_instance.IsDisposed)
-            {
-                _instance._startupToastMode = startupToastMode;
-                if (_instance.WindowState == FormWindowState.Minimized)
-                {
-                    _instance.WindowState = FormWindowState.Normal;
-                }
-                _instance.Activate();
-                _instance.BringToFront();
-                _instance.PushSnapshotToWebAsync(forceRemote: false);
-                return;
-            }
-
-            var form = new AboutEcosystemForm(startupToastMode);
-            form.Show();
+            // 统一交由 ExcelServices.ShowModelessForm 管理 Owner 句柄与僵尸窗体回收
+            ExcelServices.ShowAboutEcosystemDialog(startupToastMode);
         }
 
         /// <summary>
@@ -170,7 +167,8 @@ namespace ExcelAddInDemo.Forms
             }
             catch (Exception ex)
             {
-                PostJsonResponse(reqId, false, ex.Message, null);
+                // 防止 async void 异常漏出击穿 Excel 宿主进程
+                try { PostJsonResponse(reqId, false, ex.Message, null); } catch { }
             }
         }
 
@@ -237,7 +235,18 @@ namespace ExcelAddInDemo.Forms
                     }
                 case "CLOSE_WINDOW":
                     {
-                        BeginInvoke(new Action(Close));
+                        // 异步在 UI 线程安全关闭窗体，防止句柄已销毁时抛出异常
+                        try
+                        {
+                            if (!IsDisposed && !Disposing && IsHandleCreated)
+                            {
+                                BeginInvoke(new Action(() =>
+                                {
+                                    try { if (!IsDisposed) Close(); } catch { }
+                                }));
+                            }
+                        }
+                        catch { }
                         PostJsonResponse(reqId, true, "closed", null);
                         break;
                     }
@@ -254,7 +263,8 @@ namespace ExcelAddInDemo.Forms
         {
             try
             {
-                if (IsDisposed || _webView?.CoreWebView2 == null) return;
+                // 先在后台拉取快照，严禁在跨线程状态下直接读取 _webView.CoreWebView2
+                if (IsDisposed || Disposing || !IsHandleCreated) return;
                 var snap = await ExcelServices.GetEcosystemSnapshotAsync(forceRemote, _startupToastMode);
                 PostJsonResponse(string.Empty, true, "push", snap, "ECOSYSTEM_STATE_PUSH");
             }
@@ -262,32 +272,56 @@ namespace ExcelAddInDemo.Forms
         }
 
         /// <summary>
-        /// 回发标准化 JSON 响应给前端 Vue3 页面
+        /// 线程安全回发标准化 JSON 响应给前端 Vue3 页面
         /// </summary>
         private void PostJsonResponse(string requestId, bool success, string message, object? data, string? pushAction = null)
         {
-            if (IsDisposed || _webView?.CoreWebView2 == null) return;
-            var wrapper = new
+            // 先完成纯托管 JSON 序列化，再检查窗体句柄有效性
+            string json;
+            try
             {
-                requestId,
-                pushAction,
-                success,
-                message,
-                data
-            };
-            string json = JsonSerializer.Serialize(wrapper, JsonOptions);
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(() =>
+                var wrapper = new
                 {
-                    if (!IsDisposed && _webView?.CoreWebView2 != null)
+                    requestId,
+                    pushAction,
+                    success,
+                    message,
+                    data
+                };
+                json = JsonSerializer.Serialize(wrapper, JsonOptions);
+            }
+            catch
+            {
+                return;
+            }
+
+            // 句柄无效或正在销毁时直接丢弃回包，严禁在 InvokeRequired 前访问 _webView.CoreWebView2
+            if (IsDisposed || Disposing || !IsHandleCreated) return;
+
+            // 封装仅在 UI STA 线程执行的 WebView2 发送动作
+            Action sendOnUi = () =>
+            {
+                try
+                {
+                    if (!IsDisposed && !Disposing && _webView != null && !_webView.IsDisposed && _webView.CoreWebView2 != null)
                     {
                         _webView.CoreWebView2.PostWebMessageAsJson(json);
                     }
-                }));
-                return;
+                }
+                catch { }
+            };
+
+            try
+            {
+                // 若当前处于 ThreadPool 等非 UI 线程，必须通过 BeginInvoke 切回 STA 主线程
+                if (InvokeRequired)
+                {
+                    BeginInvoke(sendOnUi);
+                    return;
+                }
+                sendOnUi();
             }
-            _webView.CoreWebView2.PostWebMessageAsJson(json);
+            catch { }
         }
     }
 }

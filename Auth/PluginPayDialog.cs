@@ -56,7 +56,13 @@ namespace ExcelAddInDemo.Auth
             public string PlanCode { get; set; } = string.Empty;
             public string Name { get; set; } = string.Empty;
             public string DurationLabel { get; set; } = string.Empty;
+            public string DurationUnit { get; set; } = "MONTH";
+            public int DurationValue { get; set; } = 1;
             public decimal Price { get; set; }
+            public decimal? OriginalPrice { get; set; }
+            public string? DiscountLabel { get; set; }
+            public bool IsRecommended { get; set; }
+            public string? BenefitsJson { get; set; }
         }
 
         private sealed class CreateOrderResult
@@ -130,7 +136,7 @@ namespace ExcelAddInDemo.Auth
             MinimizeBox = false;
             ShowIcon = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(520, 620);
+            ClientSize = new Size(640, 620);
             BackColor = Color.FromArgb(240, 242, 245);
             DoubleBuffered = true;
 
@@ -334,8 +340,14 @@ namespace ExcelAddInDemo.Auth
                     return;
                 }
 
-                PostToWeb(new { type = "PLANS", plans = _plans });
-                await SelectPlanAsync(_plans[0]);
+                // 优先默认选中后端标记的推荐档，否则优先选 1 年档，最后兜底首项
+                var defaultPlan = _plans.Find(p => p.IsRecommended)
+                    ?? _plans.Find(p => string.Equals(p.DurationUnit, "YEAR", StringComparison.OrdinalIgnoreCase) && p.DurationValue == 1)
+                    ?? _plans.Find(p => (p.DurationLabel ?? string.Empty).Contains("1年"))
+                    ?? _plans[0];
+
+                PostToWeb(new { type = "PLANS", plans = _plans, defaultPlanId = defaultPlan.Id });
+                await SelectPlanAsync(defaultPlan);
             }
             catch (Exception ex)
             {
